@@ -232,3 +232,7 @@ Open to all. The code is under the Apache License 2.0 (see LICENSE). Original te
 - [3 October 2026: Celestial abilities](docs/DIARY-CELESTIAL-ABILITIES-20261003.md)
 - [5 October 2026: Learn the Kuiper and connected projects](docs/DIARY-LEARN-THE-KUIPER-20261005.md)
 - [Public project links and source revisions](https://github.com/Ventusltd/kuiper-belt/blob/main/diary/2026-10-05-public-links.json)
+
+## Exact ordinal evidence
+
+The pinned COSMIC resolver demonstrated sparse ordinal addressing over a fixture representing **37,929,011,953 counted units**. A boundary lookup used a single **104-byte** sector after initialization. A repeat lookup in the resident sector needed zero new reads. The original resolver detected a malformed child sector and could return its parent. The SEED instrument refuses incomplete targets, and the CVAA fixture verifies that refusal together with cold and resident work bounds. STARS tablet **6187** identifies the pinned resolver. [SEED executable and receipts](https://github.com/Ventusltd/seed-data/tree/f8a3743787998a1d4336a9bdde3d35f3679e4255/experiments/economical-seeds) ? [CVAA exact-target guard](https://github.com/Ventusltd/cvaa/blob/a8eef6edc103981b4db501eeeccf194249bb394c/tools/seed-regression/exact_cosmic_target.mjs) ? [Spider index](https://github.com/Ventusltd/spiders/blob/main/docs/SEED_KERNEL_LINKS.md#economical-discovery-and-creation) ? [Neural Link](https://github.com/Ventusltd/neural-link-between-agents/issues/104)
