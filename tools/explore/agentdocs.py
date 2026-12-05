@@ -544,6 +544,15 @@ def why_it_exists(stage, stage_evidence, domain_terms, readme_sentence):
     return ' '.join(s)
 
 
+def compact_four_part(parts, stage):
+    """four_part for build_graph.json: the stage meaning (the same text for every file of a stage, already in the
+    top-level domain_stages[].meaning) is replaced by a pointer to it; pages and shards keep the full sentence."""
+    out = dict(parts)
+    if out.get('why') and stage in STAGE_MEANING:
+        out['why'] = out['why'].replace(': %s.' % STAGE_MEANING[stage], ' (meaning: see domain_stages).', 1)
+    return out
+
+
 def downstream_impact(fid, files, dependents, reached_by, published=''):
     """Which pages, tools and workflows rely on file fid, from edges only."""
     f = files[fid]

@@ -62,3 +62,16 @@ DNS: a CNAME record `code` → `ventusltd.github.io`.
   "no direct code link found"; unfound steps say "not found in the public estate".
 - `PROMPT-TEMPLATE.md`: an optional, manual prompt for drafting Tier-1 essays offline (never used by CI).
 - Tests: `python tools/explore/test_agentdocs.py` as well as the tests above.
+
+## Review fixes (5 December 2026, afternoon)
+
+- README descriptors: `readme_pick` scores README paragraphs (subject, present-tense descriptive verb, domain nouns,
+  heading, position) and rejects process records, policies, session logs, change logs, instructions to agents and
+  dated or hashed records. A weak root README (below `README_THRESHOLD`) is not shown as context; the repository
+  descriptor then comes from its files' evidence (`descriptor_provenance: code`).
+- Thin synopses: `describe.code_facts` adds what the code computes (verb-led names, recognised formulas, canvas/SVG
+  drawing, form inputs, units), words only from identifiers, strings and fixed tables.
+- Commercial labels (`domain_stage`, `commercial_user`, `canonical_status`) are framed on section pages and in llms.txt
+  as rule-based first approximations, with a link to the rules in GRAPH-CONTRACT.md.
+- `essays/drafts/`: AI-assisted drafts for the core engines, never rendered; see `essays/README.md` for approval.
+- `build_graph.json`: the per-stage meaning in `four_part.why` points to `domain_stages` instead of being repeated.

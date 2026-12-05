@@ -119,6 +119,49 @@ class Glossary(unittest.TestCase):
                          'Check REPD Source')
 
 
+class CodeEvidence(unittest.TestCase):
+    """code_facts(): what the code computes, from identifiers, formulas, drawing calls and form inputs only."""
+    JS = ("export function computeTrefoilSpacing(d) { return d * 2; }\n"
+          "export function computeBendRadius(d) { return d * 15; }\n"
+          "function drawCrossSection(ctx) { ctx.beginPath(); ctx.arc(0, 0, 5, 0, 6.3); }\n"
+          "const c = canvas.getContext('2d');\n"
+          "const len = document.getElementById('cableLength').value;\n"
+          "const kv = 33; const cable_kv = kv; const mm2 = 240; const area_mm2 = mm2;\n")
+
+    def test_names_formulas_drawing_inputs_units(self):
+        cf = D.code_facts(self.JS, 'JavaScript module', ['computeTrefoilSpacing', 'computeBendRadius', 'drawCrossSection'])
+        self.assertTrue(cf['phrase'].startswith('computes trefoil spacing and bend radius (`computeTrefoilSpacing`, '
+                                                '`computeBendRadius`)'), cf['phrase'])
+        self.assertIn('draws cross section', cf['phrase'])
+        self.assertIn('reads inputs for cable length', cf['phrase'])
+        self.assertIn('kV', cf['phrase'])
+        self.assertIn('mm²', cf['phrase'])
+
+    def test_formulas(self):
+        hav = ('function d(a, b) { const R = 6371; const x = Math.sin(a) * Math.cos(b);\n'
+               '  return 2 * R * Math.atan2(Math.sqrt(x), 1); }\n')
+        self.assertIn('great-circle distances', D.code_facts(hav, 'script', [])['phrase'])
+        self.assertIn('resistive (I²R) losses', D.code_facts('loss = I**2 * R\n', 'Python module', [])['phrase'])
+        self.assertEqual(D.code_facts('x = 1\n', 'Python module', ['x']), {})
+        self.assertEqual(D.code_facts(self.JS, 'workflow', ['computeBendRadius']), {})
+
+    def test_python_has_no_drawing_or_form_evidence(self):
+        cf = D.code_facts('js = "canvas.getContext(\'2d\')"\n', 'Python CLI', [])
+        self.assertEqual(cf, {})
+
+    def test_synopsis_uses_code_evidence_and_never_invents(self):
+        e = ev(title='App', kind='script', repo='cable-trench-or-drill', repo_title='Cable Trench or Drill',
+               path='app.js', objects=['cables'], defines=['computeTrefoilSpacing', 'computeBendRadius'])
+        e['code'] = D.code_facts(self.JS, 'script', e['defines'], 'App')
+        d = D.describe(e)
+        self.assertTrue(d['synopsis'].startswith('A JavaScript file in Cable Trench or Drill that computes trefoil '
+                                                 'spacing and bend radius'), d['synopsis'])
+        self.assertFalse(D.generic_synopsis(d['synopsis']))
+        self.assertTrue(D.generic_synopsis('A JavaScript file in Cable Trench or Drill covering cables.'))
+        self.assertEqual(D.invented(d['synopsis'], D.evidence_text(e)), [])
+        self.assertLessEqual(len(d['synopsis'].split()), 31)
+
+
 class Synopsis(unittest.TestCase):
     def test_not_generic_template_and_no_title(self):
         d = D.describe(ev(verb='calculates', objects=['cables', '33kV']))

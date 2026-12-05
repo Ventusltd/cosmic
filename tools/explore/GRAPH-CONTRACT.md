@@ -12,7 +12,8 @@ both scripts and their tests together. Compact JSON (no indentation), UTF-8.
   "topics":   [{"id": "cables", "title": "Cables and conductors", "sections": 39}],
   "repos":    [{"repo": "gridatlas", "commit": "<40 hex>", "license": "AGPL-3.0" | "MIT" | ... | "none found",
                 "license_file": "LICENSE" | null, "citation": true | false,
-                "readme_summary": "<first paragraph of root README, plain text, <= 400 chars>" | ""}],
+                "readme_summary": "<best descriptive paragraph of the root README (readme_pick), plain text, <= 400 chars>" | "",
+                "descriptor": "<one line>", "descriptor_provenance": "readme" | "code"}],
   "sections": [{"section": 1, "url": "s/0001.html", "topic": "cables", "repos": ["132kV"], "lines": 612,
                 "title": "<plain-English page title>"}],
   "files": [{
@@ -24,7 +25,7 @@ both scripts and their tests together. Compact JSON (no indentation), UTF-8.
     "title": "132kV Overhead Line (OHL) Coordinates",
     "achieves": "<what it achieves, one sentence, from evidence>" ,
     "why": "<why it matters, from what uses it>" | "",
-    "context": "<nearest README summary for its folder>" | "",
+    "context": "<nearest README summary for its folder; '' when that is the root README and its paragraph is weak>" | "",
     "essay_status": "human" | "readme_derived" | "auto",
     "stage": "ingest" | "transform" | "output" | "unknown",
     "imports": [12, 40],                  // file ids resolved inside the estate ("what it uses")
@@ -206,6 +207,17 @@ names them; it does not say whether it reads or writes in them), so they are lis
 | `signatures` | `def`/`class` (Python), `function`, `const f = (...) =>`, `class`, methods (JavaScript family, HTML scripts), `name() {` (shell); parameter text as written, comments dropped, <= 120 characters; `export` prefix only for JavaScript `export` statements; max 40, exported first |
 
 Neither `duplicate_candidate` nor `unreached_review` is a reason to delete: both mean a person reviews first.
+
+These labels (`domain_stage`, `commercial_user`, `canonical_status`) are rule-based first approximations from code and
+path evidence under the rules above (`rules_version`), not observed facts; llms.txt and section pages say so and link here.
+
+Size (2026-12-05): in `four_part.why` the stage meaning, identical for every file of a stage, is written as
+"(meaning: see domain_stages)" and is read from top-level `domain_stages[].meaning`; section pages and text shards keep
+the full sentence. No field was removed. The JSON is already compact (no indentation, `ensure_ascii=False`).
+
+Repositories (2026-12-05) also carry `descriptor` (one line on what the repository is) and `descriptor_provenance`:
+`readme` when a root README paragraph passes the descriptor score (`readme_pick` / `README_THRESHOLD` in build.py),
+otherwise `code` (aggregated from its files' evidence). `readme_summary` is that chosen paragraph, or '' when it is weak.
 
 `journeys`: the four journeys named in the owner's brief.
 

@@ -245,6 +245,12 @@ class BuildTest(unittest.TestCase):
             fh.write(ESSAY)
         with open(os.path.join(t, 'essays', 'README.md'), 'w') as fh:
             fh.write('# format notes, not an essay\n')
+        os.makedirs(os.path.join(t, 'essays', 'drafts'))
+        with open(os.path.join(t, 'essays', 'drafts', 'beta.md'), 'w') as fh:
+            fh.write('---\nstatus: draft — AI-assisted, awaiting owner approval\n---\n# Beta draft\n\nDRAFTMARKER one.\n')
+        os.makedirs(os.path.join(t, 'essays', 'beta'))
+        with open(os.path.join(t, 'essays', 'beta', 'lib.md'), 'w') as fh:  # a draft placed in the approved path
+            fh.write('---\nstatus: draft\n---\n# Lib draft\n\nDRAFTMARKER two.\n')
         cls.out = os.path.join(t, 'out', 'explore-code')
         err = io.StringIO()
         with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
@@ -310,6 +316,37 @@ class BuildTest(unittest.TestCase):
         self.assertEqual(page.count('Beta keeps a small list'), 1)  # once per folder README per page
         self.assertEqual(self.g['repos'][0]['readme_summary'][:5], 'Alpha')
         self.assertNotIn('shields', self.g['repos'][0]['readme_summary'])
+
+    def test_drafts_never_rendered(self):
+        for root, dirs, names in os.walk(self.out):
+            for n in names:
+                if n.endswith(('.html', '.txt', '.json')):
+                    self.assertNotIn('DRAFTMARKER', read(os.path.join(root, n)), os.path.join(root, n))
+        self.assertNotEqual(self.f('beta', 'lib/util.js')['essay_status'], 'human')
+        self.assertEqual({k for k in build.load_essays(os.path.join(self.tmp.name, 'essays'))},
+                         {('alpha', 'folder', '132kV')})
+
+    def test_readme_pick_rejects_process_records(self):
+        text = ('# Engine\n\nThis record documents how the working method was clarified during an AI assisted session.\n\n'
+                '**Progress policy:** No numerical programme-completion percentage is claimed.\n\n'
+                'Engine computes cable ratings and voltage drop for 33kV solar sites from editable text inputs.\n')
+        s, sc = build.readme_pick(text, 'engine')
+        self.assertTrue(s.startswith('Engine computes cable ratings'), s)
+        self.assertGreaterEqual(sc, build.README_THRESHOLD)
+        self.assertEqual(build.readme_pick('# X\n\nDated: 2026-06-14.\n\nThis record documents the session.\n', 'x'),
+                         ('', None))
+        s, sc = build.readme_pick('# x\n\nNotes kept here about various things over time.\n', 'x')
+        self.assertLess(sc, build.README_THRESHOLD)
+
+    def test_labels_framed_as_rules(self):
+        page = self.section_html('beta', 'main.js')
+        self.assertIn('rule-based first approximations', page)
+        self.assertIn('GRAPH-CONTRACT.md', page)
+        llms = read(os.path.join(self.out, 'llms.txt'))
+        self.assertIn('rule-based first approximations from code and path evidence', llms)
+        r = self.g['repos'][0]
+        self.assertIn(r['descriptor_provenance'], ('readme', 'code'))
+        self.assertTrue(r['descriptor'])
 
     def test_essay_promoted(self):
         f = self.f('alpha', '132kV/route_check.py')

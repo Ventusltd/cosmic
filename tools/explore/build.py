@@ -30,10 +30,17 @@ Context, in strict priority (top of each page, above the code):
   Tier 2  Plain-English titles from folder + file name (title_of: timestamps and extensions dropped,
           an abbreviation dictionary, OHL -> "Overhead Line (OHL)" on first use), and the nearest
           README (README*, .md/.txt/none, case-insensitive) walking up from the file's folder to the
-          repository root: its opening summary (first real paragraph, badges/headings/lists/tables
-          skipped, markdown stripped, <= 400 characters) is shown once per folder per page as
-          "Environment and domain context"; essay_status = readme_derived.
-  Tier 3  Per file, "What it achieves" (first of: a matching VEDIC dictionary meaning, the file's own
+          repository root: its summary (readme_pick: the first paragraph, in reading order, whose
+          descriptor score reaches README_THRESHOLD, else the best-scoring one; badges/headings/lists/
+          tables skipped, markdown stripped, <= 400 characters; process records, policies, session logs,
+          change logs, instructions to agents, dated or hashed records rejected; see readme_score) is
+          shown once per folder per page as "Environment and domain context"; essay_status =
+          readme_derived. A root README whose chosen paragraph scores below README_THRESHOLD is not
+          shown as context, and the repository descriptor then comes from its files' evidence
+          (provenance code). Essays under essays/drafts/ or with status: draft are never loaded.
+  Tier 3  Per file, the synopsis (describe.py; when no data source or verb-and-object evidence exists,
+          describe.code_facts adds what the code computes: verb-led defined names, recognised formulas,
+          drawing calls, form inputs and units), "What it achieves" (first of: a matching VEDIC dictionary meaning, the file's own
           leading comment, the names it defines) and "Why it matters" (built only from the files that
           import it). Otherwise essay_status = auto. Nothing is invented: absent evidence says so.
 
@@ -222,6 +229,11 @@ ROLE_TITLE = {k: t for k, t, c in ROLES}
 CORE_REPOS = ['gridatlas', 'ventus-grid-engine', 'globalgrid2050', 'satnav',
               'solar-electrical-topology-analysis-engine-text-based', 'pipelinenews']
 ROLE_COLOUR = {k: c for k, t, c in ROLES}
+# Honest framing of the commercial labels (owner review 2026-12-05): shown on section pages and in llms.txt.
+RULES_URL = ('https://github.com/Ventusltd/cosmic/blob/main/tools/explore/GRAPH-CONTRACT.md'
+             '#agent-ingestion-fields-owner-brief-2026-12-05-semantic-and-commercial-understanding')
+LABELS_NOTE = ('domain_stage, commercial_user and canonical_status are rule-based first approximations from code and path '
+               'evidence (rules %s), not observed facts')
 
 
 def words_of(s):
@@ -491,14 +503,55 @@ def front_matter(text):
     return meta, text
 
 
-def readme_summary(text):
-    """Opening summary of a README: first real paragraph(s), badges, headings, lists and tables skipped."""
+# README descriptor selection (owner review 2026-12-05): a root README often opens with a process record, a policy
+# or a status table instead of saying what the software is. Candidate paragraphs are scored; process records,
+# policies, session logs, change logs, instructions to agents, dated or hashed records are rejected outright.
+README_REJECT = re.compile(  # the whole paragraph is a record of process, not a description
+    r'\bthis (?:record|document|file|note|section|readme|log|report|block|ledger|page) (?:documents|records|describes how|'
+    r'explains how|exists|is (?:generated|maintained|written|deliberately|placed|kept))|\baudit record\b|'
+    r'\b(?:during|from) (?:an?|the|this) [\w\- ]{0,30}session\b|\b(?:ai|assistant|chat|claude|codex|gpt) sessions?\b|'
+    r'\bprogress policy\b|\bpolicy\s*:|\bchange ?log\b|\brelease notes\b|\bis claimed\b|\bthe assistant\b|'
+    r'^dated\b|\bdated\s*:|^(?:status|baseline|backlog|future objective|objective|roadmap|plan|todo|next steps?)\s*:|'
+    r'\b(?:this|the) (?:block|status|manifest) is generated\b|\bgenerated from\b', re.I)
+README_DROP = re.compile(  # one sentence is an instruction, a date or a hash: dropped, the rest of the paragraph kept
+    r'\bfuture (?:ai|agents?|sessions?)\b|\b(?:agents?|ai|assistants?|captains?) (?:should|must|shall)\b|\byou must\b|'
+    r'\bmust not\b|\bread (?:it|this) (?:first|before)\b|\bif you are reading\b|\bbefore (?:you|proposing|editing|'
+    r'modifying|introducing)\b|\bdo not (?:edit|treat|modify|change|patch)\b|\b(?:date|commit|hash|run)\s*:|'
+    r'\b20\d\d-\d\d-\d\d\b|(?<!\d)20\d{6}(?:T\d{4,6}Z?)?(?!\d)|\b[0-9a-f]{40,64}\b|\bsha-?256\b', re.I)
+README_BAD_HEAD = re.compile(r'\b(?:audit|polic(?:y|ies)|status|progress|change ?log|history|session|agents?|ai|instructions?|'
+                             r'ci|cd|releases?|discipline|governance|disclaimer|licen[cs]e|deploy\w*|contribut\w*|install\w*|'
+                             r'usage|setup|how to|fast start|state|doctrine|rules?|laws?|workflows?|hygiene|notes?|todo|'
+                             r'entanglement|size)\b', re.I)
+README_GOOD_HEAD = re.compile(r'\b(?:overview|about|what (?:it|this) (?:is|does)|introduction|summary|purpose|architecture|'
+                              r'description|primary modules|the products?|what is)\b', re.I)
+README_SUBJECT = re.compile(r'^(?:(?:this|the|our) (?:[\w\-]+ ){0,3}(?:repository|repo|project|engine|platform|application|app|'
+                            r'tool|site|library|package|instrument|simulator|atlas|system|layer|software|estate|code|map)\b|'
+                            r'an? (?:[\w\-,]+ ){0,8}(?:engine|tool|platform|library|application|app|repository|map|'
+                            r'simulator|instrument|layer|system|site|database|registry|page|drawing|visuali[sz]ation|bench|'
+                            r'catalogue|toolkit|tooling|model|calculator|producer|prototype|viewer|explorer)\b)', re.I)
+README_VERB = re.compile(r'\b(?:is|are|provides?|maps|models|computes|calculates|holds|keeps|compiles|publishes|shows|tracks|'
+                         r'draws|builds|turns|reads|delivers|uses|utili[sz]es|runs|measures|answers|owns|separates|watches|'
+                         r'emits|offers|lets|helps|contains|serves|generates|visuali[sz]es|simulates|joins|converts|'
+                         r'analy[sz]es|searches|looks at|assists|lists|stores|renders|plans|routes|connects|exposes|'
+                         r'checks|verifies|produces|describes|explains|turned into|for (?:scoping|modelling|modeling|'
+                         r'compiling|mapping|drawing|designing|visuali[sz]ing))\b', re.I)
+README_DOMAIN = re.compile(r'\b(?:grid|cables?|substations?|solar|pv|voltages?|\d*kv|network|maps?|atlas|energy|power|'
+                           r'electric\w*|generation|storage|battery|bess|transmission|distribution|routes?|routing|navigation|'
+                           r'geodesy|geospatial|geometry|gis|lidar|terrain|projects?|pipelines?|data|parquet|duckdb|browser|'
+                           r'registry|interconnectors?|wind|offshore|topology|strings?|inverters?|engine|calculators?|'
+                           r'estimat\w+|layout|drawings?|survey|coordinates|postcodes?|repd|news|markets?|prices?|'
+                           r'infrastructure|electrification|net zero|powerlines?|trench\w*|conductors?|weather|tiles?)\b', re.I)
+README_THRESHOLD = 5  # a root README paragraph scoring below this is not shown as context nor used as the descriptor
+
+
+def _readme_paragraphs(text):
+    """(heading, raw paragraph) pairs of a README: badges, lists, tables, code and HTML-only lines skipped."""
     _, text = front_matter(re.sub(r'<!--.*?-->', '', text, flags=re.S))
-    paras, cur, fence = [], [], False
+    paras, cur, fence, head = [], [], False, ['']
 
     def flush():
         if cur:
-            paras.append(' '.join(cur))
+            paras.append((head[0], ' '.join(cur)))
         cur.clear()
     for line in text.split('\n'):
         s = line.strip()
@@ -510,8 +563,12 @@ def readme_summary(text):
             continue
         if not s or s.startswith('#'):
             flush()
+            if s.startswith('#'):
+                head[0] = md_strip(s.lstrip('#').strip())
             continue
         if re.match(r'^(=+|-{2,})$', s):
+            if cur and s.startswith('=') or (cur and len(cur) == 1 and s.startswith('-')):
+                head[0] = md_strip(cur[0])  # setext heading
             cur.clear()
             continue
         if s.startswith(('|', '- ', '* ', '+ ', '[!', '![')) or re.match(r'^\d+[.)]\s', s) or line.startswith(('    ', '\t')):
@@ -521,27 +578,113 @@ def readme_summary(text):
             continue
         cur.append(s.lstrip('>').strip())
     flush()
-    out = ''
-    for p in paras:
-        plain = md_strip(p)
-        links = len(re.findall(r'\]\(', p))
-        nonlink = md_strip(re.sub(r'\[[^\]]*\]\([^)]*\)', ' ', p))
-        if len(plain) < 25 or not re.search(r'[A-Za-z]{3,}(\W+[A-Za-z0-9]{1,}){2,}', plain):
-            continue
-        if links >= 3 and len(nonlink.split()) < 8:
-            continue
-        if re.match(r'^(status|version|license|licence|copyright|built with|last updated)\b', plain, re.I):
-            continue
-        # Housekeeping banners for agents and generators are not a description of the code.
-        if re.search(r'^(ai\b|agents?\b|for (ai|agents|llms?)\b|read (this )?first|this (block|file|section) is '
-                     r'(generated|maintained|written)|generated (by|from)|do not edit|auto-?generated|note to|warning\b|'
-                     r'before (you|proposing|editing)|dated\b|date:|comparison hash|sha-?256|hash:|commit:)|\bread first\b|\bai read\b|'
-                     r'\b[0-9a-f]{40,64}\b', plain, re.I):
-            continue
-        out = (out + ' ' + plain).strip()
-        if len(out) >= 80:
-            break
-    return trim(out, 400)
+    return paras
+
+
+def _readme_usable(p):
+    """Plain text of a paragraph that passes the original filters (length, links, banners), with README_DROP
+    sentences removed, else ''."""
+    plain = md_strip(p)
+    sents = re.split(r'(?<=[.!?])\s+(?=[A-Z0-9"“(])', plain)
+    if any(README_DROP.search(x) for x in sents):
+        plain = ' '.join(x for x in sents if not README_DROP.search(x))
+    links = len(re.findall(r'\]\(', p))
+    nonlink = md_strip(re.sub(r'\[[^\]]*\]\([^)]*\)', ' ', p))
+    if len(plain) < 25 or not re.search(r'[A-Za-z]{3,}(\W+[A-Za-z0-9]{1,}){2,}', plain):
+        return ''
+    if links >= 3 and len(nonlink.split()) < 8:
+        return ''
+    if re.match(r'^(status|version|license|licence|copyright|built with|last updated)\b', plain, re.I):
+        return ''
+    # Housekeeping banners for agents and generators are not a description of the code.
+    if re.search(r'^(ai\b|agents?\b|for (ai|agents|llms?)\b|read (this )?first|this (block|file|section) is '
+                 r'(generated|maintained|written)|generated (by|from)|do not edit|auto-?generated|note to|warning\b|'
+                 r'before (you|proposing|editing)|dated\b|date:|comparison hash|sha-?256|hash:|commit:)|\bread first\b|\bai read\b|'
+                 r'\b[0-9a-f]{40,64}\b', plain, re.I):
+        return ''
+    return plain
+
+
+def readme_score(plain, heading='', names=(), opening=False, lead=False):
+    """Score of one README paragraph as a description of what the software or estate is or does; None = rejected.
+    +2 in the opening section (before any heading other than the title), +1 more for the first usable paragraph; +3 a subject (the repository's name or title words in its first words, 'This repository/engine/...', 'An ...
+    engine/tool/...'); +2 a present-tense descriptive verb (+1 more within the first 12 words); +1 per distinct domain
+    noun (max 4); +2 under an Overview/About/Architecture-like heading, -3 under a housekeeping heading (status,
+    policy, agents, CI, licence, ...); -2 per imperative sentence; -1 per past-tense or future auxiliary (max -3);
+    -1 per negation (max -3); -3 when it ends with ':' (introduces a list); a paragraph starting lower-case is a
+    fragment (rejected); -2 when it opens with a word leaning on an earlier paragraph (That, They, It, Also ...);
+    +1 a verbless tagline of at most 20 words with a domain noun in the opening section; -1 when shorter than 40
+    characters. Rejected: process records, policies, session logs, change logs, instructions
+    records and generated blocks (README_REJECT), or a heading naming an audit record / AI fast start. Sentences that
+    instruct agents or carry dates or hashes (README_DROP) are removed before scoring (_readme_usable)."""
+    if not plain or README_REJECT.search(plain) or README_REJECT.search(heading) or \
+            re.search(r'\b(?:audit record|fast start for ai|programme state|disclaimer)\b', heading, re.I):
+        return None
+    lo = plain.lower()
+    first = ' '.join(re.findall(r'[\w\-]+', lo)[:8])
+    squash = re.sub(r'[^a-z0-9]', '', first)
+    score = (2 if opening else 0) + (1 if lead else 0)
+    if re.match(r'^[a-z]', plain):
+        return None  # a fragment continuing an earlier line
+    subj = any(n and (n in squash or n in first) for n in names) or README_SUBJECT.search(lo)
+    score += 3 if subj else 0
+    if README_VERB.search(plain):
+        score += 2 + (1 if README_VERB.search(' '.join(plain.split()[:12])) else 0)
+    score += min(4, len({m.group(0).lower().rstrip('s') for m in README_DOMAIN.finditer(plain)}))
+    if heading and README_GOOD_HEAD.search(heading):
+        score += 2
+    elif heading and README_BAD_HEAD.search(heading):
+        score -= 3
+    sents = re.split(r'(?<=[.!?])\s+', plain)
+    score -= 2 * sum(1 for x in sents if re.match(r'^(?:read|run|use|do|don\'t|never|always|update|inspect|verify|keep|'
+                                                   r'install|clone|click|start|note|please|retain|preserve|record|open|drag|tap|move|choose|enter|see|go|'
+                                                   r'visit|press|select|scroll|type|follow)\b', x, re.I))
+    score -= min(3, len(re.findall(r'\b(?:was|were|had|did|will)\b', lo)))
+    score -= min(3, len(re.findall(r"\b(?:not|never|no|nothing|isn't|doesn't)\b", lo)))
+    if plain.rstrip().endswith(':'):
+        score -= 3  # introduces a list the summary cannot show
+    if re.match(r'^(?:that|they|it|its|those|these|there|here|then|also|so|but|and)\b', lo):
+        score -= 2  # leans on a previous paragraph
+    if opening and not README_VERB.search(plain) and len(plain.split()) <= 20 and README_DOMAIN.search(plain):
+        score += 1
+    if len(plain) < 40:
+        score -= 1
+    return score
+
+
+def readme_pick(text, repo=''):
+    """(summary, score) of a README: the first usable paragraph, in reading order, that scores README_THRESHOLD or more
+    (README_REJECT paragraphs never count); when none does, the best-scoring one (earliest wins ties), which callers
+    treat as weak. The next usable paragraph of the same section is appended when the pick is shorter than 80
+    characters; trimmed to 400 characters. ('', None) when no paragraph qualifies. repo (the repository slug) and
+    the README's first heading count as the subject; paragraphs before the second heading are the opening."""
+    paras = _readme_paragraphs(text)
+    title = next((h for h, _ in paras if h), '')
+    names = {re.sub(r'[^a-z0-9]', '', x.lower()) for x in (repo, repo.replace('-', ' '))} | \
+            {re.sub(r'[^a-z0-9]', '', title.lower())} | {w for w in re.findall(r'[a-z0-9]{4,}', title.lower())}
+    names = {n for n in names if len(n) >= 4 or n == re.sub(r'[^a-z0-9]', '', repo.lower())}
+    cands = []
+    for k, (h, p) in enumerate(paras):
+        plain = _readme_usable(p)
+        if plain:
+            cands.append((k, h, plain, readme_score(plain, h, names, opening=h in ('', title), lead=not cands)))
+    ok = [c for c in cands if c[3] is not None]
+    if not ok:
+        return '', None
+    good = [c for c in ok if c[3] >= README_THRESHOLD]
+    best = good[0] if good else max(ok, key=lambda c: (c[3], -c[0]))
+    out = best[2]
+    if len(out) < 80:
+        nxt = [c for c in ok if c[0] > best[0] and c[1] == best[1]]
+        if nxt and nxt[0][3] >= 3:
+            out = out + ' ' + nxt[0][2]
+    return trim(out, 400), best[3]
+
+
+def readme_summary(text, repo=''):
+    """Opening summary of a README: the best-scoring descriptive paragraph (readme_pick), badges, headings, lists and
+    tables skipped; '' when every paragraph is a process record, policy, log or instruction."""
+    return readme_pick(text, repo)[0]
 
 
 LICENCE_RULES = [
@@ -573,11 +716,15 @@ def license_of(text):
 
 
 def load_essays(essays_dir):
-    """Tier 1: {(repo, kind, path): essay}; kind is 'repo', 'folder' or 'file'."""
+    """Tier 1: {(repo, kind, path): essay}; kind is 'repo', 'folder' or 'file'. Never loaded: essays/drafts/ (AI-assisted
+    drafts awaiting the owner's approval) and any file whose front matter status begins with 'draft'; only approved
+    essays under essays/<repo>/ are shown as "Written by people"."""
     out = {}
     if not essays_dir or not os.path.isdir(essays_dir):
         return out
     for root, dirs, names in os.walk(essays_dir):
+        if os.path.relpath(root, essays_dir) == '.':
+            dirs[:] = [d for d in dirs if d.lower() != 'drafts']
         dirs.sort()
         for n in sorted(names):
             if not n.lower().endswith('.md'):
@@ -594,6 +741,8 @@ def load_essays(essays_dir):
             else:
                 key = (repo, 'folder', rest[:-3])
             meta, body = front_matter(open(full, encoding='utf-8').read())
+            if meta.get('status', '').lower().startswith('draft'):
+                continue
             m = re.search(r'^#\s+(.+)$', body, re.M)
             title = meta.get('title') or (md_strip(m.group(1)) if m else '') or \
                 (repo_title(repo) if key[1] == 'repo' else title_of(repo, key[2] if key[1] == 'file' else key[2] + '/x')
@@ -750,10 +899,10 @@ def scan(src, leaks):
                 prev = meta['readmes'].get(folder)
                 if prev and prev[0].lower().endswith('.md') and not path.lower().endswith('.md'):
                     continue
-                s = readme_summary(text)
+                s, sc = readme_pick(text, repo)
                 if s and leaks(s):
-                    s = ''
-                meta['readmes'][folder] = (path, s)
+                    s, sc = '', None
+                meta['readmes'][folder] = (path, s, sc)
                 meta.setdefault('readme_sentences', {})[folder] = describe.readme_sentences(text)
             elif kind == 'cname':
                 cn = text.strip().split('\n')[0].strip()
@@ -2218,6 +2367,11 @@ def build(src, out, base, lo, hi, kuiper_tools, essays_dir=None):
         f['reachable'] = i in reach
 
     # Context tiers: essays (human), nearest README (readme_derived), else auto
+    def root_ok(r):
+        """The root README's chosen paragraph scores README_THRESHOLD or more (readme_pick)."""
+        rd = metas[r]['readmes'].get('')
+        return bool(rd and rd[1] and rd[2] is not None and rd[2] >= README_THRESHOLD)
+
     for f in files:
         meta = metas[f['repo']]
         d = posixpath.dirname(f['path'])
@@ -2238,6 +2392,8 @@ def build(src, out, base, lo, hi, kuiper_tools, essays_dir=None):
         for c in chain:
             rd = meta['readmes'].get(c)
             if rd and rd[1]:
+                if c == '' and not root_ok(f['repo']):
+                    break  # a weak root README paragraph is not shown as context (README_THRESHOLD)
                 f['context'], f['context_src'] = rd[1], rd[0]
                 break
         f['essay_status'] = 'human' if (f['essay'] or f['repo_essay']) else 'readme_derived' if f['context'] else 'auto'
@@ -2481,9 +2637,13 @@ def build(src, out, base, lo, hi, kuiper_tools, essays_dir=None):
             ld['license'] = lic_url(f0['repo'])
         body = ('<header><p class="brand">GLOBALGRID2050 / EXPLORE CODE</p>%s<h1>%s</h1><p class="syn">%s</p>'
                 '<p>%s Topic: %s. Section %d of %d.</p><p class="k">Cut %s. A copy for reading; the repository at the stated commit is the source.</p>'
+                '<p class="k labels">In the State lines below, %s: <a href="%s">the rules</a>.</p>'
                 '</header>%s<main>%s<h2>In this section</h2><ol>%s</ol>%s</main>%s'
                 % (crumbs(topic, f0['repo'], posixpath.dirname(f0['path']) or '/', '../', ess_link), E(title),
-                   E(dom['synopsis']), E(summary), E(topic_title[topic]), si, len(sections), stamp, nav, essays_html,
+                   E(dom['synopsis']), E(summary), E(topic_title[topic]), si, len(sections), stamp,
+                   E((LABELS_NOTE % agentdocs.RULES_VERSION).replace('domain_stage, commercial_user and canonical_status',
+                                                                     'domain stage, users and canonical status')),
+                   E(RULES_URL), nav, essays_html,
                    ''.join(toc), ''.join(blocks), nav))
         site.write(sname(si), '%s — %s' % (title, SITE), desc, body, 1, ld)
 
@@ -2541,12 +2701,20 @@ def build(src, out, base, lo, hi, kuiper_tools, essays_dir=None):
                 inner, 'is' if inner == 1 else 'are', join_words(['%s (%d)' % (files[fi]['title'], len(imported_by[fi])) for fi in most if imported_by.get(fi)])))
         return ach, ' '.join(why), users
 
+    def descriptor_src(r):
+        """'readme' when the root README's chosen paragraph is strong enough (root_ok), else 'code'."""
+        return 'readme' if root_ok(r) else 'code'
+
     def descriptor(r, n=160):
-        root = metas[r]['readmes'].get('', ('', ''))[1]
-        if root:
+        """One line on what a repository is: the root README's chosen paragraph (first sentence) when root_ok, else
+        a synopsis aggregated from its files' evidence (repo_story: verbs, key elements, data sources, functions)."""
+        root = metas[r]['readmes'].get('', ('', '', None))[1]
+        if root and root_ok(r):
             m = re.match(r'(.{20,}?[.!?])(\s|$)', root)
             return trim(m.group(1) if m else root, n)
         fis = repo_files[r]
+        if fis:
+            return trim(repo_story(r)[0], n)
         tops = collections.Counter(files[fi]['path'].split('/')[0] for fi in fis if '/' in files[fi]['path'])
         roles = collections.Counter(files[fi]['role'] for fi in fis)
         return trim('Code%s; mostly %s.' % (
@@ -2583,13 +2751,19 @@ def build(src, out, base, lo, hi, kuiper_tools, essays_dir=None):
                                                                          E(files[fi]['synopsis'])) for fi in fis))
         fl = ''.join(folder_block(folder, fis) for folder, fis in sorted(folders.items()))
         n_lines = sum(len(files[fi]['lines']) for fi in repo_files[r])
-        root = meta['readmes'].get('', ('', ''))
+        root = meta['readmes'].get('', ('', '', None))
+        if not root_ok(r):
+            root = (root[0], '', root[2])
         tier = ''
         if (r, 'repo', '') in essays:
             tier = essay_html(essays[(r, 'repo', '')])
         elif root[1]:
-            tier = ('<p class="k">Descriptor above: the opening of <a href="https://github.com/Ventusltd/%s/blob/%s/%s">%s</a> '
+            tier = ('<p class="k">Descriptor above: the descriptive paragraph chosen from <a href="https://github.com/Ventusltd/%s/blob/%s/%s">%s</a> '
                     '(environment and domain context, readme_derived).</p>' % (E(r), meta['commit'], urllib.parse.quote(root[0]), E(root[0])))
+        else:
+            tier = ('<p class="k">Descriptor above: aggregated from the evidence of its files (provenance: code); %s</p>'
+                    % ('no paragraph of %s describes what the code is or does strongly enough to be shown.' % E(root[0])
+                       if root[0] else 'no README at the repository root.'))
         ess_list = [es for k, es in sorted(essays.items()) if k[0] == r and k[1] != 'repo' and es['id'] in essay_home]
         ess_html = ('<h2>Written by people</h2><ul>%s</ul>' % ''.join(
             '<li><a href="../%s#%s">%s</a> · %s</li>' % (sname(essay_home[es['id']]), es['id'], E(es['title']), E(es['source']))
@@ -2914,7 +3088,7 @@ document.getElementById('f').onsubmit=run;
         'defines': [n for n, k, ln in f['defs'] if not leaks(n)][:30], 'pure': not f['effects'],
         'published': f['published'], 'domain_stage': f['dstage'], 'domain_stage_evidence': f['dstage_ev'],
         'commercial_user': f['users'], 'data_contracts': f['dc'], 'canonical_status': f['canon'],
-        'duplicate_of': f['dup_of'], 'four_part': {k: v for k, v in f['four'].items() if v},
+        'duplicate_of': f['dup_of'], 'four_part': agentdocs.compact_four_part({k: v for k, v in f['four'].items() if v}, f['dstage']),
         'signatures': f['sigs'], 'reached_from_entries': len(reached_by.get(i, [])),
     } for i, f in enumerate(files)]
     graph = {
@@ -2927,7 +3101,9 @@ document.getElementById('f').onsubmit=run;
                    if any(m['topic'] == k for m in section_meta)],
         'repos': [{'repo': r, 'commit': metas[r]['commit'], 'license': metas[r]['license'],
                    'license_file': metas[r]['license_file'], 'citation': metas[r]['citation'],
-                   'readme_summary': metas[r]['readmes'].get('', ('', ''))[1], 'core': r in CORE_REPOS} for r in pub],
+                   'readme_summary': metas[r]['readmes'].get('', ('', ''))[1] if root_ok(r) else '',
+                   'descriptor': descriptor(r, 400), 'descriptor_provenance': descriptor_src(r),
+                   'core': r in CORE_REPOS} for r in pub],
         'sections': [{'section': m['section'], 'url': sname(m['section']), 'topic': m['topic'], 'repos': m['repos'],
                       'lines': m['lines'], 'title': m['title']} for m in section_meta],
         'files': gfiles,
@@ -3065,7 +3241,8 @@ document.getElementById('f').onsubmit=run;
     for r in core:
         i, why_start = start_here[r]
         L.append('- **%s** (%s): %s Start here: %srepos/%s.html%s%s · text shard: %s' % (
-            repo_title(r), r, descriptor(r, 200), base, slug(r),
+            repo_title(r), r, ('' if descriptor_src(r) == 'readme' else '(from code evidence) ') + descriptor(r, 200),
+            base, slug(r),
             (' · entry point "%s" %s%s#f%d (%s; reaches %d files%s)' % (
                 files[i]['title'], base, sname(first_section[i][0]), first_section[i][1], why_start, reach_size.get(i, 0),
                 ('; live at %s' % files[i]['published']) if files[i]['published'] else '')) if i is not None else '',
@@ -3098,7 +3275,8 @@ document.getElementById('f').onsubmit=run;
           'State line. Prefer higher tiers; treat name-only statements as hints.',
           '4. **Labels.** domain_stage, commercial_user, data_contracts and canonical_status are fixed rules over evidence '
           '(path and repository words, voltages and coordinate systems in the code, edges); `unknown` or empty means no '
-          'evidence, not "none". `domain_stage_evidence` says which rule decided.',
+          'evidence, not "none". `domain_stage_evidence` says which rule decided. Note: %s; rules: %s' % (
+              LABELS_NOTE % agentdocs.RULES_VERSION, RULES_URL),
           '5. **Reachability.** entry = an HTML page, workflow, CLI script, package entry or file a page/workflow loads. '
           'reachable = reached from an entry point over resolved references of every kind (imports, page loads, links, '
           'estate URLs, workflow and script calls; comment links are mentions and are not followed). Blind spots: paths '

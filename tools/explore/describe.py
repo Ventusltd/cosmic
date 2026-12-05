@@ -674,6 +674,184 @@ def _page_name(title):
     return re.sub(r'\s*(Index )?Page$', '', name).strip() or title
 
 
+# ---------------------------------------------------------------- code evidence (owner review 2026-12-05)
+# When a file has no comment or README evidence its synopsis used to say only kind + repository + topic. code_facts()
+# reads what the code itself computes and gives one evidence-only verb phrase. Words come only from the file's
+# identifiers and strings (split camelCase / snake_case, GLOSSARY and UNITS applied) or from the fixed FORMULAS,
+# DRAWING and UNIT_WORDS tables below, whose phrases name a recognised formula or call, never a fact about the world.
+CODE_VERBS = dict(VERB_LEAD, calc='calculates', format='formats', sort='sorts', filter='filters', normalise='normalises',
+                  normalize='normalizes', resolve='resolves', read='reads', write='writes', save='saves', show='shows',
+                  toggle='toggles', search='searches', add='adds', remove='removes', snap='snaps', score='scores',
+                  rank='ranks', match='matches', group='groups', count='counts', list='lists', encode='encodes',
+                  decode='decodes', interpolate='interpolates', simulate='simulates', solve='solves', optimise='optimises',
+                  optimize='optimizes', classify='classifies', assign='assigns', place='places', animate='animates',
+                  highlight='highlights', reconcile='reconciles', resample='resamples', aggregate='aggregates',
+                  rotate='rotates', scale='scales', convert='converts', to='converts to', bin='bins', clip='clips',
+                  buffer='buffers', simplify='simplifies', reproject='reprojects', geocode='geocodes', size='sizes',
+                  derate='derates', route='routes', trace='traces', sum='sums', mean='averages', average='averages')
+CODE_STOP = {'data', 'value', 'values', 'it', 'all', 'one', 'item', 'items', 'list', 'obj', 'fn', 'x', 'y', 'z', 'info',
+             'el', 'node', 'thing', 'stuff', 'result', 'results', 'args', 'arg', 'opts', 'options', 'state', 'cb', 'e',
+             'evt', 'event', 'str', 'string', 'num', 'number', 'text', 'json', 'html', 'id', 'ids', 'key', 'keys', 'out',
+             'in', 'of', 'the', 'a', 'an', 'and', 'or', 'by', 'for', 'from', 'with', 'on', 'at', 'is', 'as', 'all', 'if',
+             'tmp', 'temp', 'helper', 'helpers', 'util', 'utils', 'impl', 'internal', 'safe', 'raw', 'new', 'old', 'v',
+             'el', 'els', 'dom', 'ui', 'main', 'init', 'self', 'this', 'that', 'once', 'now', 'test', 'tests', 'case'}
+FORMULAS = [  # (all of these regular expressions match the code, phrase); phrase verb is "calculates"
+    ((r'\b(?:sin|cos)\(', r'\b(?:atan2|asin)\(', r'\b637[18](?:\.\d+)?\b|earth_?radius|r_earth'), 'great-circle distances'),
+    ((r'\bhypot\(|sqrt\(\s*\(?\s*(d[\w.]*)\s*\*\s*\1\s*\+\s*(d[\w.]*)\s*\*\s*\2\b|'
+      r'sqrt\(\s*\(?\s*(d[\w.]*)\s*\*\*\s*2\s*\+\s*(d[\w.]*)\s*\*\*\s*2',), 'planar distances'),
+    ((r'\batan2\(', r'pi\s*/\s*180|180\s*/\s*(?:math\.)?pi|\btorad|\bradians\(|deg2rad|\btodeg|\bdegrees\('), 'angles'),
+    ((r'\b[Ii](?:_\w+)?\s*\*\*\s*2\s*\*\s*[Rr]\b|\b[Ii]\s*\*\s*[Ii]\s*\*\s*[Rr]\b|pow\(\s*[Ii]\w*\s*,\s*2\s*\)\s*\*\s*[Rr]\b',),
+     'resistive (I²R) losses'),
+    ((r'(?:sqrt\(\s*3\s*\)|\b1\.732\d*|\bsqrt_?3)\s*\*\s*\(?\s*(?:\w+\.)?(?:kv|volt|voltage|current|amps?|i|v|vll|u)\b|'
+      r'\b(?:kv|volt|voltage|current|amps?|i|v|vll|u)\s*\*\s*(?:math\.)?(?:sqrt\(\s*3\s*\)|1\.732\d*|sqrt_?3\b)',),
+     'three-phase power'),
+]
+DRAWING = [  # (regular expression, phrase)
+    (r"getcontext\(\s*['\"]2d|\b(?:ctx|context|g)\.(?:arc|lineto|fillrect|strokerect|filltext|beginpath)\(", 'draws on a canvas'),
+    (r"createelementns\([^)]*svg|<svg\b|\bd3\.select", 'draws SVG graphics'),
+    (r"getcontext\(\s*['\"]webgl", 'renders with WebGL'),
+]
+UNIT_WORDS = {'kv': 'kV', 'kva': 'kVA', 'mva': 'MVA', 'mvar': 'MVAr', 'mw': 'MW', 'kw': 'kW', 'mwh': 'MWh', 'kwh': 'kWh',
+              'ohm': 'Ω', 'ohms': 'Ω', 'mm2': 'mm²', 'sqmm': 'mm²', 'degc': '°C', 'celsius': '°C'}
+INPUT_ID = re.compile(r"getElementById\(\s*['\"]([\w-]+)['\"]\s*\)\.(?:value|valueAsNumber|checked)|"
+                      r"querySelector\(\s*['\"]#([\w-]+)['\"]\s*\)\.(?:value|valueAsNumber|checked)|"
+                      r"<(?:input|select|textarea)\b[^>]*?\b(?:id|name)\s*=\s*[\"']([\w-]+)", re.I)
+WEB_KINDS = {'script', 'JavaScript module', 'TypeScript module', 'page', 'component'}  # drawing and form evidence
+CODE_KINDS = {'script', 'JavaScript module', 'TypeScript module', 'Python module', 'Python CLI', 'page', 'component',
+              'shell script', 'shader'}
+
+
+def ident_words(name):
+    """'trefoilSpacingMm2' -> ['trefoil', 'spacing', 'mm2']; snake, kebab and acronyms split; lower case."""
+    n = re.sub(r'([a-z0-9])([A-Z])', r'\1 \2', name)
+    n = re.sub(r'([A-Z]+)([A-Z][a-z])', r'\1 \2', n)
+    return [w.lower() for w in re.split(r'[\s_\-.$]+', n) if w]
+
+
+def _shown(w):
+    if w in UNITS:
+        return UNITS[w]
+    if w in GLOSSARY and w not in CASE_SKIP:
+        return GLOSSARY[w][0]
+    return w
+
+
+def code_facts(text, kind='', defines=(), title=''):
+    """{'phrase': 'computes trefoil spacing and bend radius (`trefoilSpacing`, `bendRadius`) and draws on a canvas',
+    'terms': [every identifier and word the phrase used]} or {} when the code gives nothing to say. Evidence only:
+    defined names led by a CODE_VERBS verb (grouped by verb, most names first, at most two verbs and two objects each;
+    with none, up to two multi-word noun names as "works with ..."),
+    FORMULAS (sin/cos with atan2/asin and an earth radius -> great-circle distances; hypot, or sqrt(dx*dx + dy*dy) or
+    sqrt(dx**2 + dy**2) over d-named differences -> planar distances; atan2 with a degree/radian conversion -> angles;
+    I**2*R -> resistive losses; sqrt(3) times a voltage or current -> three-phase power), DRAWING calls (canvas 2D,
+    SVG, WebGL) and form inputs read by id (their words) in JavaScript
+    family files and pages only, and units named in
+    identifiers or strings (UNIT_WORDS, two mentions or more). A name whose phrase repeats the title is skipped."""
+    if kind not in CODE_KINDS or not text:
+        return {}
+    low = text.lower()
+    tl = re.sub(r'[^a-z0-9]+', ' ', polish_title(title).lower()).strip() if title else ''
+
+    def in_title(ph):
+        p = re.sub(r'[^a-z0-9]+', ' ', ph.lower()).strip()
+        return bool(tl) and (p in tl or tl in p)
+    terms, groups, order, used = [], collections.OrderedDict(), [], []
+    for name in defines or []:
+        if name.startswith('_') or len(name) < 5 or name in ('constructor', 'main'):
+            continue
+        ws = ident_words(name)
+        if len(ws) < 2 or ws[0] not in CODE_VERBS:
+            continue
+        obj = [w for w in ws[1:] if w not in CODE_STOP and not w.isdigit() and len(w) > 1]
+        if not obj or len(obj) > 3:
+            continue
+        phrase = ' '.join(_shown(w) for w in obj)
+        if in_title(phrase) or in_title(' '.join(ws)):
+            continue
+        g = groups.setdefault(CODE_VERBS[ws[0]], [])
+        if phrase.lower() not in (x.lower() for x, _ in g):
+            g.append((phrase, name))
+    verbs = sorted(groups, key=lambda v: (-len(groups[v]), list(groups).index(v)))[:2]
+    parts = []
+    for v in verbs:
+        objs = groups[v][:2]
+        parts.append('%s %s' % (v, join_words(o for o, _ in objs)))
+        used += [n for _, n in objs] if not used else []  # identifiers shown for the first phrase only
+        terms += [n for _, n in objs] + [o for o, _ in objs]
+    if not parts:  # no verb-led names: the first two multi-word noun names, as "works with ..."
+        nouns = []
+        for name in defines or []:
+            ws = [w for w in ident_words(name) if w not in CODE_STOP and not w.isdigit() and len(w) > 1]
+            if name.startswith('_') or len(ws) < 2 or len(ws) > 3 or len(ws) != len(ident_words(name)) or \
+                    name.isupper() or ws[0] in CODE_VERBS or ws[0] in ('get', 'set', 'is', 'has', 'on', 'handle', 'make'):
+                continue
+            ph = ' '.join(_shown(w) for w in ws)
+            if in_title(ph):
+                continue
+            if ph not in (x for x, _ in nouns):
+                nouns.append((ph, name))
+            if len(nouns) == 2:
+                break
+        if nouns:
+            parts.append('works with %s' % join_words(x for x, _ in nouns))
+            used += [n for _, n in nouns]
+            terms += [n for _, n in nouns] + [x for x, _ in nouns]
+    formulas = [ph for rxs, ph in FORMULAS if all(re.search(rx, text if 'I' in rx else low) for rx in rxs)]
+    if formulas:
+        terms += formulas
+        fp = join_words(formulas[:2])
+        k = next((i for i, p in enumerate(parts) if p.startswith(('calculates ', 'computes '))), None)
+        if k is None:
+            parts.append('calculates %s' % fp)
+        else:
+            parts[k] += ' and %s' % fp
+    web = kind in WEB_KINDS
+    if web and not any(p.startswith(('draws', 'renders', 'plots')) for p in parts):
+        for rx, ph in DRAWING:
+            if re.search(rx, low):
+                parts.append(ph)
+                terms.append(ph)
+                break
+    ids = []
+    for m in (INPUT_ID.finditer(text) if web else ()):
+        i = next(x for x in m.groups() if x)
+        ws = [w for w in ident_words(i) if w not in CODE_STOP and not w.isdigit() and len(w) > 1
+              and w not in ('input', 'select', 'field', 'btn', 'button', 'box', 'val', 'q', 'search', 'file')]
+        p = ' '.join(_shown(w) for w in ws)
+        if p and p not in ids:
+            ids.append(p)
+            terms.append(i)
+    if ids:
+        parts.append('reads inputs for %s' % join_words(ids[:3]))
+    if not parts:
+        return {}
+    phrase = parts[0]
+    if used:
+        phrase += ' (%s)' % ', '.join('`%s`' % n for n in used[:2])
+    phrase = join_words([phrase] + parts[1:3])
+    units = collections.Counter()
+    for w in re.findall(r'[A-Za-z][A-Za-z0-9]*', text[:200000]):
+        for x in ident_words(w):
+            if x in UNIT_WORDS:
+                units[UNIT_WORDS[x]] += 1
+    for ch, u in (('Ω', 'Ω'), ('mm²', 'mm²'), ('°C', '°C')):
+        units[u] += text.count(ch)
+    us = [u for u, c in units.most_common() if c >= 2][:3]
+    if us:
+        phrase += ' (units: %s)' % ', '.join(us)
+        terms += us
+    return {'phrase': phrase, 'terms': terms}
+
+
+GENERIC_SYN = re.compile(r'^An? [\w\- ]+?(?: in [^.]*?)?(?:,? covering [^.]*)?\.\s*$')
+
+
+def generic_synopsis(synopsis):
+    """True when a synopsis says only kind + repository (+ topic nouns): 'A JavaScript file in X covering cables.'"""
+    core = re.sub(r'\s*(?:Published at|Served with|Runs) .*$', '', synopsis).strip()
+    return bool(GENERIC_SYN.match(core)) and ' that ' not in core and ' using data ' not in core
+
+
 # ---------------------------------------------------------------- the four texts
 def _synopsis(ev, title):
     kind = ev.get('kind', '')
@@ -708,8 +886,13 @@ def _synopsis(ev, title):
         if imps:
             s += ' that checks %s' % join_words(imps)
             objects = []
+    cf = (ev.get('code') or {}).get('phrase', '') if not sources and kind not in ('test', 'workflow') else ''
     if objects and with_v and kind != 'test':
         s += ' that %s %s' % (with_v, join_words(objects))
+    elif cf and not (kind == 'test' and ' that checks ' in s):
+        s += ' that %s' % cf  # code evidence (code_facts) instead of kind + repository + topic alone
+        if objects and len(cf.split()) < 14:
+            s += ', covering %s' % join_words(objects)
     elif objects:
         s += ' covering %s' % join_words(objects)
     elif alone:
@@ -734,6 +917,11 @@ def _synopsis(ev, title):
             extra.append('Served with the page at %s.' % url)
     s = ' '.join([s] + extra)
     if len(expand_once(s, title, (repo_t,)).split()) > 30:
+        cf0 = (ev.get('code') or {}).get('phrase', '')
+        if cf0 and ' (units: ' in cf0:
+            return _synopsis(dict(ev, code=dict(ev['code'], phrase=re.sub(r' \(units: [^)]*\)', '', cf0))), title)
+        if cf0 and ' (`' in cf0:
+            return _synopsis(dict(ev, code=dict(ev['code'], phrase=re.sub(r' \(`[^)]*\)', '', cf0))), title)
         if len(objects) > 1:
             return _synopsis(dict(ev, objects=objects[:-1]), title)
         if len(ev.get('sources') or []) > 1:
@@ -906,7 +1094,7 @@ def describe(ev):
         ach = ''
     return {'title': title, 'synopsis': syn, 'achieves': ach, 'why': why,
             'provenance': {'achieves': prov, 'achieves_detail': detail, 'why': why_src,
-                           'synopsis': [k for k in ('verb', 'objects', 'sources', 'published', 'workflow')
+                           'synopsis': [k for k in ('verb', 'objects', 'sources', 'published', 'workflow', 'code')
                                         if ev.get(k)]}}
 
 
@@ -935,6 +1123,9 @@ def evidence_from_build(i, files, imported_by, metas, repo_title, titles_by_path
           'defines': [n for n, k, _ in f.get('defs') or [] if k != 'workflow' and not leaks(n)],
           'verb': verb, 'objects': list(objects), 'sources': list(sources), 'published': f.get('published', ''),
           'has_map': f['kind'] == 'page' and bool(MAP_EVIDENCE.search(text)), 'entry': f.get('entry')}
+    cf = code_facts(text, f['kind'], ev['defines'], f['title'])
+    if cf and not any(leaks(t) for t in cf['terms']):
+        ev['code'] = cf
     if f['kind'] == 'configuration' or f['path'].endswith(('.json', '.toml')):
         ev['config'] = config_summary(f['path'], text)
     if f['kind'] == 'workflow' or (f['kind'] == 'configuration' and re.search(r'^jobs:', text, re.M)):
@@ -1082,6 +1273,9 @@ def evidence_from_graph(g, i, src, cache, repo_titles):
               published=syn['published'], repo_title=repo_titles.get(f['repo'], f['repo']), repo_titles=repo_titles,
               entry=f.get('entry'))
     ev['comment'] = leading_comment(f['path'], text)
+    cf = code_facts(text, f['kind'], f.get('defines', []), f['title'])
+    if cf:
+        ev['code'] = cf
     if f['kind'] == 'configuration' or f['path'].endswith(('.json', '.toml')):
         ev['config'] = config_summary(f['path'], text)
     if f['kind'] == 'workflow' or (f['kind'] == 'configuration' and re.search(r'^jobs:', text, re.M)):
@@ -1122,7 +1316,8 @@ def evidence_text(ev):
              ' '.join(d.get('title', '') + ' ' + (d.get('published') or '') + ' ' + d.get('repo', '')
                       for d in ev.get('dependents') or []),
              ' '.join(d.get('title', '') for d in ev.get('imports') or []),
-             ' '.join('%s %s' % kv for kv in (ev.get('repo_titles') or {}).items())]
+             ' '.join('%s %s' % kv for kv in (ev.get('repo_titles') or {}).items()),
+             ' '.join((ev.get('code') or {}).get('terms') or [])]
     return '\n'.join(str(p) for p in parts)
 
 

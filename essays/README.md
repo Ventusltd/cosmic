@@ -8,7 +8,24 @@ Explore Code (`tools/explore/build.py`) puts context at the top of each page, in
 3. **Evidence from the code**: "What it achieves" and "Why it matters", built from the file's own
    comment, the names it defines and the files that use it (`auto`).
 
-When a page has no essay, it falls back to 2 and 3. There are no essays yet; add them as they are written.
+When a page has no essay, it falls back to 2 and 3. No essay has been approved yet; add them as they are written.
+
+## Drafts awaiting approval (`essays/drafts/`)
+
+`essays/drafts/<repo>.md` holds one AI-assisted draft paragraph per core production engine (`CORE_REPOS` in
+`tools/explore/build.py`), built only from evidence the build already has (README paragraphs, homepage launch links,
+synopses, journeys) and listing that evidence under `sources:` in its front matter. Drafts are **never published**:
+`build.py` skips the `drafts/` folder, and any essay whose front matter `status:` begins with `draft`, wherever it is.
+Only approved essays count as "Written by people".
+
+To approve a draft:
+
+1. Read it against its `sources:` and edit it until you stand behind every sentence (it will be shown as written by
+   people).
+2. Move it to `essays/<repo>/index.md` (the repository page; see the table below), or split it into folder or file
+   essays at the paths below.
+3. Delete the `status: draft …` line, or change it to e.g. `status: approved`. Keep `title:`; `sources:` may stay.
+4. Push; the next build shows it at the top of the repository page as "Written by people".
 
 ## Where a file goes
 
