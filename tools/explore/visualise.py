@@ -631,6 +631,8 @@ def read_lab(d, g):
                     rows.append([r['id'], clip(r.get('label') or 'community %d' % r['id'], 60),
                                  pattern_colour('community:%d' % r['id']), present[r['id']], -1 if hub is None else hub])
             rows.sort(key=lambda r: (-r[3], r[0]))
+            for k, r in enumerate(rows[:len(TOPIC_COLOURS)]):  # the largest get the distinct site palette
+                r[2] = TOPIC_COLOURS[k]
             ix = {r[0]: k for k, r in enumerate(rows)}
             out['community'] = {'kind': 'community', 'rules': c.get('rules', ''), 'cut': c.get('cut', ''),
                                 'cats': [[r[1], r[2], r[4]] for r in rows],
@@ -835,7 +837,7 @@ def render_page(v, gbytes=0):
         ov_controls = ('<label class="more" title="Near-copy edges, copy to canonical (d)"><input type="checkbox" id="tdrift"> near copies</label>'
                        '<label class="more" title="Only files not reached from an entry point that have a reachable near copy">'
                        '<input type="checkbox" id="tsafe"> safe review</label>')
-    wafer_tab = ('<button role="tab" data-view="wafer" title="Wafer: positions from each file\'s permanent key (4)">4 Wafer</button>'
+    wafer_tab = ('<button role="tab" data-view="wafer" title="Wafer: positions from each file\'s permanent key (4)"><span class="k">4 </span>Wafer</button>'
                  if 'wafer' in ov else '')
     page = read_asset('template.html')
     for k, val in (('{{CSS}}', read_asset('app.css')), ('{{JS}}', read_asset('app.js')),

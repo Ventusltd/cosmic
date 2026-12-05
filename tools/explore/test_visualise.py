@@ -2,6 +2,9 @@
 
     python -m unittest tools/explore/test_visualise.py
 """
+import contextlib
+import glob
+import io
 import json
 import math
 import os
@@ -241,6 +244,173 @@ class VisualiseTest(unittest.TestCase):
         out = os.path.join(self.tmp, 'pv')
         visualise.main(['--from-parquet', data, '--out', out])
         self.assertTrue(os.path.isfile(os.path.join(out, 'index.html')))
+
+    # ------------------------------------------------------------ generator 2.x: phone page + lazy overlays
+    def write_json(self, name, obj):
+        p = os.path.join(self.tmp, name)
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        with open(p, 'w') as fh:
+            json.dump(obj, fh)
+        return p
+
+    def lab_fixture(self):
+        """A lab dir whose ids are in a different order from the graph (reversed), matched by key."""
+        g = tiny_graph()
+        cut = '2026-01-01T00:00:00+00:00'  # another cut: only key matching can line it up
+        order = list(reversed(range(8)))  # lab id k -> graph file order[k]
+        keys = ['%s@%s:%s' % (g['files'][j]['repo'], 'c' * 12, g['files'][j]['path']) for j in order]
+        keys.append('gone@c:removed.js')  # a file the graph no longer has
+        comm = [0, 0, 1, 1, -1, 0, 1, 2, 0]  # by lab id
+        d = os.path.join(self.tmp, 'lab')
+        self.write_json('lab/keys.json', {'schema': 'explore-lab-keys-v1', 'cut': cut, 'k': keys})
+        self.write_json('lab/communities.json', {
+            'cut': cut, 'n': 9, 'rules': 'r', 'cols': {'c': comm},
+            'legend': {'c': ['id', 'label', 'size', 'top_repo', 'top_repo_share', 'repos', 'hub_file'],
+                       'rows': [[0, 'big one', 4, 'alpha', 1, 1, 0], [1, 'second', 3, 'alpha', 1, 1, 2],
+                                [2, 'tiny', 1, 'alpha', 1, 1, 7]]}})
+        self.write_json('lab/drift.json', {
+            'cut': cut, 'n': 9, 'rules': 'r', 'cols': {'fam': [0, 0, -1, -1, -1, -1, -1, -1, 0], 'canon': []},
+            'edges': [1, 0, 800, 8, 0, 650], 'legend': {}, 'safe_review': [1, 8]})
+        self.write_json('lab/wafer.json', {
+            'cut': cut, 'legend': {'dies': ['repo', 'repo_number', 'cx', 'cy', 'radius'],
+                                   'rows': [['beta-repo', 4, 0, 0, 0.14]]}, 'cols': {}})
+        return d, order
+
+    def test_no_overlays_no_buttons(self):
+        raw, v, page = self.run_vis(os.path.join(self.tmp, 'v'))
+        self.assertEqual(v['gen'], visualise.GENERATOR_VERSION)
+        self.assertEqual(v['ov'], {})
+        self.assertEqual(glob.glob(os.path.join(self.tmp, 'v', 'ov-*.json')), [])
+        for absent in ('data-view="wafer"', 'id="tdrift"', 'id="tsafe"', 'value="community"', 'value="clarity"',
+                       'value="periodic"', 'value="laws"'):
+            self.assertNotIn(absent, page)
+
+    def test_lab_overlays_by_key_and_lazy_files(self):
+        lab, order = self.lab_fixture()
+        out = os.path.join(self.tmp, 'v')
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            visualise.main(['--graph', self.gpath, '--out', out, '--lab', lab])
+        with open(os.path.join(out, 'graph.json')) as fh:
+            v = json.load(fh)
+        with open(os.path.join(out, 'index.html')) as fh:
+            page = fh.read()
+        self.assertEqual(sorted(v['ov']), ['community', 'drift', 'wafer'])
+        for name, size in v['ov'].items():  # graph.json holds only the manifest; data is in ov-<name>.json
+            self.assertEqual(os.path.getsize(os.path.join(out, 'ov-%s.json' % name)), size)
+            self.assertNotIn(name + '":{', json.dumps(v['ov']))
+        with open(os.path.join(out, 'ov-community.json')) as fh:
+            c = json.load(fh)
+        # lab id k describes graph file order[k]: graph file 7 is lab id 0 (community 0 = "big one")
+        lab_comm = [0, 0, 1, 1, -1, 0, 1, 2]
+        want = [None] * 8
+        for k, j in enumerate(order):
+            want[j] = lab_comm[k]
+        titles = [c['cats'][x][0] if x >= 0 else None for x in c['v']]
+        names = {0: 'big one', 1: 'second', 2: 'tiny', -1: None}
+        self.assertEqual(titles, [names[w] for w in want])
+        self.assertEqual(c['cats'][0][0], 'big one')  # largest first
+        with open(os.path.join(out, 'ov-drift.json')) as fh:
+            d = json.load(fh)
+        self.assertEqual(d['e'], [order[1], order[0], 800])  # edge to the vanished file (lab id 8) dropped
+        self.assertEqual(d['safe'], [order[1]])
+        with open(os.path.join(out, 'ov-wafer.json')) as fh:
+            w = json.load(fh)
+        self.assertEqual(w['numbers'], {'beta-repo': 4, 'alpha': 5})  # unseen repo appended, never renumbered
+        for present in ('data-view="wafer"', 'id="tdrift"', 'id="tsafe"', '<option value="community">'):
+            self.assertIn(present, page)
+        self.assertNotIn('value="clarity"', page)
+
+    def test_id_overlays_need_same_cut(self):
+        g = tiny_graph()
+        cats = ['core', 'copy', 'core', 'unreached', 'core', 'via', 'core', 'copy']
+        ok = self.write_json('c/clarity.json', {'schema': 'clarity-v1', 'cut': g['cut'], 'file_category': cats,
+                                                'categories': ['core', 'copy', 'via', 'unreached'],
+                                                'titles': {'core': 'Unique and in use'}})
+        bad = self.write_json('c/old.json', {'cut': 'other', 'file_category': cats})
+        out = os.path.join(self.tmp, 'v')
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            visualise.main(['--graph', self.gpath, '--out', out, '--clarity', bad, '--periodic', '/no/such.json'])
+        self.assertIn('another cut', err.getvalue())
+        self.assertIn('not found', err.getvalue())
+        self.assertFalse(os.path.exists(os.path.join(out, 'ov-clarity.json')))
+        visualise.main(['--graph', self.gpath, '--out', out, '--clarity', ok])
+        with open(os.path.join(out, 'ov-clarity.json')) as fh:
+            c = json.load(fh)
+        self.assertEqual(c['cats'][0], ['Unique and in use', '#00ff88'])
+        self.assertEqual(c['v'], [0, 1, 0, 3, 0, 2, 0, 1])
+        # a rerun without the overlay removes its stale file (same inputs -> same file set)
+        visualise.main(['--graph', self.gpath, '--out', out])
+        self.assertFalse(os.path.exists(os.path.join(out, 'ov-clarity.json')))
+
+    def test_periodic_and_laws(self):
+        g = tiny_graph()
+        per = self.write_json('p/periodic.json', {
+            'schema': 'explore-periodic-v1', 'cut': g['cut'], 'counts': {'files': 8},
+            'axes': {'periods': [{'n': 1, 'title': 'Constants'}, {'n': 5, 'title': 'Engines'}]},
+            'elements': [{'key': 'block:Cg', 'symbol': 'Cg', 'number': 12, 'title': 'Cable geometry', 'period': 5,
+                          'analogue': {'symbol': 'Fe', 'name': 'Iron'}},
+                         {'key': 'candidate:X', 'symbol': None, 'number': None, 'title': 'X', 'period': 1}],
+            'files': {'0': {'element': 'block:Cg'}, '3': {'element': 'candidate:X'}, '5': {'element': 'nope'}}})
+        laws = self.write_json('laws/a.json', {'cut': g['cut'], 'files': {'1': {'law': 'gravity'}, '2': 'inertia'},
+                                               'titles': {'gravity': 'Gravity'}})
+        out = os.path.join(self.tmp, 'v')
+        visualise.main(['--graph', self.gpath, '--out', out, '--periodic', per, '--laws', os.path.dirname(laws)])
+        with open(os.path.join(out, 'ov-periodic.json')) as fh:
+            p = json.load(fh)
+        self.assertEqual(p['v'], [0, -1, -1, 1, -1, -1, -1, -1])
+        self.assertEqual(p['els'][0][:4], ['Cg', 12, 'Cable geometry', 5])
+        self.assertEqual([c[2] for c in p['cats']], [1, 5])
+        with open(os.path.join(out, 'ov-laws.json')) as fh:
+            lw = json.load(fh)
+        self.assertEqual([c[0] for c in lw['cats']], ['Gravity', 'inertia'])
+        self.assertEqual(lw['v'][:4], [-1, 0, 1, -1])
+        with open(os.path.join(out, 'index.html')) as fh:
+            page = fh.read()
+        self.assertIn('<option value="periodic">', page)
+        self.assertIn('<option value="laws">', page)
+
+    def test_phone_page_features(self):
+        _, v, page = self.run_vis(os.path.join(self.tmp, 'v'))
+        size = os.path.getsize(os.path.join(self.tmp, 'v', 'graph.json'))
+        self.assertIn('data-bytes="%d"' % size, page)  # loading bar knows the size
+        self.assertIn('Loading map (', page)
+        self.assertNotIn('.js #plain{display:none}', page)  # plain list stays for screen readers
+        self.assertIn('id="plain"', page)
+        self.assertIn('aria-controls="sug"', page)
+        self.assertIn('id="ftoggle"', page)
+        self.assertIn('pushState', page)
+        self.assertIn("(narrow() ? 'map' : 'pipeline')", page)  # Estate galaxy default on phones
+        self.assertIn('min-height:44px', page)
+        self.assertRegex(page, r'button,select,input,#legtitle\{font-size:16px\}')
+        self.assertIn("(t[0] ? '<dt>Topic</dt>", page)  # no link to topics/.html
+
+    def test_wafer_hash_matches_lab_law(self):
+        node = shutil.which('node')
+        if not node:
+            self.skipTest('node not installed')
+        js = visualise.read_asset('app.js')
+        a, b = js.index('  var SHA_K'), js.index('  function buildWafer')
+        names = ['132kV/a.js', 'gridatlas/atlas/index.html', 'x/café ☃.py', 'r/' + 'p' * 70]
+        harness = os.path.join(self.tmp, 'h.js')
+        with open(harness, 'w', encoding='utf-8') as fh:
+            fh.write(js[a:b] + '\nconsole.log(JSON.stringify([%s].map(sha256word0).concat([hexCell(0),hexCell(1),hexCell(7),hexCell(20)])));'
+                     % ','.join(json.dumps(n) for n in names))
+        r = subprocess.run([node, harness], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        got = json.loads(r.stdout)
+        import hashlib
+        self.assertEqual(got[:4], [int(hashlib.sha256(n.encode()).hexdigest()[:8], 16) for n in names])
+        sys.path.insert(0, os.path.join(HERE, 'lab'))
+        try:
+            import wafer as lab_wafer
+        except ImportError:
+            self.skipTest('lab/wafer.py not importable')
+        for (x, y), i in zip(got[4:], (0, 1, 7, 20)):
+            ex, ey = lab_wafer.hex_cell(i)
+            self.assertAlmostEqual(x, ex, places=12)
+            self.assertAlmostEqual(y, ey, places=12)
 
 
 if __name__ == '__main__':

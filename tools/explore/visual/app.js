@@ -549,7 +549,7 @@
     if (i < 0) return showCell();
     var r = D.repos[P.r[i]], t = D.topics[P.t[i]];
     var reach = P.re[i] === 2 ? 'not computed' : P.re[i] ? 'reached from an entry point' : 'not reached from any entry point (candidate for review)';
-    var lead = esc(title(i)) + ' is ' + (/^[aeiou]/i.test(D.roles[P.o[i]][1]) ? 'an ' : 'a ') + esc(D.roles[P.o[i]][1].split(':')[0].toLowerCase()) +
+    var lead = esc(title(i)) + ' is ' + (/^[aeiou]/i.test(D.roles[P.o[i]][1]) ? 'an ' : 'a ') + esc(D.roles[P.o[i]][1].split(/[:(]/)[0].trim().toLowerCase()) +
       ' file in ' + esc(r[0]) + (t[0] ? ', topic ' + esc(t[1]) : '') + '.';
     var h = '<button class="x" data-act="close" aria-label="Close">×</button><h2 tabindex="-1">' + esc(title(i)) + '</h2>' +
       '<p class="lead">' + lead + '</p><div class="m">' + esc(r[0] + ' / ' + path(i)) + '</div>' +
@@ -922,5 +922,7 @@
     cv.addEventListener('dblclick', function (ev) { var r = cv.getBoundingClientRect(); zoomAt(ev.clientX - r.left, ev.clientY - r.top, 2); });
   }
 
+  // test hook: wafer positions in die units, to check them against tools/explore/lab/wafer.py
+  window.__wafer = function () { return WL ? Array.prototype.slice.call(WL.raw) : null; };
   load();
 })();
