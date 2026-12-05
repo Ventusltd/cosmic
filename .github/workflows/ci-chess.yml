@@ -1,0 +1,87 @@
+# Advisory new-code + chess gate on every push (GAUNTLET-17, adopted 2026-12-05 by CAPSTAN-41).
+# Separate from explore-code.yml so it can never block or slow the Pages deploy; every tool step has continue-on-error.
+#
+# Base commit = the commit the LIVE Explore Code cut read (deployed build_graph.json repos[cosmic].commit).
+# If that cannot be fetched, newcode.py falls back to github.event.before, then HEAD~1.
+# newcode.py exits 1 only for exact duplicates of more than 20 lines; chess_gate.py exits 1 only if a check FAILs.
+# Neither failure fails the workflow; it shows as a red step marked "continue-on-error" in the run.
+
+name: ci-chess
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  newcode-and-chess:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: cosmic
+          fetch-depth: 0            # newcode.py diffs base..HEAD
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - run: pip install pyarrow numpy
+
+      - name: Reference code (VEDIC extractor, Ventus Grid Engine, bng.mjs; all public, all optional)
+        continue-on-error: true
+        run: |
+          git clone -q --depth 1 https://github.com/Ventusltd/vedic- vedic- || echo "::warning::vedic- not cloned; builtin-lite extractor"
+          git clone -q --depth 1 https://github.com/Ventusltd/ventus-grid-engine clones/ventus-grid-engine || echo "::warning::grid engine not cloned; export-name list used"
+          git clone -q --depth 1 --filter=blob:none --sparse https://github.com/Ventusltd/energy-transition-simulator clones/energy-transition-simulator \
+            && git -C clones/energy-transition-simulator sparse-checkout set prototype/mod/engine || echo "::warning::bng.mjs not cloned"
+
+      - name: Deployed graph (the last deployed cut)
+        continue-on-error: true
+        run: |
+          mkdir -p ci-out
+          curl -fsSL --retry 2 "${EXPLORE_BASE:-https://ventusltd.github.io/cosmic/explore-code/}build_graph.json" -o ci-out/build_graph.json \
+            || { echo "::warning::deployed build_graph.json not reachable; base falls back to the push's before commit"; rm -f ci-out/build_graph.json; }
+
+      - name: New-code hunter (advisory)
+        id: newcode
+        continue-on-error: true
+        env:
+          VEDIC_FINGERPRINTS: ${{ github.workspace }}/vedic-/fingerprints
+          GRID_ENGINE: ${{ github.workspace }}/clones/ventus-grid-engine
+          BNG_MJS: ${{ github.workspace }}/clones/energy-transition-simulator/prototype/mod/engine/bng.mjs
+        run: |
+          BASE_ARGS=""
+          if [ ! -f ci-out/build_graph.json ]; then BASE_ARGS="--base ${{ github.event.before }}"; fi
+          python cosmic/tools/explore/ci/newcode.py --repo cosmic --name cosmic $BASE_ARGS \
+            --graph "$( [ -f ci-out/build_graph.json ] && echo ci-out/build_graph.json || echo '' )" \
+            --out ci-out/ci-newcode.md --json ci-out/ci-newcode.json
+
+      - name: Chess regression gate (advisory)
+        id: chess
+        continue-on-error: true
+        run: |
+          G=""; [ -f ci-out/build_graph.json ] && G=ci-out/build_graph.json
+          python cosmic/tools/explore/ci/chess_gate.py --graph "$G" --newcode ci-out/ci-newcode.json --out-dir ci-out
+
+      - name: Job summary
+        if: always()
+        run: |
+          { [ -f ci-out/ci-newcode.md ] && cat ci-out/ci-newcode.md || echo "newcode.py wrote no report"; echo; \
+            [ -f ci-out/ci-chess.md ] && cat ci-out/ci-chess.md || echo "chess_gate.py wrote no report"; } >> "$GITHUB_STEP_SUMMARY"
+          echo "newcode: ${{ steps.newcode.outcome }} · chess: ${{ steps.chess.outcome }}" >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ci-chess
+          path: |
+            ci-out/*.md
+            ci-out/*.json
+            ci-out/release-board.html
+            ci-out/chess/index.html
+          if-no-files-found: ignore

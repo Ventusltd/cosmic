@@ -1,7 +1,8 @@
 /* Pilot module W04 (TAPCHANGER-58): UK Power Networks secondary substations + instant jump list.
  *
  * Real data only. Source is the same pinned, sha-checked archive GridAtlas uses
- * (gridatlas atlas/modules/202612010912-ukpn-secondary-substations.js):
+ * (Ventusltd/gridatlas@f944f8dcbc09cd09c0895f0126682ec241cd576f atlas/modules/202612010912-ukpn-secondary-substations.js, Apache-2.0;
+ *  normalize() and unpack() are ported from it). This file: Apache-2.0.
  *   UK Power Networks Secondary Site Transformers, 27 November 2025, CC BY 4.0
  *   https://ukpowernetworks.opendatasoft.com/explore/assets/ukpn-secondary-site-transformers/
  * 74,719 transformer rows -> 56,309 sites -> 54,558 sites with a published point (1,751 have none
@@ -187,15 +188,10 @@
   }
 
   /* ---------- spatial queries over the CSR grid built in kernel.index ---------- */
-  function hav(a1, o1, a2, o2) {
-    if (P.dist) return P.dist(a1, o1, a2, o2);
-    var r = Math.PI / 180, x = Math.sin((a2 - a1) * r / 2), y = Math.sin((o2 - o1) * r / 2);
-    return 12742000 * Math.asin(Math.sqrt(x * x + Math.cos(a1 * r) * Math.cos(a2 * r) * y * y));
-  }
+  // one geodesy for every module: PILOT.dist / PILOT.bearing (pilot-estate.js, R 6378.137 km)
+  function hav(a1, o1, a2, o2) { return P.dist(a1, o1, a2, o2); }
   function brg(a1, o1, a2, o2) {
-    if (P.bearing) return P.bearing(a1, o1, a2, o2);
-    var r = Math.PI / 180, y = Math.sin((o2 - o1) * r) * Math.cos(a2 * r), x = Math.cos(a1 * r) * Math.sin(a2 * r) - Math.sin(a1 * r) * Math.cos(a2 * r) * Math.cos((o2 - o1) * r);
-    return (Math.atan2(y, x) / r + 360) % 360;
+    return P.bearing(a1, o1, a2, o2);
   }
   // n nearest placed sites to (lat, lon) within maxM metres, optional filter(i). Returns [{i, m}] sorted.
   function near(lat, lon, n, maxM, filter) {

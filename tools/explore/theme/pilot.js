@@ -9,15 +9,16 @@
    Module contract: window.PILOT (see /tmp/vk/pilot200/CONTRACT.md, mirrored in SESSIONS/2026-12-05-EXPLORE-CODE-20/).
    Modules (theme/pilot-<name>.js) draw through PILOT.addLayer, steer through PILOT.flyTo and talk through PILOT.on/emit.
 
-   Reused from the owner's own code (Ventusltd/globalgrid2050, MIT):
-   - lattice(), attach(), KV and the vertex/infill tower rules: globalgrid2050@9a12d0e24526a90dc1c75ac7d372c95e58d0c8ad
-     energy-transition-simulator/202610290235/mod/pylons-real.js (copied, adapted to this renderer; tower shapes and
-     sag are ESTIMATED by voltage class there and here; towers are ASSUMED at mapped line vertices).
-   - ease() and turn() for the arrival flight: globalgrid2050@9a12d0e24526a90dc1c75ac7d372c95e58d0c8ad
-     solar-design-studio/202609271853-site-world/world/arrival.mjs.
+   Licence: Apache-2.0 (as cosmic). Reused from the owner's own code (Ventus Ltd):
+   - lattice(), attach(), KV and the vertex/infill tower rules. Adapted from Ventusltd/globalgrid2050@9a12d0e24526a90dc1c75ac7d372c95e58d0c8ad energy-transition-simulator/202610290235/mod/pylons-real.js (CERN-OHL-S-2.0). Relicensed to Apache-2.0 for this file by the copyright holder, Ventus Ltd, on 2026-12-05.
+     The text came via Ventusltd/kuiper-belt@2b2d48dac5d132a2be9f127c430af5837c12e8c9 see-through/202610050356/model.js:150-167
+     (Apache-2.0; the crossarm callback at lines 55-57 here equals model.js:163-165). Adapted to this renderer; tower
+     shapes and sag are ESTIMATED by voltage class there and here; towers are ASSUMED at mapped line vertices.
+   - ease() and turn() for the arrival flight. Adapted from Ventusltd/globalgrid2050@9a12d0e24526a90dc1c75ac7d372c95e58d0c8ad solar-design-studio/202609271853-site-world/world/arrival.mjs (CERN-OHL-S-2.0). Relicensed to Apache-2.0 for this file by the copyright holder, Ventus Ltd, on 2026-12-05.
    - Tile sources and credits as in globalgrid2050@9a12d0e24526a90dc1c75ac7d372c95e58d0c8ad
      energy-transition-simulator/202609282123/overlay.html lines 43-46 (Esri World Imagery; AWS Terrain Tiles).
-   External hosts (pilot page only) are listed in HOSTS.md. Offline, the ground is a stylised grid. */
+   External hosts (page and modules) are allow-listed, each with its reason, in theme/test_pilot_static.py ALLOWED_HOSTS.
+   Offline, the ground is a stylised grid. */
 (function () {
   'use strict';
   var D = document, W = window;
@@ -140,7 +141,7 @@
   var RAD = Math.PI / 180;
   PILOT.dist = function (la1, lo1, la2, lo2) {
     var a = Math.sin((la2 - la1) * RAD / 2), b = Math.sin((lo2 - lo1) * RAD / 2);
-    var h = a * a + Math.cos(la1 * RAD) * Math.cos(la2 * RAD) * b * b; return 2 * 6371008.8 * Math.asin(Math.min(1, Math.sqrt(h)));
+    var h = a * a + Math.cos(la1 * RAD) * Math.cos(la2 * RAD) * b * b; return 6378137 * 2 * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));   // engine atan2 form, R_ATLAS; replaced by PILOT.geo when pilot-estate.js loads
   };
   PILOT.bearing = function (la1, lo1, la2, lo2) {
     var y = Math.sin((lo2 - lo1) * RAD) * Math.cos(la2 * RAD), x = Math.cos(la1 * RAD) * Math.sin(la2 * RAD) - Math.sin(la1 * RAD) * Math.cos(la2 * RAD) * Math.cos((lo2 - lo1) * RAD);
@@ -152,7 +153,7 @@
   PILOT.camLL = camLL;
   PILOT.cam = cam;
   function dest(lat, lon, brg, m) {   // great-circle destination
-    var b = brg * RAD, d = m / 6371008.8, p1 = lat * RAD, p2 = Math.asin(Math.sin(p1) * Math.cos(d) + Math.cos(p1) * Math.sin(d) * Math.cos(b));
+    var b = brg * RAD, d = m / 6378137, p1 = lat * RAD, p2 = Math.asin(Math.sin(p1) * Math.cos(d) + Math.cos(p1) * Math.sin(d) * Math.cos(b));
     return [p2 / RAD, lon + Math.atan2(Math.sin(b) * Math.sin(d) * Math.cos(p1), Math.cos(d) - Math.sin(p1) * Math.sin(p2)) / RAD];
   }
 
@@ -474,7 +475,7 @@
       p = panels[name] = { tab: tab, body: body, title: name }; tabsEl.appendChild(tab);
     }
     if (o.title) p.title = String(o.title);
-    p.tab.textContent = (o.icon ? o.icon + ' ' : '') + p.title; p.tab.title = p.title;
+    p.tab.textContent = p.title; p.tab.title = p.title;   // plain names, no code prefixes (UI review)
     if (html != null) { if (typeof html === 'string') p.body.innerHTML = html; else { p.body.textContent = ''; p.body.appendChild(html); } }
     if (openName === name) sheetT.textContent = p.title;
     if (o.open) openPanel(name); else if (o.open === false && openName === name) closePanel();
@@ -816,6 +817,7 @@
   $('b-next').addEventListener('click', function () { flyToPlace(idx + 1); });
   $('b-prev').addEventListener('click', function () { flyToPlace(idx - 1); });
   $('b-card').addEventListener('click', function () { $('card').classList.toggle('min'); });
+  if (W.innerWidth < 600) $('card').classList.add('min');   // phones: the card starts collapsed so the view is clear (UI review)
   if ($('keys')) $('keys').textContent += ' · F fast mode (Shift+F off) · tap or click the ground to inspect';
 
   function backURL() { return D.referrer && /\/s\/\d+\.html/.test(D.referrer) ? D.referrer : '../index.html'; }

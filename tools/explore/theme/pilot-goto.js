@@ -2,11 +2,15 @@
    Tap-to-fly, overview map picker, address/postcode/place search, lat/lon and OS grid reference entry.
    Builds only against window.PILOT (CONTRACT.md v1).
    Sources reused:
-   - OS National Grid maths ported from globalgrid2050 solar-design-studio/202609271853-site-world/world/bng.mjs
-     (@9a12d0e): Transverse Mercator on Airy 1830 + 7-parameter Helmert OSGB36<->WGS84, after Ordnance Survey,
-     "A guide to coordinate systems in Great Britain" v3.6, Annexes B and C. Helmert is about 3.5 m from the
-     definitive OSTN15, and every grid-ref readout here says so.
-   - Geocoder lanes from gridatlas atlas/cartridges/202611180026-place-global-search-v9-5.js: postcodes.io
+   Licence: Apache-2.0 (as cosmic).
+   - OS National Grid maths, all 11 functions (invert3, apply, toCart, fromCart, meridional, tmForward, tmInverse,
+     bngToWgs84, wgs84ToBng, parseGridRef, gridRef) = bng.mjs:45-212, Modular Star families 144670-144680.
+     Adapted from Ventusltd/globalgrid2050@9a12d0e24526a90dc1c75ac7d372c95e58d0c8ad solar-design-studio/202609271853-site-world/world/bng.mjs (CERN-OHL-S-2.0). Relicensed to Apache-2.0 for this file by the copyright holder, Ventus Ltd, on 2026-12-05.
+     ES5 rewrite; parity with bng.mjs is checked by theme/test_pilot_bng.py (max 1.2e-10 m, 0 grid-reference
+     differences over a GB lattice). Method: Transverse Mercator on Airy 1830 + 7-parameter Helmert OSGB36<->WGS84,
+     after Ordnance Survey, "A guide to coordinate systems in Great Britain" v3.6, Annexes B and C (a published method,
+     not third-party code). Helmert is about 3.5 m from the definitive OSTN15, and every grid-ref readout here says so.
+   - Geocoder lanes from Ventusltd/gridatlas@f944f8dcbc09cd09c0895f0126682ec241cd576f atlas/cartridges/202611180026-place-global-search-v9-5.js (Apache-2.0): postcodes.io
      (postcode, outcode, places) first, then Nominatim / OpenStreetMap; results are "Location only".
    Photon rule: nothing bundled; each search is one live request; recent targets stay in this browser only. */
 (function () {

@@ -14,6 +14,14 @@ Rules (never invent a location):
 - Context drawn round a place (all OpenStreetMap ODbL, as published in the GridAtlas atlas-v9 release in the
   estate): grid lines of 132/275/400 kV within RADIUS_KM, and substations (points) within RADIUS_KM, for the
   HUD's nearest asset and the pylons. Their key names the geojson file in the gridatlas clone.
+- Clipping: a line is cut into runs of consecutive vertices inside RADIUS_KM (each run extended by one vertex at
+  either end so it reaches the edge); separate runs stay separate polylines and are never joined across a gap.
+
+Derived-cache exception (photon rule): pilot-places.json is a small DERIVED CACHE, not a copy of a dataset. It holds
+rounded subsets (<= 24 line runs and <= 12 substations within RADIUS_KM of each code place) of the GridAtlas
+atlas-v9 release named in GA_REL, pinned by commit and blob in context_sources, so the first view draws without a
+network fetch. The live Pilot grid layers (pilot-grid.js) stream the current GridAtlas release instead; the two
+releases can differ, and the file says which one it used (cache_exception).
 """
 from __future__ import annotations
 
@@ -153,8 +161,7 @@ def build(graph_path: Path) -> dict:
         near_lines = []
         for kv, L in lines_by_kv.items():
             for coords in L:
-                pts = [q for q in coords if km(c, (q[1], q[0])) <= RADIUS_KM]
-                if len(pts) >= 2:
+                for pts in clip_runs(coords, c):
                     near_lines.append({'kv': kv, 'c': [[round(q[0], 5), round(q[1], 5)] for q in pts]})
         near_lines = near_lines[:24]
         near_subs = sorted(([round(s[0], 5), round(s[1], 5), s[2][:60]] for s in subs if km(c, (s[0], s[1])) <= RADIUS_KM),
@@ -169,8 +176,28 @@ def build(graph_path: Path) -> dict:
             'lines': [f'gridatlas@{ga_commit} {GA_REL}/grid_{kv}kv.geojson {blob_of.get(f"grid_{kv}kv.geojson", "-")}' for kv in lines_by_kv],
             'substations': f'gridatlas@{ga_commit} {GA_REL}/grid_substations.geojson {blob_of.get("grid_substations.geojson", "-")}',
             'licence': 'OpenStreetMap contributors, ODbL 1.0'},
+        'cache_exception': {'kind': 'derived cache (photon rule exception)', 'source_release': GA_REL,
+                            'note': 'Rounded line/substation subsets within %g km of each code place; the live grid layers stream the current GridAtlas release.' % RADIUS_KM},
         'places': out_places,
     }
+
+
+def clip_runs(coords, c, radius_km=RADIUS_KM):
+    """Runs of consecutive in-radius vertices ([lon, lat] each), each extended by one neighbour at either end.
+    Disconnected parts of one line come back as separate runs, never joined."""
+    inside = [km(c, (q[1], q[0])) <= radius_km for q in coords]
+    runs, i, n = [], 0, len(coords)
+    while i < n:
+        if not inside[i]:
+            i += 1; continue
+        j = i
+        while j + 1 < n and inside[j + 1]:
+            j += 1
+        a, b = max(0, i - 1), min(n - 1, j + 1)
+        if b > a:
+            runs.append(coords[a:b + 1])
+        i = j + 1
+    return runs
 
 
 def main(argv=None) -> int:

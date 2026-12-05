@@ -293,7 +293,7 @@
     if (!SB) return null; var best = -1, bd = 1000;
     for (var a = -1; a <= 1; a++) for (var o = -1; o <= 1; o++) {
       var ar = SB.idx.get(ckey(la + a / CELL, lo + o / CELL)); if (!ar) continue;
-      ar.forEach(function (s) { var d = P.dist ? P.dist(la, lo, SB.lat[s], SB.lon[s]) : approxM(la, lo, SB.lat[s], SB.lon[s]); if (d < bd) { bd = d; best = s; } });
+      ar.forEach(function (s) { var d = P.dist(la, lo, SB.lat[s], SB.lon[s]); if (d < bd) { bd = d; best = s; } });
     }
     return best < 0 ? null : { i: best, d: bd };
   }
@@ -307,7 +307,7 @@
       if (!r) return '<li>' + tag + ': no mapped substation within 1 km of this end' + (SB ? '' : ' (substations layer not loaded)') + '</li>';
       return '<li>' + tag + ': ' + esc(SB.name[r.i]) + ' (' + fmtD(r.d) + ') ' + flyBtn(SB.lat[r.i], SB.lon[r.i], SB.name[r.i], SB.cls[r.i]) + '</li>';
     }).join('');
-    var len = 0; for (var i = L.s; i < L.s + L.n - 1; i++) len += approxM(ll[i * 2], ll[i * 2 + 1], ll[i * 2 + 2], ll[i * 2 + 3]);
+    var len = 0; for (var i = L.s; i < L.s + L.n - 1; i++) len += P.dist(ll[i * 2], ll[i * 2 + 1], ll[i * 2 + 2], ll[i * 2 + 3]);
     P.emit('grid:select', { name: L.name, kv: kvc, lat: mid.lat, lon: mid.lon });
     return {
       title: L.name || (kind + ' kV line (unnamed in OSM)'), lat: mid.lat, lon: mid.lon, id: 'grid-' + kind + '-' + li, cap: kind + ' kV LINE',
@@ -466,7 +466,7 @@
     for (var i = 0; i < S.n; i++) { if (minKv && S.cls[i] < minKv) continue; var dx = (S.lon[i] - lon) * kx, dy = S.lat[i] - lat; cand.push([dx * dx + dy * dy, i]); }
     cand.sort(function (a, b) { return a[0] - b[0]; });
     return cand.slice(0, n || 10).map(function (c) {
-      var i = c[1], d = P.dist ? P.dist(lat, lon, S.lat[i], S.lon[i]) : approxM(lat, lon, S.lat[i], S.lon[i]);
+      var i = c[1], d = P.dist(lat, lon, S.lat[i], S.lon[i]);
       return { i: i, name: S.name[i], operator: S.op[i], kv: S.cls[i], voltage: S.volt[i], lat: S.lat[i], lon: S.lon[i], d: d, brg: bearing(lat, lon, S.lat[i], S.lon[i]) };
     }).sort(function (a, b) { return a.d - b.d; });
   }

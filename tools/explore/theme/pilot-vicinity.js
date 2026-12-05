@@ -2,11 +2,14 @@
    with straight-line distances and bearings, drawn in the flight view as a radius ring and links.
    Screening only, in GridAtlas's words: "Vicinity only. Not connection, route or capacity assessment."
 
-   Reused, verbatim except for plain-script wiring (Ventusltd/ventus-grid-engine@ad566356a44e006682e956483d569f31ddbb9630, Apache-2.0):
+   Reused from Ventusltd/ventus-grid-engine@ad566356a44e006682e956483d569f31ddbb9630 (Apache-2.0); bodies transliterated
+   to ES5 (const -> var, ** -> Math.pow), otherwise unchanged, except nearest() which is ADAPTED (below):
    - engine/v9-geodesy.js     distanceKm (R_ATLAS 6378.137 km, atan2 form), destinationPoint, initialBearingDeg
    - engine/geo-shapes.js     destinationCirclePoints, circleVertexCount
-   - engine/v9-nearest-search.js  index().nearest: exhaustive O(n) scan, minimumKv on the highest declared voltage
-   From Ventusltd/gridatlas (MIT): atlas/modules/202611180026-grid-vicinity.js radius rule (whole km 1-50, default 10)
+   - engine/v9-nearest-search.js  index().nearest, ADAPTED: input {lat, lon, kv[]}, maxKm and bearing added, and
+     points with no declared voltage are KEPT when minimumKv is 0 (the engine always skips them), so unlabelled
+     substations still appear. OSM voltage tags are read with the engine's voltagesKv (PILOT.estate).
+   From Ventusltd/gridatlas@f944f8dcbc09cd09c0895f0126682ec241cd576f (Apache-2.0): atlas/modules/202611180026-grid-vicinity.js radius rule (whole km 1-50, default 10)
    and voltage-band colours; atlas/modules/202612012118-secondary-vicinity-engine.js screening wording, 30 nearest,
    REPD sites within 40 km.
 
@@ -17,34 +20,12 @@
   'use strict';
   var W = typeof window !== 'undefined' ? window : null;
 
-  // ---- ventus-grid-engine engine/v9-geodesy.js (verbatim bodies)
-  var EARTH_RADIUS_KM = 6378.137;
+  // ---- distance maths: the ONE shared geodesy, PILOT.estate.geo (pilot-estate.js, grid-distance-maths@8e91b07 vendored
+  // verbatim; same atan2 haversine and R_ATLAS 6378.137 km as engine/v9-geodesy.js). Lon-first, as the estate.
+  var ESTATE = (W && W.PILOT && W.PILOT.estate) || (typeof require === 'function' ? require('./pilot-estate.js') : null);
+  var EARTH_RADIUS_KM = ESTATE.geo.R_ATLAS;
   var DEG = Math.PI / 180;
-  function distanceKm(lon1, lat1, lon2, lat2) {
-    var dLat = (lat2 - lat1) * DEG;
-    var dLon = (lon2 - lon1) * DEG;
-    var a = Math.pow(Math.sin(dLat / 2), 2)
-      + Math.cos(lat1 * DEG) * Math.cos(lat2 * DEG) * Math.pow(Math.sin(dLon / 2), 2);
-    return EARTH_RADIUS_KM * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-  }
-  function destinationPoint(lon, lat, km, bearingDeg) {
-    var ad = km / EARTH_RADIUS_KM;
-    var brg = bearingDeg * DEG;
-    var p1 = lat * DEG;
-    var p2 = Math.asin(Math.sin(p1) * Math.cos(ad)
-      + Math.cos(p1) * Math.sin(ad) * Math.cos(brg));
-    var l2 = lon * DEG + Math.atan2(
-      Math.sin(brg) * Math.sin(ad) * Math.cos(p1),
-      Math.cos(ad) - Math.sin(p1) * Math.sin(p2));
-    return [l2 / DEG, p2 / DEG];
-  }
-  function initialBearingDeg(lon1, lat1, lon2, lat2) {
-    var p1 = lat1 * DEG; var p2 = lat2 * DEG;
-    var dl = (lon2 - lon1) * DEG;
-    var y = Math.sin(dl) * Math.cos(p2);
-    var x = Math.cos(p1) * Math.sin(p2) - Math.sin(p1) * Math.cos(p2) * Math.cos(dl);
-    return (Math.atan2(y, x) / DEG + 360) % 360;
-  }
+  var distanceKm = ESTATE.geo.distanceKm, destinationPoint = ESTATE.geo.destinationPoint, initialBearingDeg = ESTATE.geo.initialBearingDeg;
 
   // ---- ventus-grid-engine engine/geo-shapes.js (verbatim bodies)
   function destinationCirclePoints(lon, lat, radiusKm, n, earthRadiusKm) {
@@ -85,9 +66,10 @@
     if (!Number.isInteger(n) || n < 1 || n > 50) throw new Error('Choose a whole-kilometre radius from 1 to 50 km.');
     return n;
   }
-  // voltage bands as grid-vicinity.js VOLTAGE_BANDS
+  // voltage bands exactly as Ventusltd/gridatlas@f944f8dcbc09cd09c0895f0126682ec241cd576f tools/vicinity/src/model.mjs VOLTAGE_BANDS
+  // (Apache-2.0): a band only on an exact voltage match; any other stated voltage (220 kV, 25 kV...) is grey 'other'.
   var BANDS = [[400, '#ff5555'], [275, '#ff8a3d'], [132, '#ffd84d'], [66, '#8be28b'], [33, '#48d8df'], [11, '#b8b8ed']];
-  function bandColour(kv) { if (!kv) return '#8b9ca0'; for (var i = 0; i < BANDS.length; i++) if (kv >= BANDS[i][0]) return BANDS[i][1]; return '#e6e6e6'; }
+  function bandColour(kv) { if (!kv) return '#8b9ca0'; for (var i = 0; i < BANDS.length; i++) if (kv === BANDS[i][0]) return BANDS[i][1]; return '#e6e6e6'; }
   var KIND_COLOUR = { ukpn: '#b8b8ed', repd: '#39d98a' };
 
   var COMPASS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
@@ -107,21 +89,15 @@
     return validPoint(lat, lon) ? [lat, lon] : null;
   }
 
-  // kV list from an OSM voltage tag as GridAtlas publishes it ('132000;33000'), or numbers already in kV
-  function kvList(v) {
-    if (v == null || v === '') return [];
-    var a = Array.isArray(v) ? v : String(v).split(/[;,\s]+/);
-    var out = [];
-    a.forEach(function (x) { var n = +x; if (!isFinite(n) || n <= 0) return; if (n >= 1000) n = n / 1000; out.push(Math.round(n * 10) / 10); });
-    return out.sort(function (p, q) { return q - p; });
-  }
+  // The engine's own voltagesKv (via PILOT.estate, pilot-estate.js).
+  var voltagesKv = ESTATE.voltagesKv;
   var UNNAMED = 'Substation (unnamed in OSM)';
   function parseSubs(gj) {
     var out = [];
     ((gj && gj.features) || []).forEach(function (f, i) {
       var g = f && f.geometry, c = g && g.type === 'Point' && g.coordinates, p = (f && f.properties) || {};
       if (!c || !validPoint(+c[1], +c[0])) return;
-      out.push({ name: p.name ? String(p.name) : UNNAMED, kv: kvList(p.voltage), lat: +c[1], lon: +c[0], id: f.id || 'grid_substations:' + i, operator: p.operator || '' });
+      out.push({ name: p.name ? String(p.name) : UNNAMED, kv: voltagesKv({ voltage: p.voltage }), lat: +c[1], lon: +c[0], id: f.id || 'grid_substations:' + i, operator: p.operator || '' });
     });
     return out;
   }
@@ -133,7 +109,9 @@
     var lat = +(it.lat != null ? it.lat : it.latitude), lon = +(it.lon != null ? it.lon : it.lng != null ? it.lng : it.longitude);
     if (!validPoint(lat, lon)) return null;
     var name = it.name || it.title || it.floc || it.ref || it.id || KIND_NAME[kind];
-    var kv = kvList(it.kv != null ? it.kv : it.voltages_kv != null ? it.voltages_kv : it.voltage);
+    // module replies: kv / voltages_kv are kilovolts; a bare OSM voltage tag is volts (engine voltagesKv)
+    var kvx = it.kv != null ? it.kv : it.voltages_kv;
+    var kv = kvx != null ? voltagesKv({ kv: kvx }) : voltagesKv({ voltage: it.voltage });
     var sub = [];
     if (it.tech) sub.push(String(it.tech));
     if (+it.mw > 0) sub.push((+it.mw).toLocaleString('en-GB') + ' MW');
@@ -173,7 +151,7 @@
   var core = {
     EARTH_RADIUS_KM: EARTH_RADIUS_KM, distanceKm: distanceKm, destinationPoint: destinationPoint, initialBearingDeg: initialBearingDeg,
     destinationCirclePoints: destinationCirclePoints, circleVertexCount: circleVertexCount, nearest: nearest, radiusKm: radiusKm,
-    compass: compass, fmtKm: fmtKm, fmtDistBrg: fmtDistBrg, fmtBearing: fmtBearing, validPoint: validPoint, parseLatLon: parseLatLon, kvList: kvList,
+    compass: compass, fmtKm: fmtKm, fmtDistBrg: fmtDistBrg, fmtBearing: fmtBearing, validPoint: validPoint, parseLatLon: parseLatLon, voltagesKv: voltagesKv,
     parseSubs: parseSubs, normItem: normItem, dedupe: dedupe, model: model, replyState: replyState, bandColour: bandColour, LIMIT: LIMIT, WAIT_MS: WAIT_MS
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = core;
@@ -193,7 +171,10 @@
   })();
   var SUBS_URL = GA + 'atlas/releases/202608300453-atlas-v9/data/grid_substations.geojson';
   var SUBS_CREDIT = 'Substations: Data © OpenStreetMap contributors (ODbL), via GridAtlas atlas-v9';
-  var CAPTION = 'Vicinity only. Straight-line distances. Not connection, route or capacity assessment.';
+  // Screening limits shown beside every result (review finding 3): the canonical STRAIGHT_LINE_CAVEAT from
+  // grid-distance-maths (via PILOT.geo) plus the earth-model note.
+  var CAPTION = 'Vicinity only. Not connection, route or capacity assessment. '
+    + (P.geo ? P.geo.caveatText(['distance', 'substation', 'coverage']) + ' ' + P.geo.EARTH_NOTE : 'Straight-line distances.');
   var subsP = null;
   function loadSubs() {
     if (P.offline) return Promise.reject(new Error('offline'));

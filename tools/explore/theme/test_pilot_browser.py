@@ -201,3 +201,22 @@ def test_vicinity_query_contract_states(served, browser):
     r = pg.evaluate(f'PILOT.vicinity.deploy({lat}, {lon}, {{radiusKm: 10}}).then(x => x.repd.status)')
     assert r == 'timeout', r
     ctx.close()
+
+
+def test_no_overlapping_controls_at_390(served, browser):
+    """Fixed controls and HUD clusters do not sit on each other on a phone (canvas, reticle and toasts excluded)."""
+    ctx, pg, errs, _ = _open(browser, served, 390, 844)
+    bad = pg.evaluate('''(() => { const out = [];
+      for (const e of document.querySelectorAll('body *')) { const s = getComputedStyle(e);
+        if (!(s.position === 'fixed' || s.position === 'absolute') || s.display === 'none' || s.visibility === 'hidden') continue;
+        if (e.id === 'pv' || e.classList.contains('reticle') || /toast/.test(e.className) || e.id === 'note') continue;
+        const r = e.getBoundingClientRect(); if (r.width < 30 || r.height < 20) continue;
+        if (out.some(o => o.el.contains(e))) continue;
+        out.push({el: e, id: e.id || String(e.className), r}); }
+      const res = [];
+      for (let i = 0; i < out.length; i++) for (let j = i + 1; j < out.length; j++) { const a = out[i].r, c = out[j].r;
+        const w = Math.min(a.right, c.right) - Math.max(a.left, c.left), h = Math.min(a.bottom, c.bottom) - Math.max(a.top, c.top);
+        if (w > 4 && h > 4 && !out[i].el.contains(out[j].el) && !out[j].el.contains(out[i].el)) res.push(out[i].id + ' x ' + out[j].id); }
+      return res; })()''')
+    assert not bad, f'overlapping controls at 390x844: {bad}'
+    ctx.close()

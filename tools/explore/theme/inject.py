@@ -33,7 +33,7 @@ PILOT_FILES = (('pilot.css', 'pilot/pilot.css'), ('pilot.js', 'pilot/pilot.js'),
 PILOT_PAGE = ('pilot.html', 'pilot/index.html')
 # Pilot-200 modules (W10 CAPSTAN-41): every theme/pilot-<name>.js / .css is copied to pilot/ and tagged into the page
 # at the markers below, in contract order (CONTRACT.md section 1: plain tags, no defer). Absent modules get no tag.
-PILOT_MODULE_ORDER = ('goto', 'modes', 'ukpn', 'grid', 'repd', 'vicinity', 'lightning', 'nav')
+PILOT_MODULE_ORDER = ('estate', 'goto', 'modes', 'ukpn', 'grid', 'repd', 'vicinity', 'lightning', 'nav')
 PILOT_MODULE_RE = re.compile(r'^pilot-([a-z0-9]+)\.(js|css)$')
 PILOT_CSS_MARK, PILOT_JS_MARK = '<!--pilot-module-css-->', '<!--pilot-module-js-->'
 DRONE_ALIAS = ('drone/index.html', '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Drone View</title>'

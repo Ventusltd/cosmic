@@ -2,7 +2,7 @@
    Plain script, no libraries, no CDN. Builds only on the PILOT module contract v1 (window.PILOT).
 
    What the route is: an AIR route of straight great-circle legs from where the drone is, through any via points, to the
-   destination. It is NOT a road or footpath route. The estate's SatNav road routing is switched off until a controlled
+   destination. It is NOT a route by road or footpath. The estate's SatNav road routing is switched off until a controlled
    service exists (Ventusltd/gridatlas tools/satnav/regional/regional-config.mjs: endpoint null), so nothing here pretends
    to know roads, access or consent. Access to every destination is unverified, as SatNav itself says.
 
@@ -12,7 +12,7 @@
    - parseDestination / buildDestination URL contract: same preview, nav/place.mjs (keys latitude, longitude, name,
      mode, source, id; GeoJSON order [lon, lat] inside).
    - createRouteFollower (progress, remaining, signed cross-track, off-route on segments of 1 km or less):
-     Ventusltd/gridatlas tools/satnav/line/route-follower.mjs, adapted to the drone position instead of a GPS fix. */
+     Ventusltd/gridatlas@f944f8dcbc09cd09c0895f0126682ec241cd576f tools/satnav/line/route-follower.mjs (Apache-2.0), adapted to the drone position instead of a GPS fix. */
 (function () {
   'use strict';
   if (typeof window !== 'undefined' && !window.PILOT) return;   // CONTRACT §1 (node tests load the pure core without a window)
@@ -194,7 +194,7 @@
   if (!PILOT) return;
   if (PILOT.module) PILOT.module('nav', { version: '1', owner: 'W09' });
   var D = document, esc = PILOT.esc || function (s) { return String(s).replace(/[&<>"']/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); };
-  var CREDIT = 'SatNav: straight air legs (not a road route; access unverified), geodesy from Ventus grid-distance-maths, Apache-2.0';
+  var CREDIT = 'SatNav: straight air legs (not a route by road; access unverified), geodesy from Ventus grid-distance-maths, Apache-2.0';
 
   var st = { route: null, locate: null, cues: null, fix: null, following: false, paused: false, arrived: false, leg: 0,
              legT0: 0, sel: null, tap: null, vias: [], dest: null, lastCue: -1, off: false, steering: false, tick: 0 };
@@ -353,6 +353,7 @@
     var cue = st.arrived ? { glyph: '◎', text: 'Arrived at ' + st.route.stops[st.route.stops.length - 1].name } : n.cue;
     var dist = st.arrived ? '' : 'in ' + fmtDist(n.inM);
     var sub = st.arrived ? 'Air route complete' : fmtDist(f ? f.remainingM : st.route.totalM) + ' to go · ETA ' + e.text + (st.off ? ' · OFF ROUTE' : '');
+    sub += ' · straight air legs, not a route by road; access unverified';   // screening limit beside the result (review finding 3)
     var changed = n.index !== st.lastCue || force;
     if (!hudEl || changed) {
       st.lastCue = n.index;
@@ -395,7 +396,7 @@
       h += btn('copy', 'Copy link') + btn('clear', 'Clear') + '</div>';
       if (st.off) h += '<p class="p-nav-warn" role="status">Off route by ' + fmtDist(st.fix.offsetM) + '. Rejoin re-routes from here.</p>';
     }
-    h += '<p class="p-nav-dim p-nav-scope">Air route of straight legs for the drone, not a road route: SatNav road routing is off until a controlled service exists. Access unverified.</p></div>';
+    h += '<p class="p-nav-dim p-nav-scope">Air route of straight legs for the drone, not a route by road: SatNav road routing is off until a controlled service exists. Access unverified.</p></div>';
     var body = PILOT.panel('nav', h, { title: 'SatNav', icon: 'NAV' });
     if (body && !body.__navWired) { body.__navWired = true; body.addEventListener('click', onPanelClick); }
   }

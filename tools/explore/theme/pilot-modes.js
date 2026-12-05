@@ -332,7 +332,8 @@
     var S = st(s);
     if (PILOT.offline) return s.label + ' offline';
     if (S.dead) return s.label + ' unavailable';
-    return s.label + ' z' + lastZ + (S.inflight ? ' · ' + S.inflight + ' loading' : '') + (held ? ' · paused' : '');
+    return s.label + ' z' + lastZ + (S.inflight ? ' · ' + S.inflight + ' loading' : '') + (held ? ' · paused' : '')
+      + (m === 'street' ? ' · map tiles, not street-level photography' : '');   // screening limit beside the view (review finding 3)
   }
   PILOT.onFrame(function (dt, now) {
     if (now - statusT < 250) return; statusT = now;
