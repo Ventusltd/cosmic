@@ -18,7 +18,9 @@ file's (or folder's) path inside its repository. Positions are computed from k, 
     a file sits in its folder's core:       d = R_folder * (0.04 + 0.34*sqrt(u))
 
 Nothing in a body's position depends on any other body, so adding, removing or editing a file never
-moves another one. layout() below is the reference implementation; repokuiper.js computes the same
+moves another one (one exception: in the rare case of a 32-bit ordinal collision between siblings, break_ties()
+gives the later one, by full hash, the next 32-bit window of its own hash). A position is stable for a given
+simulation time t (orbits turn with t); a rename is a new path, so a renamed file gets a new ordinal and a new place. layout() below is the reference implementation; repokuiper.js computes the same
 numbers in the browser (the Playwright check compares them).
 
 The blob id shown in each card is the git blob of the file at the graph's commit, read from the local
@@ -80,6 +82,35 @@ def first_sentence(t: str, cap: int = 140) -> str:
 def ordinal(path: str) -> int:
     """Permanent ordinal: first 32 bits of sha256 of the path inside the repository."""
     return int(hashlib.sha256(path.encode("utf-8")).hexdigest()[:8], 16)
+
+
+def ordinal_window(path: str, w: int) -> int:
+    """32-bit window w of sha256(path); window 0 is the ordinal."""
+    h = hashlib.sha256(path.encode("utf-8")).hexdigest()
+    return int(h[8 * w:8 * w + 8], 16)
+
+
+def break_ties(rows, paths, parent_ix=1, key_ix=2):
+    """32-bit ordinals can collide (about 0.07% for 2,439 paths); two siblings with the same k would sit on the same
+    spot. Within one parent, colliders are ordered by their full sha256; the first keeps k, each later one takes the
+    next 32-bit window of its own hash that no sibling uses. Deterministic, and nothing else moves. Returns the count."""
+    seen, groups = {}, {}
+    for i, r in enumerate(rows):
+        groups.setdefault((r[parent_ix], r[key_ix]), []).append(i)
+        seen.setdefault(r[parent_ix], set()).add(r[key_ix])
+    fixed = 0
+    for (parent, _k), ix in sorted(groups.items(), key=lambda kv: (str(kv[0][0]), kv[0][1])):
+        if len(ix) < 2:
+            continue
+        ix.sort(key=lambda i: hashlib.sha256(paths[i].encode("utf-8")).hexdigest())
+        for i in ix[1:]:
+            w = 1
+            while ordinal_window(paths[i], w) in seen[parent] and w < 7:
+                w += 1
+            rows[i][key_ix] = ordinal_window(paths[i], w)
+            seen[parent].add(rows[i][key_ix])
+            fixed += 1
+    return fixed
 
 
 def polar(k: int, inner: float, span: float, radius: float):
@@ -168,6 +199,8 @@ def repo_data(g, repo, files, edges_by_src, sec_url, role_ix, kind_ix, blobs):
             flags, sec_url.get(f.get("section"), ""), f.get("title") or name, first_sentence(f.get("synopsis") or ""),
             blobs.get(f["path"], ""), reached, sigs, f.get("lang") or "", f.get("canonical_status") or "",
         ])
+    break_ties(folders, [""] + [p + "/" for p in dirs])
+    break_ties(out_files, [f["path"] for f in files])
     inner, cross_out, cross_in = [], 0, 0
     for f in files:
         for e in edges_by_src.get(f["id"], ()):
@@ -219,6 +252,7 @@ def index_data(g, per_repo, role_ix):
                f"{c['entries']} entries, {c['functions']} functions. ") + (d["summary"][:220])
         files.append([repo, 0, ordinal(repo), c["lines"], dom, 1 if c["reachable"] else 0,
                       d["repo_page"], repo, syn, "", 0, [], "", "", slug(repo) + ".html", d["commit"]])
+    break_ties(files, [f[0] for f in files])
     counts = {"repos": len(files), "files": sum(d["counts"]["files"] for d in per_repo.values()),
               "lines": sum(d["counts"]["lines"] for d in per_repo.values()),
               "reachable": sum(d["counts"]["reachable"] for d in per_repo.values()),
@@ -298,7 +332,7 @@ def module_tags():
 _SAFE_NAME = re.compile(r"^[A-Za-z0-9_.-]+\.json$")
 
 
-def run_hooks(g, per_repo, idx, out):
+def run_hooks(g, per_repo, idx, out, src=""):
     """Call each kuiper_<name>.py build(ctx); a failing hook is reported and its data left out (the mode hides).
     A module may also define cluster_index(idx, result) to regroup the index universe (K4: one folder per repo
     community); it runs before index.html/index.json are written and a failure leaves the index flat."""
@@ -313,7 +347,7 @@ def run_hooks(g, per_repo, idx, out):
             mod = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(mod)
             res = mod.build({"graph": g, "per_repo": per_repo, "index": idx, "slug": slug, "out": out,
-                             "extras_dir": os.path.dirname(HERE)}) or {}
+                             "extras_dir": os.path.dirname(HERE), "src": src}) or {}
             for fname, obj in sorted(res.items()):
                 if not _SAFE_NAME.match(fname) or fname in ("index.json",) or any(fname == slug(r) + ".json" for r in per_repo):
                     raise ValueError(f"refusing output name {fname!r}")
@@ -394,7 +428,7 @@ def build(graph_path=DEFAULT_GRAPH, src=DEFAULT_SRC, out=DEFAULT_OUT, repos=None
         write_page(out, slug(repo), d)
     idx = index_data(g, per_repo, role_ix)
     idx["roles"], idx["kinds"] = roles, kinds
-    run_hooks(g, per_repo, idx, out)
+    run_hooks(g, per_repo, idx, out, src)
     write_page(out, "index", idx, is_index=True)
     assets = ["repokuiper.js", "repokuiper.css"]
     for m in modules():

@@ -164,3 +164,26 @@ def test_hook_cannot_overwrite_core_json(tmp_path, monkeypatch):
     out = tmp_path / "out"
     build.build(graph=g, src="", out=str(out))
     assert json.load(open(out / "demo.json"))["files"]          # core data intact
+
+
+def test_ordinal_collisions_broken_by_full_hash():
+    rows = [["a.js", 1, 7], ["b.js", 1, 7], ["c.js", 2, 7], ["d.js", 1, 9]]
+    paths = ["x/a.js", "x/b.js", "y/c.js", "x/d.js"]
+    fixed = build.break_ties(rows, paths)
+    assert fixed == 1
+    first = min(("x/a.js", 0), ("x/b.js", 1), key=lambda p: __import__("hashlib").sha256(p[0].encode()).hexdigest())[1]
+    assert rows[first][2] == 7                       # first by full hash keeps its ordinal
+    other = 1 - first
+    assert rows[other][2] == build.ordinal_window(paths[other], 1)
+    assert rows[2][2] == 7 and rows[3][2] == 9       # other parents and non-colliders untouched
+    again = [["a.js", 1, 7], ["b.js", 1, 7], ["c.js", 2, 7], ["d.js", 1, 9]]
+    build.break_ties(again, paths)
+    assert again == rows                             # deterministic
+
+
+def test_no_sibling_ordinals_collide_in_real_data(built):
+    _, per = built
+    for repo, d in per.items():
+        for rows in (d["folders"], d["files"]):
+            keys = [(r[1], r[2]) for r in rows[1 if rows is d["folders"] else 0:]]
+            assert len(keys) == len(set(keys)), repo

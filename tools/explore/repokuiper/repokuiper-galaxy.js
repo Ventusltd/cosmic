@@ -24,7 +24,7 @@ window.KUIPER.use('galaxy', function galaxy(K) {
   const slugOf = (i) => String(D.files[i][14] || '').replace(/\.html$/, '');
 
   let G = null;                       // index.galaxy.json
-  let pinned = false, tourSel = -1;
+  let pinned = false, tourSel = -1, flightUntil = 0;   // no auto-unpause while one of our flights is under way
   let showArcs = true, inner = null, pausedByMe = false, tourAt = -1, tourArc = null, active = -1, activeA = 0;
   const repoData = new Map();         // body index -> prepared interior (or a pending promise)
   let arcA = null, arcB = null, arcN = null, arcBin = null, arcMeta = [];
@@ -165,10 +165,10 @@ window.KUIPER.use('galaxy', function galaxy(K) {
   // ------------------------------------------------------------------ camera helpers (world = index universe)
   function pauseForInside(on) {
     if (on && !K.paused) { K.setPaused(true); pausedByMe = true; }
-    else if (!on && pausedByMe) { pausedByMe = false; if (K.paused) K.setPaused(false); }
+    else if (!on && pausedByMe && tourAt < 0 && performance.now() > flightUntil) { pausedByMe = false; if (K.paused) K.setPaused(false); }
   }
   function flyWorld(wx, wy, s, ms) {
-    pinned = true;
+    pinned = true; flightUntil = performance.now() + (ms == null ? 900 : ms + 200);
     if (!tour.hidden && K.W < 760) wy += (tour.offsetHeight / 2) / s;   // keep the target clear of the tour sheet
     K.flyTo(0, wx - A.fx[0], wy - A.fy[0], s, ms); K.redraw();
   }
@@ -193,7 +193,7 @@ window.KUIPER.use('galaxy', function galaxy(K) {
     const u = unitW(i), f = r.bfo[j];
     inner = { i, f };
     const s = fitS(r.fr[f] * u, 0.9), v = K.view();
-    const narrow = K.W < 760, shift = narrow ? (K.H * 0.22) / s : -(Math.min(380, K.W * 0.3) / 2) / s;
+    const narrow = K.W < 760, shift = noCard ? 0 : narrow ? (K.H * 0.22) / s : -(Math.min(380, K.W * 0.3) / 2) / s;   // clear of the card
     flyWorld(A.bx[i] + r.bx[j] * u + (narrow ? 0 : -shift), A.by[i] + r.by[j] * u + (narrow ? shift : 0), s);
     void v; if (noCard) { gxSel = { i, j }; closeFileCard(true); } else fileCard(i, j); showPath();
   }
@@ -202,6 +202,9 @@ window.KUIPER.use('galaxy', function galaxy(K) {
     if (i >= 0) flyWorld(A.bx[i], A.by[i], fitS(A.brw[i] * 5));
     pauseForInside(false);
   }
+
+  // motion we paused for an open star resumes once no star is open, no tour runs and our flight has landed
+  K.onFrame((now) => { if (pausedByMe && active < 0 && tourAt < 0 && now > flightUntil) pauseForInside(false); });
 
   // ------------------------------------------------------------------ overlays
   K.addOverlay('gx-arcs', { z: 'under', draw(g) {
@@ -251,8 +254,8 @@ window.KUIPER.use('galaxy', function galaxy(K) {
     activeA = active < 0 ? 0 : Math.min(1, (bestR - OPEN_PX) / 90);
     if (active !== was) {
       if (active >= 0) pauseForInside(true);
-      else { if (inner) { inner = null; showPath(); } pauseForInside(false); }
-      if (active >= 0 && (!inner || inner.i !== active)) { inner = { i: active, f: 0 }; showPath(); }
+      else if (performance.now() > flightUntil) { if (inner) { inner = null; showPath(); } pauseForInside(false); }
+      if (active >= 0 && (!inner || inner.i !== active) && performance.now() > flightUntil) { inner = { i: active, f: 0 }; showPath(); }
     }
     if (active < 0) return;
     const r = ready(active); if (!r) return drawLoading(g, active, bestR);
@@ -261,9 +264,10 @@ window.KUIPER.use('galaxy', function galaxy(K) {
   function drawLoading(g, i, rs) {
     const p = K.toScreen(A.bx[i], A.by[i]);
     g.globalAlpha = 0.8; g.strokeStyle = '#00ffff'; g.lineWidth = 1.5;
-    g.beginPath(); g.arc(p[0], p[1], rs + 4, -Math.PI / 2, -Math.PI / 2 + ((performance.now() / 600) % 1) * TAU); g.stroke();
+    const turn = K.reducedMotion ? 0.75 : (performance.now() / 600) % 1;   // reduced motion: a still arc
+    g.beginPath(); g.arc(p[0], p[1], rs + 4, -Math.PI / 2, -Math.PI / 2 + turn * TAU); g.stroke();
     g.lineWidth = 1; g.globalAlpha = 1;
-    K.redraw();   // keep the spinner turning until the data is in
+    if (!K.reducedMotion) K.redraw();   // keep the spinner turning until the data is in
   }
   function drawInside(g, i, r, a) {
     const W = K.W, H = K.H, u = unitW(i);
@@ -455,9 +459,9 @@ window.KUIPER.use('galaxy', function galaxy(K) {
         if (tourAt >= 0) renderTour();
       }
     });
-    K.setButtonOn('gx-tour', true); tourAt = 0; go(stops[0]); renderTour();
+    K.setButtonOn('gx-tour', true); tourAt = 0; pauseForInside(true); go(stops[0]); renderTour();
   }
-  function stopTour() { tourAt = -1; tourArc = null; tour.hidden = true; K.setButtonOn('gx-tour', false); K.redraw(); }
+  function stopTour() { tourAt = -1; tourArc = null; tourSel = -1; tour.hidden = true; K.setButtonOn('gx-tour', false); if (active < 0) pauseForInside(false); K.redraw(); }
   function step(dlt) { if (tourAt < 0) return; tourAt = Math.max(0, Math.min(stops.length - 1, tourAt + dlt)); go(stops[tourAt]); renderTour(); }
   function renderTour() {
     const s = stops[tourAt]; if (!s) return;
@@ -556,9 +560,10 @@ window.KUIPER.use('galaxy', function galaxy(K) {
   // self-test surface (read by test_repokuiper_galaxy.py's Playwright check)
   window.__gx = {
     get G() { return G; }, get active() { return active; }, get inner() { return inner && { i: inner.i, f: inner.f }; },
-    get tourAt() { return tourAt; }, get stops() { return stops.length; }, get arcs() { return arcA ? arcA.length : 0; },
+    get tourAt() { return tourAt; }, get sel() { return gxSel && { i: gxSel.i, j: gxSel.j }; }, get stops() { return stops.length; }, get arcs() { return arcA ? arcA.length : 0; },
     loaded: (i) => !!ready(i), enterRepo, goFolder, goFile, startTour, stopTour, step, loadPlaces,
     drawn: () => { const r = active >= 0 && ready(active); return r ? { files: r.dn, folders: r.hn } : null; },
+    drawnFiles: (n) => { const r = active >= 0 && ready(active), o = []; if (r) for (let k = 0; k < r.dn && o.length < (n || 20); k++) o.push([r.dI[k], r.dX[k], r.dY[k], r.dR[k]]); return o; },
     layout0(i) { const r = ready(i); if (!r) return null; const f = [], b = []; for (let k = 0; k < r.nf; k++) f.push([r.fx[k], r.fy[k], r.fr[k]]); for (let k = 0; k < r.nb; k++) b.push([r.bx[k], r.by[k]]); return { folders: f, files: b }; },
     screenOfFile(i, j) { const r = ready(i); if (!r) return null; const u = unitW(i); return K.toScreen(A.bx[i] + r.bx[j] * u, A.by[i] + r.by[j] * u); },
   };

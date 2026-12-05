@@ -25,7 +25,7 @@
 .gx-x:hover,.gx-x:focus-visible{border-color:#00ffff;color:#00ffff;outline:none}
 
 /* where you are inside a star */
-#kp-gx-path{left:8px;right:8px;z-index:12;font-size:12px;color:#a6adbb;background:#000c;border:1px solid #2f343d;border-radius:3px;
+#kp-gx-path{left:8px;right:64px;z-index:12;font-size:12px;color:#a6adbb;background:#000c;border:1px solid #2f343d;border-radius:3px;
   padding:0 8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:520px}
 #kp-gx-path a{color:#00ffff;text-decoration:none;display:inline-block;padding:10px 0;min-height:36px}
 

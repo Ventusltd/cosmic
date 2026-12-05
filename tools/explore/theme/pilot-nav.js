@@ -89,11 +89,17 @@
     for (var i = 0; i < c.length - 1; i++) { var len = metres(c[i], c[i + 1]); if (len > 0) { segs.push({ a: c[i], b: c[i + 1], length: len, start: total, index: i }); total += len; } }
     return function locate(lat, lon) {
       if (!okLL(lat, lon) || !segs.length) return { status: 'invalid' };
-      var best = null;
+      var best = null, hits = [];
       for (var j = 0; j < segs.length; j++) {
         var s = segs[j], h = distanceToSegmentKm(lon, lat, s.a[0], s.a[1], s.b[0], s.b[1]), d = h.km * 1000;
+        hits.push({ s: s, h: h, d: d, p: s.start + h.t * s.length });
         if (!best || d < best.d) best = { s: s, h: h, d: d };
       }
+      // route-follower.mjs AMBIGUOUS_ROUTE_POSITION guard, with the drone's exact position (accuracy 0 m): if another
+      // part of the route is as near (within 5 m) but more than 30 m further along, the position on the route is
+      // ambiguous (the route doubles back) and no progress is claimed.
+      var bp = best.s.start + best.h.t * best.s.length;
+      if (hits.some(function (x) { return x.d <= best.d + 5 && Math.abs(x.p - bp) > 30; })) return { status: 'uncertain', reason: 'AMBIGUOUS_ROUTE_POSITION' };
       var xt = null;
       if (best.h.t > 0 && best.h.t < 1) {
         var dir = initialBearingDeg(best.s.a[0], best.s.a[1], best.s.b[0], best.s.b[1]), off = initialBearingDeg(best.h.foot[0], best.h.foot[1], lon, lat);
@@ -327,7 +333,9 @@
     if (!st.route) return;
     acc += dt || 0; if (acc < 0.2) return; acc = 0;
     var c = PILOT.camLL(); if (!c) return;
-    st.fix = st.locate(c.lat, c.lon);
+    var nf = st.locate(c.lat, c.lon);
+    // an ambiguous position keeps the last good fix (progress is never reset to zero by a doubled-back route)
+    st.fix = nf.status === 'uncertain' && st.fix && st.fix.status === 'ok' ? Object.assign({}, st.fix, { uncertain: nf.reason }) : nf;
     var off = st.fix.status === 'ok' && st.fix.offsetM > 500 && !(st.following && !st.paused);
     if (off !== st.off) { st.off = off; renderPanel(); }
     renderHud(false);
