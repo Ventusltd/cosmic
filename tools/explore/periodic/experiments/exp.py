@@ -727,7 +727,7 @@ EXPERIMENTS = [('reactions', 'reactions.html', 'Reactions: molecules', exp_react
 
 def run(out, ctx=None, P=None):
     os.makedirs(out, exist_ok=True)
-    ctx = ctx or props.load_ctx()
+    ctx = ctx or props.dev_ctx()
     P = P or props.compute_all(ctx)
     results = {}
     items = []

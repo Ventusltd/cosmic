@@ -18,6 +18,7 @@ a:focus-visible,button:focus-visible,select:focus-visible,.pt-frame:focus-visibl
 .pt-lab{display:inline-flex;align-items:center;gap:8px;font-size:14px;color:#a6adbb}
 .pt-sel:disabled{opacity:.5}
 .pt-sel{min-height:44px;background:#0b0e14;color:#fff;border:1px solid #2f343d;border-radius:6px;font:inherit;font-size:14px;padding:0 8px;max-width:60vw}
+.pt-legend[hidden],.pt-chemnote[hidden]{display:none}
 .pt-legend{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12px;color:#a6adbb;min-height:20px;margin:4px 0 8px}
 .pt-legend i{display:inline-block;width:12px;height:12px;border-radius:2px;margin-right:5px;vertical-align:-1px;background:var(--c)}
 .pt-fix{border-left:2px solid #ffd24a;padding-left:8px}
@@ -45,11 +46,10 @@ a:focus-visible,button:focus-visible,select:focus-visible,.pt-frame:focus-visibl
 .pt-el.pt-un::after{content:"";position:absolute;top:3px;right:3px;width:7px;height:7px;border-radius:50%;background:#ffd24a;box-shadow:0 0 0 1px #000}
 .pt-el.pt-cand{border-style:dashed}
 .pt-el:hover,.pt-el.pt-hit{outline:2px solid #00ffff;outline-offset:1px}
-.pt-chem{grid-template-columns:repeat(18,52px);grid-template-rows:repeat(7,52px) 20px repeat(2,52px)}
+.pt-chem{grid-template-columns:repeat(18,52px);grid-template-rows:repeat(7,52px) 12px repeat(2,52px)}
 .pt-chem .pt-el{width:52px;height:52px;flex:none}
 .pt-chem .pt-empty{border-color:#1a1f27;color:#4c5a65;background:#05070b;cursor:default}
-.pt-chemnote{grid-row:8;grid-column:1/-1;margin:0;font-size:11px;align-self:center;white-space:normal}
-@media (max-width:600px){.pt-chemnote{grid-row:11}}
+.pt-chemnote{margin:4px 0 8px}
 .pt-cardtiles{margin:8px 0}
 body.pt-modal{overflow:hidden}
 /* card */

@@ -37,6 +37,14 @@ Evidence dict for describe() (every key optional except title and kind):
   dependents         [{'title', 'kind', 'role', 'repo', 'published', 'is_map'}] files that import this one
   imports            [{'title', 'kind', 'repo'}] estate files this one imports (used for tests)
   repo_titles        {slug: title} to name '<slug> data' sources;  entry: bool;  main_only: thin entry file
+  specifics          standards and method names found in the source (specifics(text))
+  context            estate experiment facts for this file (attach_context): clarity, verdict, twin, set_aside,
+                     community, element. Optional: load_context() reads the experiment files once (missing -> skip).
+
+Version 2 (GENERATOR_VERSION, CHANGELOG.md): place from folder + repository name, verb-led function clauses one
+name each (Big Bang R1), verified standards/methods (R4), an imperative leading comment folded into the synopsis
+instead of repeated, and one status line from the experiments (clean manifest, identity, Clarity, lab communities,
+periodic elements) in "why". Repository descriptor sentences are never pasted into the synopsis.
 """
 import argparse
 import collections
@@ -44,6 +52,11 @@ import json
 import os
 import posixpath
 import re
+import sys
+
+GENERATOR_VERSION = 'describe-2 (2026-12-05)'  # bump with a CHANGELOG.md entry when the words change
+# Folder words in the synopsis place (won on the Big Bang judge, invented 0). EXPLORE_DESCRIBE_FOLDER=0 turns it off.
+FOLDER_PLACE = os.environ.get('EXPLORE_DESCRIBE_FOLDER', '1') != '0'
 
 # ---------------------------------------------------------------- glossary
 # lower-case key -> (shown form, expansion or None). Expansions are given once, on first use in a description
@@ -688,7 +701,17 @@ CODE_VERBS = dict(VERB_LEAD, calc='calculates', format='formats', sort='sorts', 
                   highlight='highlights', reconcile='reconciles', resample='resamples', aggregate='aggregates',
                   rotate='rotates', scale='scales', convert='converts', to='converts to', bin='bins', clip='clips',
                   buffer='buffers', simplify='simplifies', reproject='reprojects', geocode='geocodes', size='sizes',
-                  derate='derates', route='routes', trace='traces', sum='sums', mean='averages', average='averages')
+                  derate='derates', route='routes', trace='traces', sum='sums', mean='averages', average='averages',
+                  get='gets', set='sets', hide='hides', run='runs', open='opens', close='closes', send='sends',
+                  post='posts', bind='binds', attach='attaches', mount='mounts', select='selects', project='projects',
+                  start='starts', stop='stops', step='steps', reset='resets', paint='paints', label='labels',
+                  mark='marks', join='joins', mask='masks', query='queries', lookup='looks up', serve='serves',
+                  emit='emits', append='appends', insert='inserts', delete='deletes', replace='replaces', wrap='wraps',
+                  clamp='clamps', integrate='integrates', translate='translates', describe='describes',
+                  explain='explains', compare='compares', diff='compares', pick='picks', fit='fits', zoom='zooms',
+                  store='stores', cache='caches', print='prints', dump='dumps', strip='strips', split='splits',
+                  hash='hashes', tile='tiles', judge='judges', rate='rates', is_=None, has=None, on=None, handle=None,
+                  init=None, setup=None, test=None, assert_=None, expect=None, log=None)
 CODE_STOP = {'data', 'value', 'values', 'it', 'all', 'one', 'item', 'items', 'list', 'obj', 'fn', 'x', 'y', 'z', 'info',
              'el', 'node', 'thing', 'stuff', 'result', 'results', 'args', 'arg', 'opts', 'options', 'state', 'cb', 'e',
              'evt', 'event', 'str', 'string', 'num', 'number', 'text', 'json', 'html', 'id', 'ids', 'key', 'keys', 'out',
@@ -739,8 +762,8 @@ def _shown(w):
 def code_facts(text, kind='', defines=(), title=''):
     """{'phrase': 'computes trefoil spacing and bend radius (`trefoilSpacing`, `bendRadius`) and draws on a canvas',
     'terms': [every identifier and word the phrase used]} or {} when the code gives nothing to say. Evidence only:
-    defined names led by a CODE_VERBS verb (grouped by verb, most names first, at most two verbs and two objects each;
-    with none, up to two multi-word noun names as "works with ..."),
+    defined names led by a CODE_VERBS verb (one clause per name in file order, at most three names, each shown as
+    `code` after its plain words; consecutive names with the same verb share it; Big Bang rule R1); with none, up to two multi-word noun names as "works with ..."),
     FORMULAS (sin/cos with atan2/asin and an earth radius -> great-circle distances; hypot, or sqrt(dx*dx + dy*dy) or
     sqrt(dx**2 + dy**2) over d-named differences -> planar distances; atan2 with a degree/radian conversion -> angles;
     I**2*R -> resistive losses; sqrt(3) times a voltage or current -> three-phase power), DRAWING calls (canvas 2D,
@@ -755,29 +778,29 @@ def code_facts(text, kind='', defines=(), title=''):
     def in_title(ph):
         p = re.sub(r'[^a-z0-9]+', ' ', ph.lower()).strip()
         return bool(tl) and (p in tl or tl in p)
-    terms, groups, order, used = [], collections.OrderedDict(), [], []
-    for name in defines or []:
-        if name.startswith('_') or len(name) < 5 or name in ('constructor', 'main'):
+    terms, parts, used, seen = [], [], [], set()
+    for name in defines or []:  # Big Bang R1: one verb-led clause per defined name, in file order, at most three
+        if name.startswith('_') or len(name) < 5 or name in ('constructor', 'main') or name.isupper():
             continue
         ws = ident_words(name)
-        if len(ws) < 2 or ws[0] not in CODE_VERBS:
+        if len(ws) < 2 or not CODE_VERBS.get(ws[0]):
             continue
         obj = [w for w in ws[1:] if w not in CODE_STOP and not w.isdigit() and len(w) > 1]
         if not obj or len(obj) > 3:
             continue
         phrase = ' '.join(_shown(w) for w in obj)
-        if in_title(phrase) or in_title(' '.join(ws)):
+        verb = CODE_VERBS[ws[0]]
+        if in_title(phrase) or in_title(' '.join(ws)) or (verb, phrase.lower()) in seen:
             continue
-        g = groups.setdefault(CODE_VERBS[ws[0]], [])
-        if phrase.lower() not in (x.lower() for x, _ in g):
-            g.append((phrase, name))
-    verbs = sorted(groups, key=lambda v: (-len(groups[v]), list(groups).index(v)))[:2]
-    parts = []
-    for v in verbs:
-        objs = groups[v][:2]
-        parts.append('%s %s' % (v, join_words(o for o, _ in objs)))
-        used += [n for _, n in objs] if not used else []  # identifiers shown for the first phrase only
-        terms += [n for _, n in objs] + [o for o, _ in objs]
+        seen.add((verb, phrase.lower()))
+        same = parts and parts[-1].startswith(verb + ' ') and ' and ' not in parts[-1]
+        if same:  # "computes trefoil spacing (`a`) and bend radius (`b`)": the verb is said once
+            parts[-1] += ' and %s (`%s`)' % (phrase, name)
+        else:
+            parts.append('%s %s (`%s`)' % (verb, phrase, name))
+        terms += [name, phrase]
+        if len(terms) >= 6:
+            break
     if not parts:  # no verb-led names: the first two multi-word noun names, as "works with ..."
         nouns = []
         for name in defines or []:
@@ -793,18 +816,12 @@ def code_facts(text, kind='', defines=(), title=''):
             if len(nouns) == 2:
                 break
         if nouns:
-            parts.append('works with %s' % join_words(x for x, _ in nouns))
-            used += [n for _, n in nouns]
+            parts.append('works with %s' % join_words('%s (`%s`)' % (x, n) for x, n in nouns))
             terms += [n for _, n in nouns] + [x for x, _ in nouns]
     formulas = [ph for rxs, ph in FORMULAS if all(re.search(rx, text if 'I' in rx else low) for rx in rxs)]
     if formulas:
         terms += formulas
-        fp = join_words(formulas[:2])
-        k = next((i for i, p in enumerate(parts) if p.startswith(('calculates ', 'computes '))), None)
-        if k is None:
-            parts.append('calculates %s' % fp)
-        else:
-            parts[k] += ' and %s' % fp
+        parts.append('calculates %s' % join_words(formulas[:2]))
     web = kind in WEB_KINDS
     if web and not any(p.startswith(('draws', 'renders', 'plots')) for p in parts):
         for rx, ph in DRAWING:
@@ -825,10 +842,7 @@ def code_facts(text, kind='', defines=(), title=''):
         parts.append('reads inputs for %s' % join_words(ids[:3]))
     if not parts:
         return {}
-    phrase = parts[0]
-    if used:
-        phrase += ' (%s)' % ', '.join('`%s`' % n for n in used[:2])
-    phrase = join_words([phrase] + parts[1:3])
+    phrase = join_words(parts[:4])
     units = collections.Counter()
     for w in re.findall(r'[A-Za-z][A-Za-z0-9]*', text[:200000]):
         for x in ident_words(w):
@@ -841,6 +855,38 @@ def code_facts(text, kind='', defines=(), title=''):
         phrase += ' (units: %s)' % ', '.join(us)
         terms += us
     return {'phrase': phrase, 'terms': terms}
+
+
+# Big Bang rule R4: standards and named methods, said only when the source itself names them.
+STD_RX = re.compile(r'\b(?:IEC|IEEE|ISO|ENA)\s?\d{3,5}(?:-\d+)*\b|\bBS\s?(?:EN\s?)?\d{3,5}(?:-\d+)*\b|'
+                    r'\bG(?:59|83|98|99|100)/\d\b|\bEPSG:\d{4,5}\b')
+METHODS = [('haversine', 'haversine'), ('vincenty', 'Vincenty'), ('newton-raphson', 'Newton-Raphson'),
+           ('newton_raphson', 'Newton-Raphson'), ('gauss-seidel', 'Gauss-Seidel'), ('pagerank', 'PageRank'),
+           ('dijkstra', 'Dijkstra'), ('louvain', 'Louvain'), ('bradley-terry', 'Bradley-Terry'),
+           ('douglas-peucker', 'Douglas-Peucker'), ('delaunay', 'Delaunay'), ('voronoi', 'Voronoi'),
+           ('k-means', 'k-means'), ('kmeans', 'k-means'), ('monte carlo', 'Monte Carlo'), ('kalman', 'Kalman'),
+           ('sha-256', 'SHA-256'), ('sha256', 'SHA-256'), ('helmert', 'Helmert'), ('ostn15', 'OSTN15'),
+           ('web mercator', 'Web Mercator'), ('levenshtein', 'Levenshtein'), ('topological sort', 'topological sort'),
+           ('point in polygon', 'point in polygon'), ('ray casting', 'ray casting'), ('least squares', 'least squares')]
+
+
+def specifics(text):
+    """Standards (IEC/IEEE/ISO/ENA/BS numbers, G99/1-style, EPSG codes) and named methods that occur in the source,
+    first seen first, at most three: ['IEC 60287', 'haversine']."""
+    if not text:
+        return []
+    out = []
+    for m in STD_RX.finditer(text[:200000]):
+        k = re.sub(r'\s+', ' ', m.group(0))
+        if k not in out:
+            out.append(k)
+    low = text[:200000].lower()
+    hits = sorted((m.start(), shown) for key, shown in METHODS
+                  for m in [re.search(r'(?<![\w])' + re.escape(key) + r'(?![\w])', low)] if m)
+    for _, shown in hits:
+        if shown not in out:
+            out.append(shown)
+    return out[:3]
 
 
 GENERIC_SYN = re.compile(r'^An? [\w\- ]+?(?: in [^.]*?)?(?:,? covering [^.]*)?\.\s*$')
@@ -875,10 +921,8 @@ def _synopsis(ev, title):
     if verb == 'draws' and objects and all(DOMAIN_OBJ.match(o) for o in objects):
         verb = ''  # domain nouns are counted words, not drawn layers: say "covering"
 
-    repo_t = ev.get('repo_title') or ev.get('repo') or ''
-    where = ''
-    if repo_t and repo_t.lower() not in title.lower() and not ev.get('_no_where'):
-        where = ' in %s' % repo_t
+    repo_t = repo_name(ev)
+    where = _where(ev, title, repo_t)
     s = '%s %s%s' % (article(noun).capitalize(), noun, where)
     with_v, alone = VERBS.get(verb, (verb, None)) if verb else ('', None)
     if kind == 'test':
@@ -897,6 +941,11 @@ def _synopsis(ev, title):
         s += ' covering %s' % join_words(objects)
     elif alone:
         s += ' that %s' % alone
+    elif not sources and ev.get('_fold'):
+        s += ' that %s' % ev['_fold']  # the file's own imperative first sentence, said once (not again in achieves)
+    sp = [x for x in ev.get('specifics') or [] if x.lower() not in s.lower()][:2]
+    if sp and kind not in ('workflow', 'configuration'):
+        s += (', using %s' if (' that ' in s or ' covering ' in s) else ' that uses %s') % join_words(sp)
     if sources:
         if objects and with_v in ('fetches', 'reads'):
             s += ' from %s' % _repo_list(sources)
@@ -926,12 +975,57 @@ def _synopsis(ev, title):
             return _synopsis(dict(ev, objects=objects[:-1]), title)
         if len(ev.get('sources') or []) > 1:
             return _synopsis(dict(ev, sources=(ev.get('sources') or [])[:1]), title)
+        if ev.get('specifics'):
+            return _synopsis(dict(ev, specifics=[]), title)
+        if FOLDER_PLACE and not ev.get('_no_folder') and _folder(ev, title, repo_t):
+            return _synopsis(dict(ev, _no_folder=True), title)
         if not ev.get('_no_where'):
             return _synopsis(dict(ev, _no_where=True), title)
     return s
 
 
-def _defines_phrase(defs, n=4):
+def repo_name(ev):
+    """The repository as a name: repo_title when it reads as a name, else the slug in words. A descriptor sentence
+    ('GlobalGrid2050 is being built as ...') is README context, never pasted into every synopsis."""
+    rt = (ev.get('repo_title') or '').strip()
+    if rt and len(rt.split()) <= 7 and not re.search(r'[.!?:;]$|\b(is|are|was|does|this|that)\b', rt, re.I):
+        return rt
+    slug = ev.get('repo') or ''
+    ws = [w for w in re.split(r'[-_\s]+', slug) if w]
+    return ' '.join(w[0].upper() + w[1:] if w.islower() else w for w in ws) or rt
+
+
+FOLDER_SKIP = {'src', 'lib', 'libs', 'dist', 'js', 'css', 'web', 'www', 'app', 'apps', 'workflows', 'github', 'code',
+               'files', 'misc', 'tmp', 'old', 'new', 'public', 'static', 'site', 'docs', 'releases', 'release',
+               'versions', 'version', 'archive', 'preview', 'build', 'out', 'mod', 'modules', 'pkg', 'main'}
+
+
+def _folder(ev, title, repo_t=''):
+    """The nearest folder that names something ('spider', 'solar billion'): letters only (no stamps, versions or
+    hashes), not a generic container, and not already said by the title or the repository name."""
+    tw = {w.lower() for w in re.findall(r'[A-Za-z]+', title + ' ' + repo_t + ' ' + (ev.get('repo') or ''))}
+    for d in reversed((ev.get('path') or '').split('/')[:-1]):
+        if not re.match(r'^[a-z][a-z\-_]{2,24}$', d) or d in FOLDER_SKIP:
+            continue
+        ws = [w for w in re.split(r'[-_]', d) if w]
+        if all(w in tw for w in ws) or any(len(w) < 3 for w in ws) and len(ws) == 1:
+            continue
+        return ' '.join(ws)
+    return ''
+
+
+def _where(ev, title, repo_t):
+    """' in the spider folder of Stars' / ' in the spider folder' / ' in Stars' / ''."""
+    repo_ok = bool(repo_t) and repo_t.lower() not in title.lower() and not ev.get('_no_where')
+    fold = '' if ev.get('_no_folder') or not FOLDER_PLACE else _folder(ev, title, repo_t)
+    if fold and repo_ok:
+        return ' in the %s folder of %s' % (fold, repo_t)
+    if fold:
+        return ' in the %s folder' % fold
+    return ' in %s' % repo_t if repo_ok else ''
+
+
+def _defines_phrase(defs, n=3):
     names = [d for d in (defs or []) if not d.startswith('_') and d not in ('__init__', 'main', 'constructor')
              and len(d) > 2][:n]
     if not names:
@@ -963,12 +1057,17 @@ def _achieves(ev, title):
     path = ev.get('path', '')
     names = [ev.get('repo_title', ''), ev.get('repo', ''), title]
     c = ev.get('comment') or ''
+    folded = ev.get('_folded') or ''
     if c:
         cc = clean_comment(c, path, names, title=title)
+        if folded and cc.startswith(folded):
+            cc = cc[len(folded):].strip()  # its first sentence is already the synopsis
         if cc and not _restates(cc, title):
             return cc, 'comment', 'comment'
     if ev.get('config'):
         cc = clean_comment(ev['config'], path, names, title=title)
+        if folded and cc.startswith(folded):
+            cc = cc[len(folded):].strip()
         if cc and not _restates(cc, title):
             return cc, 'comment', 'config'
     wf = ev.get('workflow') or {}
@@ -1083,9 +1182,15 @@ def _why(ev, title):
 def describe(ev):
     """Evidence -> {'title', 'synopsis', 'achieves', 'why', 'provenance'}. Pure and deterministic."""
     title = polish_title(ev.get('title') or '')
-    syn = _synopsis(ev, title)
-    ach, prov, detail = _achieves(ev, title)
+    clause, first = _imperative(ev, title)
+    syn = _synopsis(dict(ev, _fold=clause) if clause else ev, title)
+    folded = bool(clause) and (' that %s' % clause) in syn
+    ach, prov, detail = _achieves(dict(ev, _folded=first) if folded else ev, title)
     why, why_src = _why(ev, title)
+    status = _status(ev, title)
+    if status and status not in why:
+        why = (why + ' ' + status).strip()
+        why_src = (why_src + '+context') if why_src else 'context'
     prot = tuple(p for p in (ev.get('repo_title'),) if p)
     syn = fix_case(dedupe_words(expand_once(syn, title, prot)))
     ach = fix_case(dedupe_words(expand_once(ach, title + ' ' + syn, prot))) if ach else ''
@@ -1094,8 +1199,64 @@ def describe(ev):
         ach = ''
     return {'title': title, 'synopsis': syn, 'achieves': ach, 'why': why,
             'provenance': {'achieves': prov, 'achieves_detail': detail, 'why': why_src,
-                           'synopsis': [k for k in ('verb', 'objects', 'sources', 'published', 'workflow', 'code')
-                                        if ev.get(k)]}}
+                           'synopsis': [k for k in ('verb', 'objects', 'sources', 'published', 'workflow', 'code',
+                                                    'specifics') if ev.get(k)] + (['comment'] if folded else []),
+                           'version': GENERATOR_VERSION}}
+
+
+
+def _status(ev, title):
+    """One sentence from the estate experiments (ev['context'], see attach_context), or ''."""
+    c = ev.get('context') or {}
+    if not c:
+        return ''
+    tw = c.get('twin') or {}
+    tname = tw.get('title') or ('`%s`' % tw['path'] if tw.get('path') else '')
+    if tname and tw.get('repo') and tw['repo'] != ev.get('repo'):
+        tname += ' in %s' % repo_name({'repo': tw['repo']})
+    sa = c.get('set_aside')
+    if sa == 'noise-generated':
+        return 'Written by a tool, so the cleaned view sets it aside.'
+    if sa == 'near-copy-of' or c.get('verdict') == 'near-copy-of':
+        if tname:
+            return 'A near copy of %s%s.' % (tname, '; the cleaned view keeps that one' if sa else '')
+        return 'A near copy of another file.' if not sa else 'A near copy of another file; the cleaned view sets it aside.'
+    if sa == 'unit-duplicate-of':
+        return 'All of its code also lives in other files, so the cleaned view sets it aside.'
+    if c.get('clarity') == 'unreached' and not ev.get('dependents') and not ev.get('entry'):
+        return 'No entry point reaches it.'
+    if c.get('verdict') == 'family-shared' and tname and (tw.get('shared') or 0) >= 3:
+        return 'Shares %d functions with %s.' % (tw['shared'], tname)
+    return ''
+
+FOLD_VERBS = dict(VERB_LEAD, register='registers', read='reads', write='writes', show='shows', serve='serves',
+                  turn='turns', keep='keeps', give='gives', draw='draws', run='runs', wire='wires', hold='holds',
+                  record='records', store='stores', send='sends', map='maps', sort='sorts', filter='filters',
+                  normalise='normalises', resolve='resolves', compare='compares', rank='ranks', score='scores',
+                  list='lists', emit='emits', write_='writes', convert='converts', copy='copies', mirror='mirrors',
+                  guard='guards', prove='proves', replay='replays', serialise='serialises', index='indexes')
+
+
+def _imperative(ev, title):
+    """(clause, first sentence) when the file's own cleaned comment opens with an imperative ('Register the graphs
+    this repository publishes ...'): the synopsis says it once in the third person ('that registers the graphs ...')
+    and achieves moves on to the next sentence. ('', '') otherwise."""
+    names = [ev.get('repo_title', ''), ev.get('repo', ''), title]
+    raw = ev.get('comment') or ev.get('config') or ''
+    if not raw or ev.get('kind') in ('workflow', 'test'):
+        return '', ''
+    cc = clean_comment(raw, ev.get('path', ''), names, title=title)
+    ss = _sentences(cc)
+    if not ss:
+        return '', ''
+    first = ss[0]
+    ws = first.rstrip('.!?…').split()
+    if not (4 <= len(ws) <= 22) or first.endswith('…') or not re.match(r'^[A-Z][a-z]+$', ws[0]):
+        return '', ''
+    v = FOLD_VERBS.get(ws[0].lower())
+    if not v or (len(ws) > 1 and ws[1].lower() in ('is', 'are', 'was', 'of', 'for', 'and', 'or', 'by')):
+        return '', ''
+    return '%s %s' % (v, ' '.join(ws[1:])), first
 
 
 # ---------------------------------------------------------------- build.py adapter
@@ -1126,6 +1287,9 @@ def evidence_from_build(i, files, imported_by, metas, repo_title, titles_by_path
     cf = code_facts(text, f['kind'], ev['defines'], f['title'])
     if cf and not any(leaks(t) for t in cf['terms']):
         ev['code'] = cf
+    sp = [x for x in specifics(text) if not leaks(x)]
+    if sp:
+        ev['specifics'] = sp
     if f['kind'] == 'configuration' or f['path'].endswith(('.json', '.toml')):
         ev['config'] = config_summary(f['path'], text)
     if f['kind'] == 'workflow' or (f['kind'] == 'configuration' and re.search(r'^jobs:', text, re.M)):
@@ -1276,6 +1440,8 @@ def evidence_from_graph(g, i, src, cache, repo_titles):
     cf = code_facts(text, f['kind'], f.get('defines', []), f['title'])
     if cf:
         ev['code'] = cf
+    if specifics(text):
+        ev['specifics'] = specifics(text)
     if f['kind'] == 'configuration' or f['path'].endswith(('.json', '.toml')):
         ev['config'] = config_summary(f['path'], text)
     if f['kind'] == 'workflow' or (f['kind'] == 'configuration' and re.search(r'^jobs:', text, re.M)):
@@ -1317,7 +1483,8 @@ def evidence_text(ev):
                       for d in ev.get('dependents') or []),
              ' '.join(d.get('title', '') for d in ev.get('imports') or []),
              ' '.join('%s %s' % kv for kv in (ev.get('repo_titles') or {}).items()),
-             ' '.join((ev.get('code') or {}).get('terms') or [])]
+             ' '.join((ev.get('code') or {}).get('terms') or []), ' '.join(ev.get('specifics') or []),
+             json.dumps(ev.get('context') or {}, ensure_ascii=False)]
     return '\n'.join(str(p) for p in parts)
 
 

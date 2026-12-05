@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stories — Explore Code</title>
+<meta name="description" content="Short guided stories about the code estate for newcomers: one picture and one or two plain sentences per card, each with its evidence and a link to go deeper.">
+<meta name="generator" content="{{GENERATOR}}">
+<link rel="stylesheet" href="show.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to the stories</a>
+<header>
+  <p class="brand"><a href="../index.html">EXPLORE CODE</a> · STORIES</p>
+  <h1 id="title">Stories</h1>
+  <p class="lead" id="lead">The most promising experiments, told in a few cards each. Swipe, use the arrow keys, or tap Next.</p>
+</header>
+<main id="main">
+  <ul id="list" class="list" aria-label="Stories"></ul>
+  <section id="player" class="player" hidden aria-roledescription="carousel" aria-labelledby="title">
+    <div class="bar">
+      <a class="btn ghost" id="back" href="#">All stories</a>
+      <p class="count" id="count" aria-live="polite"></p>
+    </div>
+    <div class="dots" id="dots" aria-hidden="true"></div>
+    <article class="card" id="card" aria-roledescription="slide" tabindex="-1"></article>
+    <div class="nav">
+      <button type="button" class="btn" id="prev" aria-label="Previous card">Back</button>
+      <button type="button" class="btn primary" id="next" aria-label="Next card">Next</button>
+    </div>
+  </section>
+  <p id="status" class="k" role="status"></p>
+  <!--NOSCRIPT-->
+</main>
+<footer><p class="k">Built by {{GENERATOR}} from build graph cut {{CUT}}. Every card names its evidence keys; nothing here copies code.</p></footer>
+<script src="show.js"></script>
+</body>
+</html>

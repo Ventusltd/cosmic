@@ -221,10 +221,10 @@ def tournament(corpus, players, n=60, log=print, cache_dir=None):
         ids = corpus.sample(seed, n)
         moves, sc = [], [0.0, 0.0]
         for ply, i in enumerate(ids, 1):
-            rec, src, evt = corpus.prep(i)
             res = []
             for p in (white, black):
                 if i not in trans[p]:
+                    rec, src, evt = corpus.prep(i)
                     out, dt = run_player(players[p], rec, src)
                     s = judge.score(out, rec, src, evt)
                     if out.get('_error'):

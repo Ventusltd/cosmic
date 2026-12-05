@@ -130,8 +130,9 @@ class CodeEvidence(unittest.TestCase):
 
     def test_names_formulas_drawing_inputs_units(self):
         cf = D.code_facts(self.JS, 'JavaScript module', ['computeTrefoilSpacing', 'computeBendRadius', 'drawCrossSection'])
-        self.assertTrue(cf['phrase'].startswith('computes trefoil spacing and bend radius (`computeTrefoilSpacing`, '
-                                                '`computeBendRadius`)'), cf['phrase'])
+        # Big Bang R1: one clause per name, each name after its plain words; a shared verb is said once
+        self.assertTrue(cf['phrase'].startswith('computes trefoil spacing (`computeTrefoilSpacing`) and bend radius '
+                                                '(`computeBendRadius`)'), cf['phrase'])
         self.assertIn('draws cross section', cf['phrase'])
         self.assertIn('reads inputs for cable length', cf['phrase'])
         self.assertIn('kV', cf['phrase'])
@@ -155,7 +156,7 @@ class CodeEvidence(unittest.TestCase):
         e['code'] = D.code_facts(self.JS, 'script', e['defines'], 'App')
         d = D.describe(e)
         self.assertTrue(d['synopsis'].startswith('A JavaScript file in Cable Trench or Drill that computes trefoil '
-                                                 'spacing and bend radius'), d['synopsis'])
+                                                 'spacing (`computeTrefoilSpacing`) and bend radius'), d['synopsis'])
         self.assertFalse(D.generic_synopsis(d['synopsis']))
         self.assertTrue(D.generic_synopsis('A JavaScript file in Cable Trench or Drill covering cables.'))
         self.assertEqual(D.invented(d['synopsis'], D.evidence_text(e)), [])
@@ -165,14 +166,14 @@ class CodeEvidence(unittest.TestCase):
 class Synopsis(unittest.TestCase):
     def test_not_generic_template_and_no_title(self):
         d = D.describe(ev(verb='calculates', objects=['cables', '33kV']))
-        self.assertEqual(d['synopsis'], 'A JavaScript module in Energy Transition Simulator that works with cables and 33kV.')
+        self.assertEqual(d['synopsis'], 'A JavaScript module in the engine folder of Energy Transition Simulator that works with cables and 33kV.')
         self.assertNotIn('Cable Rating', d['synopsis'])
         self.assertNotRegex(d['synopsis'], r'^\w[\w ]* for ')
 
     def test_thin_evidence_says_less(self):
         d = D.describe(ev(title='Audit', kind='Python module', repo='data_uk_dno_and_tso',
                           repo_title='Data UK DNO and TSO', path='scripts/lib/audit.py'))
-        self.assertEqual(d['synopsis'], 'A Python module in Data UK DNO and TSO.')
+        self.assertEqual(d['synopsis'], 'A Python module in the scripts folder of Data UK DNO and TSO.')
         self.assertEqual(d['achieves'], '')
         self.assertEqual(d['provenance']['achieves_detail'], 'none')
 
@@ -192,7 +193,7 @@ class Synopsis(unittest.TestCase):
         d = D.describe(ev(kind='page', role='render', has_map=True, verb='maps', objects=['substations', '132kV'],
                           sources=['gridatlas data', 'ventus-grid-engine data'],
                           repo_titles={'gridatlas': 'GridAtlas', 'ventus-grid-engine': 'Ventus Grid Engine'}))
-        self.assertIn('A map page in Energy Transition Simulator that maps substations and 132kV, and uses data from '
+        self.assertIn('A map page in the engine folder of Energy Transition Simulator that maps substations and 132kV, and uses data from '
                       'the GridAtlas and Ventus Grid Engine repositories.', d['synopsis'])
 
     def test_published_only_for_served_kinds(self):
@@ -214,7 +215,7 @@ class Synopsis(unittest.TestCase):
                               'runs': ['tools/build.py'], 'publishes': True})
         d = D.describe(ev(title='Pages Workflow', kind='workflow', role='automation', verb='builds and publishes',
                           workflow=dict(wf, run_titles={'tools/build.py': 'Build'})))
-        self.assertEqual(d['synopsis'], 'A GitHub Actions workflow in Energy Transition Simulator that builds and '
+        self.assertEqual(d['synopsis'], 'A GitHub Actions workflow in the engine folder of Energy Transition Simulator that builds and '
                                         'publishes the site. Runs on push and by hand.')
         self.assertEqual(d['achieves'], 'Named “Deploy static Pages”; runs Build (`tools/build.py`); publishes to GitHub Pages.')
 
@@ -283,7 +284,7 @@ class Why(unittest.TestCase):
     def test_test_guards_imports(self):
         d = D.describe(ev(title='Recorder Test', kind='test', role='test', imports=[{'title': 'Recorder', 'kind': 'x'}]))
         self.assertEqual(d['why'], 'Guards the behaviour of Recorder.')
-        self.assertEqual(d['synopsis'], 'A test in Energy Transition Simulator that checks Recorder.')
+        self.assertEqual(d['synopsis'], 'A test in the engine folder of Energy Transition Simulator that checks Recorder.')
 
 
 class Discipline(unittest.TestCase):
@@ -381,6 +382,40 @@ class RealEstateSample(unittest.TestCase):
             self.assertEqual(D.invented(out, D.evidence_text(e)), [], (i, out))
             self.assertLessEqual(len(d['synopsis'].split()), 30, d['synopsis'])
             self.assertNotIn(d['title'].lower(), d['synopsis'].lower() if len(d['title'].split()) > 1 else '')
+
+
+class Version2(unittest.TestCase):
+    """describe-2: Big Bang R4 specifics, imperative comment folded once, repository name not a sentence, status."""
+    def test_specifics_only_from_source(self):
+        self.assertEqual(D.specifics('rating per IEC 60287 using haversine'), ['IEC 60287', 'haversine'])
+        self.assertEqual(D.specifics('plain code'), [])
+        e = ev(defines=['computeBendRadius'], specifics=['IEC 60287'])
+        e['code'] = D.code_facts('function computeBendRadius(){}', 'JavaScript module', e['defines'], e['title'])
+        d = D.describe(e)
+        self.assertIn('using IEC 60287', d['synopsis'])
+        self.assertEqual(D.invented(d['synopsis'], D.evidence_text(e)), [])
+
+    def test_imperative_comment_said_once(self):
+        e = ev(title='Register', kind='Python module', repo='stars', repo_title='Stars', path='spider/register.py',
+               comment='"""Register the graphs this repository publishes for the dashboard. Each entry is checked."""')
+        d = D.describe(e)
+        self.assertIn('that registers the graphs this repository publishes', d['synopsis'])
+        self.assertNotIn('graphs this repository publishes', d['achieves'])  # said once, not twice
+
+    def test_descriptor_sentence_is_not_a_place(self):
+        d = D.describe(ev(repo_title='This is the framework file.', repo='kuiper-belt'))
+        self.assertNotIn('framework file', d['synopsis'])
+        self.assertIn('Kuiper Belt', d['synopsis'])
+
+    def test_status_from_context(self):
+        e = ev(context={'set_aside': 'near-copy-of', 'twin': {'title': 'Block Trenches', 'repo': 'globalgrid2050',
+                                                              'path': 'world/block-trenches.mjs'}})
+        d = D.describe(e)
+        self.assertIn('A near copy of Block Trenches in GlobalGrid2050; the cleaned view keeps that one.', d['why'])
+        self.assertEqual(D.invented(d['why'], D.evidence_text(e)), [])
+        self.assertEqual(D.describe(ev(context={'clarity': 'unreached'}))['why'], 'No entry point reaches it.')
+        self.assertEqual(D.describe(ev())['why'], '')
+        self.assertEqual(D.describe(ev())['provenance']['version'], D.GENERATOR_VERSION)
 
 
 if __name__ == '__main__':

@@ -67,6 +67,8 @@ EXPLORE = os.path.dirname(HERE)
 KUIPER_TOOLS = os.environ.get('KUIPER_TOOLS', '/home/claude/kuiper2/tools')
 PYLIB = os.environ.get('VACCINE_PYLIB', '/tmp/vk/8/pylib')  # optional python-chess
 REPORT = '/tmp/vk/8/REPORT.md'
+with open(os.path.abspath(__file__), 'rb') as _fh:
+    CODE_VERSION = hashlib.sha256(_fh.read()).hexdigest()[:6]  # a changed antibody invalidates cached verdicts
 STATE = '/tmp/vk/8/state'
 
 TEXT_EXT = {'.html', '.htm', '.json', '.txt', '.md', '.xml', '.css', '.js', '.mjs', '.csv', '.tsv', '.svg'}
@@ -101,6 +103,23 @@ NEGATION = re.compile(r'\b(never|not|no)\s+(a\s+)?(reason\s+to\s+)?(delet|remov)
 
 def now():
     return datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+
+
+def overlay_digest_ok(path, recorded, o=None, vid='V6'):
+    """True if the recorded overlay_sha256 matches the file bytes, or the lab's canonical digest
+    (sha256 of json.dumps(obj, sort_keys=True, separators=(',', ':')), lab/common.py digest())."""
+    if sha256_file(path) == recorded:
+        return True
+    try:
+        obj = json.load(open(path, encoding='utf-8'))
+    except Exception:
+        return False
+    canon = hashlib.sha256(json.dumps(obj, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
+    if canon == recorded and o is not None:
+        note = 'overlay_sha256 is the canonical-JSON digest (sorted keys), not the sha256 of the file bytes'
+        if note not in o.notes[vid]:
+            o.notes[vid].append(note)
+    return canon == recorded
 
 
 def sha256_file(p):
@@ -972,7 +991,7 @@ def check_metrics(d, rel, out, o):
             out.append('%s: "%s" missing' % (rel, k))
     if os.path.exists(o.p(ov)):
         h = sha256_file(o.p(ov))
-        if d.get('overlay_sha256') and h != d['overlay_sha256']:
+        if d.get('overlay_sha256') and not overlay_digest_ok(o.p(ov), d['overlay_sha256'], o, 'V6'):
             out.append('%s: overlay_sha256 %s.. but %s hashes to %s..' % (rel, d['overlay_sha256'][:12], ov, h[:12]))
         if d.get('overlay_bytes') is not None and os.path.getsize(o.p(ov)) != d['overlay_bytes']:
             out.append('%s: overlay_bytes %s but file is %d' % (rel, d['overlay_bytes'], os.path.getsize(o.p(ov))))
@@ -1162,12 +1181,20 @@ def v_determinism(o):
                                                      % (len(d), ', '.join(d[:4])))
             if o.rebuild_site:
                 g = o.json(rel)
+                # Snapshot the tools (and essays) first, so teammates editing build.py mid-run cannot make the
+                # two rebuilds differ: both runs use the same frozen code.
+                snap = os.path.join(tmp, 'snap')
+                shutil.copytree(EXPLORE, os.path.join(snap, 'tools', 'explore'),
+                                ignore=shutil.ignore_patterns('__pycache__', 'verify'))
+                essays = os.path.join(os.path.dirname(os.path.dirname(EXPLORE)), 'essays')
+                if os.path.isdir(essays):
+                    shutil.copytree(essays, os.path.join(snap, 'essays'))
                 th = _tools_hash()
                 digs = []
                 for k in ('a', 'b'):
                     od = os.path.join(tmp, 'site-' + k)
-                    cmd = [sys.executable, os.path.join(EXPLORE, 'build.py'), '--src', o.rebuild_site, '--out', od,
-                           '--kuiper-tools', KUIPER_TOOLS]
+                    cmd = [sys.executable, os.path.join(snap, 'tools', 'explore', 'build.py'), '--src', o.rebuild_site,
+                           '--out', od, '--kuiper-tools', KUIPER_TOOLS]
                     r = subprocess.run(cmd, capture_output=True, text=True, timeout=1800)
                     if r.returncode:
                         out.append('build.py rebuild failed: %s' % r.stderr.strip()[-300:])
@@ -1177,9 +1204,9 @@ def v_determinism(o):
                 if len(digs) == 2:
                     did += 1
                     if th != _tools_hash():
-                        o.notes['V7'].append('build tools changed during the site rebuild: INCONCLUSIVE')
-                        o.status_override.setdefault('V7', 'INCONCLUSIVE')
-                    else:
+                        o.notes['V7'].append('tools in the working tree changed during the rebuild; both rebuilds used '
+                                             'one frozen snapshot, so the A/B comparison stands')
+                    if True:
                         cuts = [digs[0][0], digs[1][0], digs[0][0][:10]]
                         da = {k: v for k, v in _dir_digest(digs[0][1], cuts).items() if not k.endswith('.parquet')}
                         db = {k: v for k, v in _dir_digest(digs[1][1], cuts).items() if not k.endswith('.parquet')}
@@ -1197,7 +1224,7 @@ def v_determinism(o):
                     if d.get('deterministic') is not True:
                         out.append('%s: records deterministic=%r' % (rel, d.get('deterministic')))
                     ov = rel[:-len('.metrics.json')] + '.json'
-                    if os.path.exists(o.p(ov)) and d.get('overlay_sha256') and sha256_file(o.p(ov)) != d['overlay_sha256']:
+                    if os.path.exists(o.p(ov)) and d.get('overlay_sha256') and not overlay_digest_ok(o.p(ov), d['overlay_sha256'], o, 'V7'):
                         out.append('%s: overlay bytes no longer match the recorded sha256' % ov)
         chess_dir = os.path.join(EXPLORE, 'chess')
         names = {os.path.basename(f): f for f in o.files}
@@ -1711,7 +1738,26 @@ def run_output(o, only=None):
         elif not st:
             st = 'PASS'
         res[v['id']] = {'status': st, 'findings': f, 'notes': list(o.notes.get(v['id'], [])),
-                        'seconds': round(time.time() - t0, 1)}
+                        'seconds': round(time.time() - t0, 1), 'at': now()}
+    return res
+
+
+def merge_newer(res, path):
+    """Fold in per-vaccine results from findings.json that are newer than ours (a parallel partial run, e.g. the
+    slow site-rebuild determinism check, must not be overwritten by the watch loop)."""
+    if not os.path.exists(path):
+        return res
+    try:
+        old = json.load(open(path))
+    except Exception:
+        return res
+    for k, v in old.items():
+        if k not in res:
+            continue
+        for vid, x in v.get('res', {}).items():
+            mine = res[k]['res'].get(vid)
+            if mine is None or x.get('at', '') > mine.get('at', ''):
+                res[k]['res'][vid] = x
     return res
 
 
@@ -1749,7 +1795,7 @@ def run_paths(paths, args, cache=None):
         if any(q != pth and q.startswith(pth.rstrip('/') + '/') for q in paths):
             nested = [os.path.relpath(q, pth) for q in paths if q != pth and q.startswith(pth.rstrip('/') + '/')]
             o.files = [f for f in o.files if not any(f.startswith(n + '/') for n in nested)]
-        fp = o.fingerprint() + ('R' if o.rebuild_site else '')
+        fp = o.fingerprint() + CODE_VERSION + ('R' if o.rebuild_site else '')
         if cache is not None and cache.get(pth, {}).get('fp') in (fp, fp + 'R'):
             results[pth] = cache[pth]
             continue
@@ -1872,8 +1918,9 @@ def main(argv=None):
         paths = a.paths or discover()
         res = run_paths(paths, a)
         cache = json.load(open(cache_p)) if os.path.exists(cache_p) else {}
-        cache.update(res)
-        json.dump(cache, open(cache_p, 'w'))
+        if not a.only:
+            cache.update(res)
+            json.dump(cache, open(cache_p, 'w'))
         fails = sum(1 for r in res.values() for x in r['res'].values() if x['status'] == 'FAIL')
         history.append('%s run over %d outputs: %d FAIL cells' % (now(), len(res), fails))
         json.dump(history, open(hist_p, 'w'))
@@ -1881,7 +1928,12 @@ def main(argv=None):
             old = {}
             if os.path.exists(os.path.join(os.path.dirname(a.report), 'findings.json')) and a.report == REPORT:
                 old = json.load(open(os.path.join(os.path.dirname(a.report), 'findings.json')))
-            old.update(res)
+            for k, v in res.items():  # merge per vaccine, so a partial (--only) run keeps the other results
+                if k in old and a.only:
+                    old[k]['res'].update(v['res'])
+                    old[k]['at'] = v['at']
+                else:
+                    old[k] = v
             write_report(old, a.report, history, extra_from_files())
         return 1 if fails else 0
     end = time.time() + a.minutes * 60
@@ -1890,6 +1942,7 @@ def main(argv=None):
         res = run_paths(paths, a, cache)
         json.dump(cache, open(cache_p, 'w'))
         fails = sum(1 for r in res.values() for x in r['res'].values() if x['status'] == 'FAIL')
+        res = merge_newer(res, os.path.join(os.path.dirname(a.report), 'findings.json'))
         history.append('%s watch pass over %d outputs: %d FAIL cells' % (now(), len(res), fails))
         json.dump(history, open(hist_p, 'w'))
         write_report(res, a.report, history, extra_from_files())

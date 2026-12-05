@@ -195,6 +195,10 @@ def law_gravity(E):
         'heaviest': [{'file': i, 'mass': m[i], 'repos_using': len({E.files[a]['repo'] for a in E.users[i]}),
                       'key': E.key(i)} for i in heavy],
         'verdict': verdict(ok),
+        'note': ('Use is spread more evenly than the law says: the top 5%% of used files carry %.0f%% of uses (Gini %.2f), and '
+                 'the heaviest file has %d users. What does hold is that attraction is local: %.0f%% of the uses of the 50 '
+                 'heaviest files come from their own repository.' % (100 * share5, gini(used_files), m[heavy[0]] if heavy else 0,
+                                                                    100 * (intra / allu if allu else 0))),
         'evidence': [E.key(i) for i in heavy[:3]],
     }
 
@@ -253,6 +257,10 @@ def law_field(E):
                               'writer_key': E.key(min(producers[x]))} for x in strongest],
         'open_examples': open_items[:8],
         'verdict': verdict(ok),
+        'note': ('Only %.0f%% of named data files that are read have a recorded writer, and only %.1f%% of writer-reader '
+                 'pairs are also joined by a code edge, so data files are a second wiring the import graph does not show. '
+                 'The open share is an upper bound on what comes from outside: a writer that builds its file name at run '
+                 'time may not be recorded by the extractor (not checked here).' % (100 * share, 100 * (joined / pairs if pairs else 0))),
         'evidence': [E.key(min(producers[x])) for x in strongest[:3]],
         '_producers': producers, '_consumers': consumers,
     }
@@ -520,6 +528,10 @@ def law_inertia(E, comp):
             'repos_compared': repo_n, 'rho_recent_commit_share_vs_cross_repo_uses': repo_rho,
         },
         'verdict': verdict(ok_file and ok_repo, ok_file != ok_repo),
+        'note': ('Copies of heavy files drift as much as copies of unused ones (mean similarity %s vs %s; rho %s), and at '
+                 'repository level the most used repositories are not quieter (rho %s). On this estate heavy code is '
+                 'copied and changed like everything else.' % (r4(sum(heavy) / len(heavy)) if heavy else None,
+                                                                  r4(sum(light) / len(light)) if light else None, rho, repo_rho)),
         'evidence': ['identity.json files[*].verdict.similarity', 'kuiper2 cosmos/wafer.tsv (unix, repo_index, sha12)'],
     }
 
@@ -545,6 +557,9 @@ def law_kirchhoff(E):
         else:
             isolated += 1
     share = leaks / takes if takes else 0
+    test_re = re.compile(r'(^|/)(tests?|spec|__tests__)/|(^|/)test_[^/]*$|[._-](test|spec)\.[a-z]+$|(^|/)verify[^/]*$', re.I)
+    tests = [i for i in leak_files if test_re.search(E.files[i]['path'])]
+    share_ex = (leaks - len(tests)) / (takes - len(tests)) if takes - len(tests) else 0
     by_stage = collections.Counter(E.files[i]['stage'] for i in leak_files)
     by_status = collections.Counter(E.files[i]['canonical_status'] for i in leak_files)
     ok = share <= THRESH['kirchhoff_leak_share']
@@ -560,11 +575,15 @@ def law_kirchhoff(E):
                    'files that take something in.' % int(THRESH['kirchhoff_leak_share'] * 100),
         'falsified_by': 'More than 5% of files that take something in giving nothing out.',
         'numbers': {'files_taking_in': takes, 'balanced': gives, 'leaks': leaks, 'leak_share': r4(share),
+                    'leaks_that_are_tests_or_checks': len(tests), 'leak_share_with_tests_as_ground': r4(share_ex),
                     'sources_out_only': sources, 'isolated_no_in_no_out': isolated,
                     'leaks_by_stage': dict(sorted(by_stage.items())), 'leaks_by_status': dict(sorted(by_status.items()))},
         'leak_examples': [{'file': i, 'key': E.key(i), 'in': (E.files[i]['data_contracts'] or {}).get('in', [])[:3]}
                           for i in leak_files[:6]],
         'verdict': verdict(ok),
+        'note': ('%d of the %d leaks are tests or checks, whose result is a pass or fail rather than data; treating '
+                 'them as the earth return (like a circuit\'s ground) still leaves %.0f%% of files leaking, above the '
+                 '%d%% threshold.' % (len(tests), leaks, 100 * share_ex, int(THRESH['kirchhoff_leak_share'] * 100))),
         'evidence': [E.key(i) for i in leak_files[:3]],
         '_leaks': set(leak_files),
     }
@@ -612,8 +631,9 @@ def law_induction(E, comp):
                     'used_changed_user_same': cu, 'used_same_user_changed': uc, 'used_same_user_same': uu,
                     'p_user_changed_given_used_changed': r4(p1), 'p_user_changed_given_used_same': r4(p0),
                     'lift': r4(lift)},
-        'note': 'Pairs share files, so they are not independent trials; the lift is descriptive, not a significance test. '
-                'About half of users did not change when what they use changed, so the induction is real but weak.',
+        'note': ('Pairs share files, so they are not independent trials, and only %d pairs have a changed used file; the '
+                 'lift is descriptive, not a significance test. %d of %d users changed with the file they use; %d of %d '
+                 'changed although it did not, so change also arrives from elsewhere.' % (cc + cu, cc, cc + cu, uc, uc + uu)),
         'example': ({'user': E.key(ex[0]), 'used': E.key(ex[1]), 'user_copy': E.key(ex[2]), 'used_copy': E.key(ex[3])}
                     if ex else None),
         'verdict': verdict(ok),

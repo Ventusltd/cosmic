@@ -222,9 +222,27 @@ def evidence_key(idf):
 
 
 # ------------------------------------------------------------- mapping
+def load_identity(path, graph):
+    """identity.json (full) or identity-files.json (published slim view: no per-function list) or nothing.
+    Missing pieces become empty, so map.py runs from a clean build output alone (CI: identity extra optional).
+    Patched by QUANTA-19 (SHIPPER-PERIODIC) after the MAPPER finished."""
+    ident = load(path) if path and os.path.exists(path) else {"files": {}, "schema": None}
+    commit = {r["repo"]: r["commit"] for r in graph["repos"]}
+    files = ident.setdefault("files", {})
+    for f in graph["files"]:
+        v = files.setdefault(str(f["id"]), {})
+        if "functions" not in v:
+            v["functions"] = [{"family_key": "family:%d" % n} for n in (v.get("modular") or {}).get("families") or []]
+        v.setdefault("elements", {}).setdefault("blocks", [])
+        v.setdefault("vedic", {}).setdefault("candidates", [])
+        v.setdefault("keys", {}).setdefault("key", "%s@%s %s:1-%d" % (f["repo"], commit.get(f["repo"], "?"), f["path"],
+                                                                      f.get("lines") or 0))
+    return ident
+
+
 def build(args):
     graph = load(args.graph)
-    ident = load(args.identity)
+    ident = load_identity(args.identity, graph)
     sm_path = os.path.join(args.starmaker, "elements", "table.json")
     cat_path = os.path.join(args.elements, "catalogue", "elements.json")
     fn_path = os.path.join(args.elements, "catalogue", "functions.json")
@@ -512,7 +530,8 @@ def build(args):
         cut=graph.get("cut"),
         sources=dict(
             build_graph=dict(path=args.graph, sha256=sha256(args.graph), cut=graph.get("cut")),
-            identity=dict(path=args.identity, sha256=sha256(args.identity), schema=ident.get("schema")),
+            identity=dict(path=args.identity, sha256=sha256(args.identity) if args.identity and os.path.exists(args.identity) else None,
+                          schema=ident.get("schema")),
             star_maker=dict(repo="star-maker", commit=sm_head, path="elements/table.json", sha256=sha256(sm_path)),
             elements_catalogue=dict(repo="elements", commit=el_head, path="catalogue/elements.json", sha256=sha256(cat_path)),
             stars_register=dict(repo="stars", commit=st_head, path="blocks/blocks.json",

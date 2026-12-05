@@ -755,6 +755,148 @@ class EdgeTest(unittest.TestCase):
         self.assertIn('estate-url', self.stats['edges'])
 
 
+class SwarmV2Test(unittest.TestCase):
+    """GENERATOR 2.0.0: phone CSS, play row, search page, --repos, --clean-manifest, CORE_HOOKS drafts."""
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        t = cls.tmp.name
+        src = os.path.join(t, 'src')
+        make_repo(src, 'alpha', ALPHA)
+        make_repo(src, 'beta', BETA)
+        make_repo(src, 'gamma', {'README.md': '# Gamma\n\nGamma is left out by --repos.\n', 'g.js': 'export const g = 1;\n'})
+        es = os.path.join(t, 'essays', 'beta')
+        os.makedirs(es)
+        with open(os.path.join(es, 'index.md'), 'w') as fh:
+            fh.write('# Beta, by people\n\nHUMANBETA wrote this repository essay.\n')
+        blob = subprocess.run(['git', '-C', os.path.join(src, 'alpha'), 'rev-parse', 'HEAD:orphan.js'],
+                              capture_output=True, text=True, check=True).stdout.strip()
+        tgt = 'beta@x main.js:1-2 -'
+        man = {'schema': 'clean-manifest-v1', 'dry_run': True, 'graph_cut': 'old', 'summary': 'SUMMARYTEXT',
+               'main_view': [], 'set_aside': [
+                   {'file_id': 0, 'key': 'alpha@x orphan.js:1-3 %s' % blob, 'category': 'near-copy-of', 'target': tgt,
+                    'reason': 'REASONTEXT orphan is a near copy.', 'evidence': ['EVIDENCETEXT line-jaccard 0.99'],
+                    'confidence': 0.95, 'proposer': 'families.py'},
+                   {'file_id': 1, 'key': 'alpha@x map/app.js:1-9 ' + '0' * 40, 'category': 'noise-generated', 'target': None,
+                    'reason': 'stale blob', 'evidence': [], 'confidence': 1.0, 'proposer': 'noise.py'}]}
+        cls.manifest = os.path.join(t, 'manifest.json')
+        with open(cls.manifest, 'w') as fh:
+            json.dump(man, fh)
+        cls.out = os.path.join(t, 'out', 'explore-code')
+        vend = os.path.join(t, 'vendor')
+        os.makedirs(os.path.join(vend, 'ext', 'v1.1.1', 'wasm_eh'))
+        for n in ('duckdb-browser.mjs', 'duckdb-eh.wasm', 'duckdb-browser-eh.worker.js', 'VERSION',
+                  'ext/v1.1.1/wasm_eh/parquet.duckdb_extension.wasm'):
+            with open(os.path.join(vend, n), 'w') as fh:
+                fh.write('x')
+        old = dict(build.CORE_HOOKS)
+        build.CORE_HOOKS.update({'alpha': 'HOOKALPHA maps the overhead lines. Second sentence.', 'beta': 'HOOKBETA.'})
+        err = io.StringIO()
+        try:
+            with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+                build.build(src, cls.out, 'https://example.org/explore-code/', 10, 40, os.path.join(t, 'nowhere'),
+                            os.path.join(t, 'essays'), repos=['alpha', 'beta'], clean_manifest=cls.manifest, duckdb_dir=vend)
+                cls.out2 = os.path.join(t, 'out2')
+                build.build(src, cls.out2, 'https://example.org/explore-code/', 10, 40, os.path.join(t, 'nowhere'),
+                            os.path.join(t, 'essays'), repos=['beta'], clean_manifest=os.path.join(t, 'missing.json'))
+        finally:
+            build.CORE_HOOKS.clear()
+            build.CORE_HOOKS.update(old)
+        cls.log = err.getvalue()
+        cls.g = json.loads(read(os.path.join(cls.out, 'build_graph.json')))
+        cls.byp = {(f['repo'], f['path']): f for f in cls.g['files']}
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.tmp.cleanup()
+
+    def page(self, rel):
+        return read(os.path.join(self.out, rel))
+
+    def test_generator_version_and_repos_filter(self):
+        self.assertEqual(self.g['generator_version'], build.GENERATOR_VERSION)
+        self.assertEqual({r['repo'] for r in self.g['repos']}, {'alpha', 'beta'})
+        self.assertIn('<meta name="generator" content="explore build.py %s">' % build.GENERATOR_VERSION, self.page('index.html'))
+
+    def test_phone_css(self):
+        css = self.page('explore.css')
+        for rule in ('box-sizing:border-box', ':focus-visible', 'prefers-reduced-motion:reduce', 'min-height:44px',
+                     'dl.v{grid-template-columns:1fr', 'table{display:block;overflow-x:auto', 'font-size:16px'):
+            self.assertIn(rule, css)
+
+    def test_index_first_screen(self):
+        idx = self.page('index.html')
+        nav = re.search(r'<nav aria-label="Site">(.*?)</nav>', idx).group(1)
+        self.assertNotIn('build_graph.json', nav)
+        self.assertRegex(idx, r'<a href="build_graph.json">build_graph.json</a> \(\d+ (KB|MB);')
+        self.assertIn('<details class="k"><summary>About this build</summary>', idx)
+        self.assertNotIn('CORE_REPOS in build.py', idx)
+        self.assertIn('<ul class="cards play">', idx)
+        self.assertIn('id="surprise"', idx)
+        self.assertIn('data-probe="chess/index.html"', idx)
+        self.assertNotIn('href="chess/', idx)  # extras get their href only when the page answers
+        self.assertIn('<ul class="cards"><li><a class="t" href="topics/', idx)
+
+    def test_search_page(self):
+        s = self.page('search.html')
+        self.assertIn('<label for="q">', s)
+        self.assertNotIn('autofocus', s)
+        self.assertNotIn('size="40"', s)
+        self.assertIn('aria-live="polite"', s)
+        self.assertIn('downloads the search engine', s)
+        self.assertIn('DUCK="vendor/duckdb/"', s)
+        self.assertIn('custom_extension_repository', s)
+        self.assertIn('id="fb"', s)
+        self.assertIn('data-q="haversine"', s)
+        for n in ('duckdb-browser.mjs', 'duckdb-eh.wasm', 'VERSION', 'ext/v1.1.1/wasm_eh/parquet.duckdb_extension.wasm'):
+            self.assertTrue(os.path.isfile(os.path.join(self.out, 'vendor', 'duckdb', n)), n)
+
+    def test_clean_manifest(self):
+        orphan, app = self.byp[('alpha', 'orphan.js')], self.byp[('alpha', 'map/app.js')]
+        self.assertEqual(orphan['clean_status'], 'near-copy-of')
+        self.assertEqual(app['clean_status'], 'main')  # blob changed since the manifest: stays
+        self.assertEqual(self.g['clean']['set_aside'], 1)
+        sec = read(os.path.join(self.out, 's', '%04d.html' % orphan['section']))
+        self.assertIn('Set aside from the main view: REASONTEXT', sec)
+        self.assertIn('EVIDENCETEXT', sec)
+        self.assertIn('set-aside.html#c-near-copy-of', sec)
+        self.assertIn('lonelyHelper', sec)  # the code is still published, once
+        repo = self.page('repos/alpha.html')
+        files_part = repo.split('<h2>Files by folder</h2>', 1)[1]
+        self.assertNotIn('>Orphan<', files_part.split('Set aside (1)')[0])
+        self.assertIn('set-aside.html#r-alpha', repo)
+        sa = self.page('set-aside.html')
+        self.assertIn('Set aside (1), with reasons', sa)
+        self.assertIn('id="c-near-copy-of"', sa)
+        self.assertIn('id="r-alpha"', sa)
+        self.assertNotIn('lonelyHelper', sa)  # links to the code, never repeats it
+        self.assertIn('href="set-aside.html"', self.page('index.html'))
+        self.assertIn('WARNING: --clean-manifest', self.log)
+        n, bad = check_links(self.out)
+        self.assertEqual([b for b in bad if not b[1].startswith('visual/')], [])
+
+    def test_missing_manifest_is_safe(self):
+        self.assertFalse(os.path.exists(os.path.join(self.out2, 'set-aside.html')))
+        g2 = json.loads(read(os.path.join(self.out2, 'build_graph.json')))
+        self.assertNotIn('clean', g2)
+        self.assertNotIn('clean_status', g2['files'][0])
+
+    def test_core_hooks_drafts(self):
+        rep = {r['repo']: r for r in self.g['repos']}
+        self.assertEqual(rep['alpha']['descriptor_provenance'], 'core_hook_draft')
+        self.assertEqual(rep['alpha']['descriptor_status'], 'draft_awaiting_owner_approval')
+        self.assertTrue(rep['alpha']['descriptor'].startswith('HOOKALPHA'))
+        self.assertNotEqual(rep['beta']['descriptor_provenance'], 'core_hook_draft')  # the human essay wins
+        self.assertNotIn('HOOKBETA', self.page('repos/beta.html'))
+        self.assertIn('HUMANBETA', self.page('repos/beta.html'))
+        a = self.page('repos/alpha.html')
+        self.assertIn('HOOKALPHA', a)
+        self.assertIn('a draft awaiting owner approval', a)
+        for r in build.CORE_REPOS:
+            self.assertIn(r, build.CORE_HOOKS)
+            self.assertLessEqual(len(build.CORE_HOOKS[r]), 400)
+
+
 if __name__ == '__main__':
     if len(sys.argv) == 3 and sys.argv[1] == '--check-links':
         n, bad = check_links(sys.argv[2])

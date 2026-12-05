@@ -111,10 +111,14 @@ def specifics(src):
         s = re.sub(r'\s+', ' ', m.group(0))
         if s not in found:
             found.append(s)
-    low = src[:200000].lower()
-    for key, shown in METHODS:
-        if key in low and shown not in found:
-            found.append(shown)
+    head = src[:200000]
+    low = head.lower()
+    for key, _shown in METHODS:
+        k = low.find(key)
+        if k >= 0 and re.match(r'(?<![a-z])', low[k - 1:k] if k else ''):
+            lit = head[k:k + len(key)]  # the source's own spelling, so the never-invent check holds
+            if lit.lower() not in (f.lower() for f in found):
+                found.append(lit)
     return found[:3]
 
 
@@ -152,15 +156,90 @@ def _short_sentences(text, max_words=28, n=2):
     return ' '.join(out)
 
 
+GENERIC_DIRS = set('src js lib libs assets static public dist scripts script app apps modules module core css styles '
+                   'releases release versions build web site docs pages www code tools utils util helpers common '
+                   'shared engine original current latest data files test tests archive workflows github'.split())
+
+
 def _place(ev, rec):
     """R3: where the file lives, as a short phrase from the repository descriptor or folder words."""
     rt = (ev.get('repo_title') or '').strip()
     if rt and len(rt.split()) <= 8 and _plain_ok(rt):
         return 'in %s' % rt.rstrip('.')
-    folders = [w for w in (rec or {}).get('folder_hierarchy', [])[1:] if re.match(r'^[a-z][a-z\-]{2,}$', w)]
+    folders = [w for w in (rec or {}).get('folder_hierarchy', [])[1:] if re.match(r'^[a-z][a-z\-]{2,}$', w)
+               and w not in GENERIC_DIRS]
     if folders:
         return 'in the %s folder' % folders[-1].replace('-', ' ')
     return ''
+
+
+UNIT_NUM = re.compile(r'(?<![\w.])(\d+(?:\.\d+)?)\s?(kV|kVA|MVA|MW|GW|kW|MWh|GWh|kWh|kA|mm²|Hz)\b')
+READS = [re.compile(r"fetch\(\s*[`'\"]([\w./\-]+\.(?:json|geojson|csv|parquet|txt|pmtiles|topojson|xml))[`'\"]"),
+         re.compile(r"read(?:File|FileSync|_text|_csv|_json|_parquet)?\w*\(\s*[^,)]*?['\"`]([\w./\-]+\.(?:json|geojson|"
+                    r"csv|parquet|txt|tsv|ya?ml))['\"`]"),
+         re.compile(r"open\(\s*[^,)]*?['\"]([\w./\-]+\.(?:json|geojson|csv|txt|tsv|ya?ml))['\"]\s*\)")]
+WRITES = [re.compile(r"write(?:File|FileSync|_text)?\w*\(\s*[^,)]*?['\"`]([\w./\-]+\.(?:json|geojson|csv|html|md|txt|"
+                     r"parquet|svg|png))['\"`]"),
+          re.compile(r"open\(\s*[^,)]*?['\"]([\w./\-]+\.(?:json|geojson|csv|html|md|txt|svg))['\"]\s*,\s*['\"][wa]")]
+FLAGS = re.compile(r"add_argument\(\s*['\"](--[\w\-]+)")
+EVENTS = re.compile(r"addEventListener\(\s*['\"](\w+)")
+DRAWS = [(re.compile(r"maplibregl\.|mapboxgl\.|\bL\.map\(|new\s+ol\.Map"), 'draws a map'),
+         (re.compile(r"getContext\(\s*['\"]webgl|WebGLRenderer|navigator\.gpu"), 'draws with the GPU'),
+         (re.compile(r"getContext\(\s*['\"]2d"), 'draws on a canvas'),
+         (re.compile(r"createElementNS\([^)]*svg|d3\.select"), 'draws SVG graphics')]
+
+
+def io_facts(src, kind=''):
+    """R7 (TRUSS-47): what the file reads, writes, accepts and draws, from literal source patterns only."""
+    def first(rxs, n):
+        out = []
+        for rx in rxs:
+            for m in rx.finditer(src[:200000]):
+                v = m.group(1)
+                if v not in out and '${' not in v:
+                    out.append(v)
+        return out[:n]
+    f = {'reads': first(READS, 2), 'writes': first(WRITES, 2), 'flags': first([FLAGS], 3), 'draws': ''}
+    ev = []
+    for m in EVENTS.finditer(src[:200000]):
+        if m.group(1) not in ev:
+            ev.append(m.group(1))
+    f['events'] = ev[:3]
+    for rx, ph in DRAWS:
+        if rx.search(src[:200000]):
+            f['draws'] = ph
+            break
+    return f
+
+
+def units_with_numbers(src, n=3):
+    """R4b (FEEDER-47): ratings written with their numbers in the source ("400 kV"), most frequent first."""
+    c = {}
+    for m in UNIT_NUM.finditer(src[:200000]):
+        k = '%s %s' % (m.group(1), m.group(2))
+        c[k] = c.get(k, 0) + 1
+    return [k for k, _ in sorted(c.items(), key=lambda kv: (-kv[1], kv[0]))][:n]
+
+
+def helper_clause(name):
+    """R1b (PRIMER-48): a defined name that is not verb-led, said by its own words: "the seg dist helper (`segDist`)"."""
+    ws = describe.ident_words(name)
+    if name.startswith('_') or not ws or len(ws) > 4 or name.isupper():
+        return ''
+    words = ' '.join(describe._shown(w) for w in ws)
+    if name[:1].isupper():
+        return 'the %s class (`%s`)' % (words, name)
+    return 'the %s step (`%s`)' % (words, name) if len(ws) == 1 else 'the %s helper (`%s`)' % (words, name)
+
+
+def main_names(defines, src, n=6):
+    out = []
+    for d in defines or []:
+        if d.startswith('_') or d.startswith('test') or d in ('main', '__init__', 'constructor') or len(d) < 3:
+            continue
+        if d in src and d not in out:
+            out.append(d)
+    return out[:n]
 
 
 def describe_bigbang(ev, src, rec=None):
@@ -171,59 +250,93 @@ def describe_bigbang(ev, src, rec=None):
     if kind == 'page' and ev.get('has_map'):
         noun = 'map page'
     defines = ev.get('defines') or rec.get('defines') or []
-    clauses = function_clauses(defines, src, title)
+    names = main_names(defines, src)
+    verb_cl, helper_cl = [], []
+    for d in names:
+        c = _verb_clause(d)
+        if c:
+            verb_cl.append(c)
+        else:
+            h = helper_clause(d)
+            if h:
+                helper_cl.append(h)
+    io = io_facts(src, kind)
     specs = specifics(src)
+    units = units_with_numbers(src)
     cf = ev.get('code') or {}
-    # synopsis: "<A kind> in <place> that <clauses>[, following <specs>]."
+    # R3 synopsis head
     head = '%s %s' % (describe.article(noun), noun)
     place = _place(ev, rec)
     if place:
         head += ' ' + place
-    if clauses:
-        syn = '%s that %s' % (head, describe.join_words(clauses))
-    elif cf.get('phrase') and _plain_ok(cf['phrase']):
-        syn = '%s that %s' % (head, cf['phrase'])
-    elif ev.get('verb') and ev.get('objects'):
-        syn = '%s that %s %s' % (head, describe.VERBS.get(ev['verb'], (ev['verb'],))[0],
-                                 describe.join_words(ev['objects'][:3]))
-    else:
-        own = describe.clean_comment(ev.get('comment', ''), os.path.basename(ev.get('path', '')), defines,
-                                     max_words=24, title=title)
-        syn = head + (': ' + own.rstrip('.') if own and _plain_ok(own) else '')
-    if specs:
-        syn += ', using %s' % describe.join_words(specs)
-    deps = [d for d in (rec.get('ctx') or {}).get('dependents', []) if d and _plain_ok(d)]
-    if deps and len(syn.split()) < 30:
-        syn += '. Used by %s' % deps[0] + (' and %d other file%s' % (len(deps) - 1, 's' if len(deps) > 2 else '')
-                                          if len(deps) > 1 else '')
-    syn = _sentence(_cap_words(syn, 40))
-    if len(syn.split()) < 12:
-        rs = describe.readme_match(ev.get('readme') or [], ev.get('path', '')) if ev.get('path') else ''
-        extra = _short_sentences(rs, 24, 1)
-        if not extra and title and len(syn.split()) < 12:
-            extra = ''
-        if extra:
-            syn = _sentence(_cap_words(syn + ' ' + extra, 40))
-    # achieves: own comment, else README sentence naming the file, else first README sentence of the folder,
-    # else remaining function clauses
+    acts = list(verb_cl[:3])
+    if io['reads'] and len(acts) < 3:
+        acts.append('reads `%s`' % io['reads'][0])
+    if io['draws'] and len(acts) < 3:
+        acts.append(io['draws'])
+    if io['writes'] and len(acts) < 3:
+        acts.append('writes `%s`' % io['writes'][0])
+    if not acts and cf.get('phrase') and _plain_ok(cf['phrase']):
+        acts.append(cf['phrase'])
+    if not acts and ev.get('verb') and ev.get('objects'):
+        acts.append('%s %s' % (describe.VERBS.get(ev['verb'], (ev['verb'],))[0], describe.join_words(ev['objects'][:3])))
+    used_helpers = 0
+    if len(acts) < 2 and helper_cl:  # R1b in the synopsis when verbs are scarce
+        used_helpers = min(len(helper_cl), 3 - len(acts))
+        acts.append('is built from ' + describe.join_words(helper_cl[:used_helpers]))
     own = describe.clean_comment(ev.get('comment', ''), os.path.basename(ev.get('path', '')), defines,
-                                 max_words=40, title=title)
-    ach = _short_sentences(own, 28, 2)
-    if not ach and ev.get('path'):
-        ach = _short_sentences(describe.readme_match(ev.get('readme') or [], ev['path']), 28, 1)
-    if not ach and ev.get('readme'):
-        first = _short_sentences(' '.join(ev['readme'][:2]), 28, 1)
-        if first:
-            ach = 'Its folder README: ' + first[0].lower() + first[1:] if first[:2] != first[:2].upper() else \
-                'Its folder README: ' + first
-    if not ach:
-        more = function_clauses(defines, src, title, n=6)[len(clauses):]
-        if more:
-            ach = _sentence('It also ' + describe.join_words(more))
-    if ach and ach.rstrip('.').lower() == syn.rstrip('.').lower():
-        ach = ''
-    out = {'title': title, 'synopsis': syn, 'achieves': ach}
+                                 max_words=24, title=title)
+    if acts:
+        syn = '%s that %s' % (head, describe.join_words(acts))
+    elif own and _plain_ok(own):
+        syn = head + ': ' + own.rstrip('.')
+        own = ''
+    else:  # R0: nothing better in the code; keep describe.py's synopsis
+        syn = describe.describe(ev)['synopsis'].rstrip('.')
+    if specs and len(syn.split()) < 32:
+        syn += ', using %s' % describe.join_words(specs[:2])
+    syn = _sentence(_cap_words(syn, 40))
+    if len(syn.split()) < 12 and io['flags']:
+        syn += ' It accepts %s.' % describe.join_words('`%s`' % f for f in io['flags'])
+    if len(syn.split()) < 12:
+        deps = [d for d in (rec.get('ctx') or {}).get('dependents', []) if d and _plain_ok(d)]
+        if deps:
+            syn += ' Used by %s%s.' % (deps[0], ' and %d other file%s' % (len(deps) - 1, 's' * (len(deps) > 2))
+                                       if len(deps) > 1 else '')
+    if len(syn.split()) < 12 and own and _plain_ok(own) and len(own.split()) <= 26:
+        syn += ' ' + _sentence(own)
+        own = ''
+    # achieves (R2 own words first, then the rest of the functions, specifics, README context)
+    ach = []
+    if own:
+        own = describe.clean_comment(ev.get('comment', ''), os.path.basename(ev.get('path', '')), defines,
+                                     max_words=40, title=title)
+    o = _short_sentences(own, 28, 2)
+    if o and o.rstrip('.').lower() not in syn.lower():
+        ach.append(o)
+    rest = verb_cl[3:] + helper_cl[used_helpers:]
+    if rest:
+        ach.append(_sentence(('It also ' if verb_cl[3:] else 'It is built from ') + describe.join_words(rest[:3])))
+    facts = [x for x in specs[2:] + units if x.lower() not in syn.lower()]
+    if facts:
+        ach.append(_sentence('Its code works with %s' % describe.join_words(facts[:3])))
+    if io['events'] and kind in ('page', 'script', 'JavaScript module', 'component'):
+        ach.append(_sentence('It responds to %s events' % describe.join_words(io['events'])))
+    if len(ach) < 2 and ev.get('path'):
+        r = _short_sentences(describe.readme_match(ev.get('readme') or [], ev['path']), 28, 1)
+        if not r and ev.get('readme'):
+            r = _short_sentences(' '.join(ev['readme'][:3]), 28, 1)
+        if r and r.rstrip('.').lower() not in (syn + ' '.join(ach)).lower():
+            ach.append(r)
+    out = {'title': title, 'synopsis': syn, 'achieves': ' '.join(a for a in ach if a)}
     return _guard(out, ev, src, rec)
+
+
+def _bad(s, evt, src):
+    if any(x not in src for x in re.findall(r'`([^`]+)`', s)):
+        return True
+    test = re.sub(r'(^|[.!?:]\s+)([A-Z][a-z]+)\b(?![\w\-])', lambda m: m.group(1) + m.group(2).lower(), s)
+    return bool(describe.invented(test, evt))
 
 
 def _guard(out, ev, src, rec):
@@ -232,6 +345,8 @@ def _guard(out, ev, src, rec):
     for k in ('synopsis', 'achieves'):
         keep = []
         for s in re.split(r'(?<=[.!?])\s+(?=[A-Z`])', out[k]):
+            if ', using ' in s and _bad(s, evt, src):
+                s = re.sub(r', using [^.]*', '', s)
             q = re.findall(r'`([^`]+)`', s)
             if any(x not in src for x in q):
                 continue

@@ -14,7 +14,8 @@ Components (all deterministic, no network):
              or a `quoted` identifier does not occur in the source. A failed translation loses every move
              against a non-failed one (two failures draw).
   spec  0..6 specificity: distinct `quoted` identifiers that occur in the source (+0.75 each, cap 3), plus
-             recognised units / standards / formulas that occur in the source and in the text (+1 each, cap 3).
+             recognised units / standards / formulas that occur in the source and in the text (+1 each, cap 3);
+             a formula word must occur in the source as a whole word (v1.3: "elo" in "below" does not count).
   cov   0..4 coverage: share of the file's main functions (public defines, first 6 in file order) EXPLAINED in
              the text (see explained(): plain words "build tables" for build_tables, or `code` with 2+ content words
              before it in its clause); a bare list mention ("Defines `a`, `b`") counts half. 4 * share.
@@ -143,7 +144,8 @@ def score(out, rec, src, evidence):
         if k.lower().replace(' ', '') in sl.replace(' ', ''):
             terms.add(k)
     for w in FORMULA_WORDS:
-        if re.search(r'(?<![\w])' + re.escape(w) + r'(?![\w])', tl) and w in sl:
+        rx = r'(?<![\w])' + re.escape(w) + r'(?![\w])'
+        if re.search(rx, tl) and re.search(rx.replace(re.escape(w), re.escape(w).replace('\\ ', '[\\s_\\-]?')), sl):
             terms.add(w)
     spec = min(3.0, 0.75 * len(real)) + min(3.0, float(len(terms)))
     detail['quoted'] = real[:6]

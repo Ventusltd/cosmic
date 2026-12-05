@@ -63,6 +63,7 @@
   var cam = { x: 0, y: -900, z: 260, yaw: 0, pitch: -0.32, speed: 0 };   // metres, radians, m/s
   var input = { yaw: 0, pitch: 0, thr: 0, lift: 0 };
   var flight = null, t0 = performance.now(), last = t0, built = 0;
+  var satFails = 0, demFails = 0, inflight = 0;
   var tiles = {}, dems = {}, satOK = false, demOK = false, satTried = false;
   var towers = [], subs = [], beacon = null;
   var lat0 = 0, lon0 = 0, kx = 1;
@@ -76,7 +77,7 @@
     return [x, (1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * n]; }
   function tileLL(x, y, z) { var n = Math.pow(2, z), lon = x / n * 360 - 180, r = Math.atan(Math.sinh(Math.PI * (1 - 2 * y / n))); return [r * 180 / Math.PI, lon]; }
   function loadDem(tx, ty) {
-    var k = tx + '/' + ty; if (dems[k] || NO_NET) return;
+    var k = tx + '/' + ty; if (dems[k] || NO_NET || (demFails >= 3 && !demOK)) return;
     dems[k] = { ok: false };
     var im = new Image(); im.crossOrigin = 'anonymous';
     im.onload = function () {
@@ -85,7 +86,7 @@
         for (var i = 0; i < 65536; i++) h[i] = d[i * 4] * 256 + d[i * 4 + 1] + d[i * 4 + 2] / 256 - 32768;
         dems[k] = { ok: true, h: h }; demOK = true; credits(); } catch (e) { dems[k] = { ok: false, err: 1 }; }
     };
-    im.onerror = function () { dems[k] = { ok: false, err: 1 }; };
+    im.onerror = function () { dems[k] = { ok: false, err: 1 }; demFails++; };
     im.src = DEM.replace('{z}', DZ).replace('{x}', tx).replace('{y}', ty);
   }
   function ground(x, y) {
@@ -100,12 +101,14 @@
   var SZ = 15;
   function tileImg(x, y) {
     var k = x + '/' + y; if (tiles[k]) return tiles[k];
+    if (!NO_NET && !satOK && satFails < 8 && inflight >= 3) return { ok: false };   // probe gently until one tile works
     var t = tiles[k] = { im: new Image(), ok: false };
-    if (NO_NET) return t;
+    if (NO_NET || (satFails >= 8 && !satOK)) return t;
+    inflight++;
     satTried = true;
     t.im.crossOrigin = 'anonymous';
-    t.im.onload = function () { t.ok = true; if (!satOK) { satOK = true; credits(); } };
-    t.im.onerror = function () { t.err = true; credits(); };
+    t.im.onload = function () { inflight--; t.ok = true; if (!satOK) { satOK = true; credits(); } };
+    t.im.onerror = function () { inflight--; t.err = true; satFails++; credits(); };
     t.im.src = SAT.replace('{z}', SZ).replace('{y}', y).replace('{x}', x);
     var ll = tileLL(x, y, SZ), ll2 = tileLL(x + 1, y + 1, SZ);
     t.nw = toLocal(ll[0], ll[1]); t.se = toLocal(ll2[0], ll2[1]);
@@ -170,7 +173,11 @@
     idx = (i + DATA.places.length) % DATA.places.length; P = DATA.places[idx];
     var prev = flight || null;
     buildPlace();
-    var end = { x: -420, y: -680, z: 240, yaw: Math.atan2(420, 680), pitch: -0.33 };
+    // Frame the beacon with the nearest real line behind it: stand on the far side of the coordinate.
+    var cxm = 0, cym = 0, nn = Math.min(20, towers.length);
+    for (var q = 0; q < nn; q++) { cxm += towers[q].p[0]; cym += towers[q].p[1]; }
+    var dir = nn ? [cxm / nn, cym / nn] : [420, 680], dl = Math.hypot(dir[0], dir[1]) || 1;
+    var end = { x: -dir[0] / dl * 800, y: -dir[1] / dl * 800, z: 230, yaw: Math.atan2(dir[0], dir[1]), pitch: -0.26 };
     if (instant || REDUCED) { cam.x = end.x; cam.y = end.y; cam.z = end.z; cam.yaw = end.yaw; cam.pitch = end.pitch; cam.speed = 0; flight = null; }
     else { var from = { x: end.x - 1600, y: end.y - 2600, z: 1400, yaw: cam.yaw, pitch: -0.6 };
       flight = { from: from, end: end, t: performance.now(), s: 3.2, dyaw: turn(from.yaw, end.yaw) }; cam.speed = 0; }

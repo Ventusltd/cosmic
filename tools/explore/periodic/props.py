@@ -8,7 +8,12 @@ Inputs (read only):
   catalogue  elements repo catalogue/elements.json (permanent block keys)  default /home/claude/src/elements/catalogue/elements.json
   periodic   MAPPER's periodic.json, used for membership when present      default /tmp/vk/periodic/periodic.json
   blobs      estate-blobs.tsv (every path at HEAD: older stamped versions)  default /tmp/vk/7/estate-blobs.tsv
-Output: /tmp/vk/periodic/props.json (schema explore-periodic-props-v1).
+Output: props.json (schema explore-periodic-props-v1).
+
+CLI (build_graph alone is enough; every extra is an optional flag):
+  python3 props.py --graph build_graph.json --out props.json
+  python3 props.py --site _site/explore-code --periodic periodic.json [--identity F] [--blobs F] [--src clones]
+  python3 props.py --dev   # team machine: all /tmp/vk inputs, writes /tmp/vk/periodic/props.json
 
 Importable API (all pure functions of ctx; ids are build_graph file ids):
   load_ctx(...) -> ctx            element_members(ctx) -> [element dicts with 'members']
@@ -36,6 +41,7 @@ DEFAULTS = {
     'catalogue': '/home/claude/src/elements/catalogue/elements.json',
     'periodic': '/tmp/vk/periodic/periodic.json',
     'blobs': '/tmp/vk/7/estate-blobs.tsv',
+    'out': '/tmp/vk/periodic/props.json',
 }
 # Same stamp rule as build.py (paths equal once 20YYMMDD[hhmm] stamps are masked are one family).
 STAMP = re.compile(r'(?<!\d)(20\d{6}(?:T?\d{4,6}Z?)?)(?!\d)')
@@ -125,7 +131,7 @@ def load_ctx(graph=None, identity=None, catalogue=None, periodic=None, blobs=Non
     ctx.update(edges=edges, out_adj=out_adj, in_adj=in_adj)
     ctx['by_repo_path'] = {(f['repo'], f['path']): f['id'] for f in g['files']}
 
-    ipath = identity if identity is not None else DEFAULTS['identity']
+    ipath = identity
     if ident is None and ipath and os.path.exists(ipath):
         ident = _read_json(ipath)
     idf = {}
@@ -146,13 +152,13 @@ def load_ctx(graph=None, identity=None, catalogue=None, periodic=None, blobs=Non
     ctx['by_sha'] = by_sha
     ctx['by_cluster'] = by_cluster
 
-    cpath = catalogue if catalogue is not None else DEFAULTS['catalogue']
+    cpath = catalogue
     ctx['catalogue'] = _read_json(cpath) if cpath and os.path.exists(cpath) else []
-    ppath = periodic if periodic is not None else DEFAULTS['periodic']
+    ppath = periodic
     ctx['periodic'] = _read_json(ppath) if ppath and os.path.exists(ppath) else None
     ctx['periodic_path'] = ppath if ctx['periodic'] else None
 
-    bpath = blobs if blobs is not None else DEFAULTS['blobs']
+    bpath = blobs
     fam = collections.defaultdict(list)
     if bpath and os.path.exists(bpath):
         with open(bpath, encoding='utf-8') as fh:
@@ -165,7 +171,14 @@ def load_ctx(graph=None, identity=None, catalogue=None, periodic=None, blobs=Non
                     fam[(repo, masked(path))].append((path, blob))
     ctx['stamp_families'] = fam
     ctx['_reach_cache'] = {}
+    ctx['inputs'] = {'graph': graph, 'identity': ipath if idf else None, 'catalogue': cpath if ctx['catalogue'] else None,
+                     'periodic': ctx['periodic_path'], 'blobs': bpath if fam else None}
     return ctx
+
+
+def dev_ctx():
+    """The team's local inputs (DEFAULTS); for experiments and tests on the dev machine only."""
+    return load_ctx(**{k: (v if os.path.exists(v) else None) for k, v in DEFAULTS.items() if k != 'out'})
 
 
 # ------------------------------------------------------------------ membership
@@ -197,6 +210,15 @@ def element_members(ctx):
                         'status': el.get('status') or ('numbered' if el.get('number') is not None else 'candidate'),
                         'period': el.get('period'), 'group': el.get('group'),
                         'source': 'periodic.json', 'members': sorted(_member_ids_from_periodic(ctx, el))})
+    elif not ctx['catalogue'] and not ctx['identity']:
+        groups = collections.defaultdict(list)
+        for f in ctx['files']:
+            groups[(f['repo'], f['role'])].append(f['id'])
+        for (repo, role), ids in sorted(groups.items()):
+            k = 'graph:%s:%s' % (repo, role)
+            out.append({'symbol': k, 'number': None, 'key': k, 'name': '%s %s files' % (repo, role), 'category': role,
+                        'state': None, 'analogy': None, 'status': 'candidate', 'period': None, 'group': role,
+                        'source': 'build_graph repo x role (no periodic.json given)', 'members': sorted(ids)})
     else:
         block_files = collections.defaultdict(set)
         for i, v in ctx['identity'].items():
@@ -460,6 +482,9 @@ def compute_all(ctx):
         'schema': SCHEMA, 'rules': RULES, 'generated_by': 'tools/explore/periodic/props.py (QUANTA-19)',
         'graph_cut': ctx['graph_cut'], 'graph_path': ctx['graph_path'], 'identity_graph_sha256': ctx['identity_graph_sha'],
         'membership_source': els[0]['source'] if els else None, 'periodic_path': ctx['periodic_path'],
+        'inputs': {k: (os.path.basename(v) if v else None) for k, v in ctx['inputs'].items()},
+        'not_measured': [n for n, ok in (('near_copies, verbatim_copies, relatives (no identity)', ctx['inputs']['identity']),
+                                         ('versions, half_life_days (no estate blobs)', ctx['inputs']['blobs'])) if not ok],
         'roles': ctx['roles'], 'properties': PROPERTIES,
         'counts': {'elements': len(rows), 'with_members': sum(1 for r in rows if r['members']),
                    'member_files': len({i for r in rows for i in r['file_ids']})},
@@ -473,19 +498,35 @@ def digest(obj):
 
 def main(argv):
     import argparse
-    ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
-    for k, v in DEFAULTS.items():
-        ap.add_argument('--' + k, default=v)
-    ap.add_argument('--out', default='/tmp/vk/periodic/props.json')
+    ap = argparse.ArgumentParser(description='Element properties from build_graph.json (+ optional extras).')
+    ap.add_argument('--site', help='built explore-code directory (graph = <site>/build_graph.json)')
+    ap.add_argument('--graph', help='build_graph.json (default <site>/build_graph.json)')
+    ap.add_argument('--periodic', help='periodic.json from map.py (membership); else catalogue/identity blocks; else repo x role')
+    ap.add_argument('--identity', help='identity-files.json or identity.json (near copies, verbatim copies, blocks)')
+    ap.add_argument('--catalogue', help='elements/catalogue/elements.json (used when no periodic.json)')
+    ap.add_argument('--blobs', help='estate-blobs.tsv: blob<TAB>repo<TAB>path for every estate path (versions, half-life)')
+    ap.add_argument('--src', help='folder of clones; fills --catalogue from <src>/elements when not given')
+    ap.add_argument('--out', help='output props.json (default <site>/periodic/props.json, else ./props.json)')
+    ap.add_argument('--dev', action='store_true', help='use the team machine defaults (/tmp/vk...) for every input not given')
     a = ap.parse_args(argv)
-    ctx = load_ctx(a.graph, a.identity, a.catalogue, a.periodic, a.blobs)
+    if a.dev:
+        for k, v in DEFAULTS.items():
+            if getattr(a, k, None) is None and os.path.exists(v):
+                setattr(a, k, v)
+    graph = a.graph or (os.path.join(a.site, 'build_graph.json') if a.site else None)
+    if not graph:
+        ap.error('give --graph or --site')
+    if not a.catalogue and a.src and os.path.exists(os.path.join(a.src, 'elements', 'catalogue', 'elements.json')):
+        a.catalogue = os.path.join(a.src, 'elements', 'catalogue', 'elements.json')
+    out = a.out or (os.path.join(a.site, 'periodic', 'props.json') if a.site else 'props.json')
+    ctx = load_ctx(graph, a.identity, a.catalogue, a.periodic, a.blobs)
     res = compute_all(ctx)
     res['digest'] = digest(res['elements'])
-    os.makedirs(os.path.dirname(a.out), exist_ok=True)
-    with open(a.out, 'w', encoding='utf-8') as fh:
+    os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
+    with open(out, 'w', encoding='utf-8') as fh:
         json.dump(res, fh, indent=1, sort_keys=True)
     print('wrote %s: %d elements (%d with members, %d files), membership %s, digest %s'
-          % (a.out, res['counts']['elements'], res['counts']['with_members'], res['counts']['member_files'],
+          % (out, res['counts']['elements'], res['counts']['with_members'], res['counts']['member_files'],
              res['membership_source'], res['digest'][:16]))
 
 

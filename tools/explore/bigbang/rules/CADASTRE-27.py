@@ -193,14 +193,18 @@ def _fact(rec, text):
             return ph, runs
         if trig:
             return 'is a GitHub Actions workflow that runs %s' % describe.join_words(trig), []
+    raw = describe.leading_comment(rec.get('path', ''), text or '')
+    dc = _doc_clause(raw, '\0')
+    if dc:
+        return dc[3:], []
     cf = describe.code_facts(text or '', rec.get('kind', ''), defines, rec.get('title', ''))
     if cf and cf.get('phrase'):
         return cf['phrase'], cf.get('terms') or []
-    raw = describe.leading_comment(rec.get('path', ''), text or '')
     c = describe.clean_comment(raw, posixpath.basename(rec.get('path', '')), defines, 24, rec.get('title', ''))
     if c:
-        c = _first_sentence(c, 24)
-        if c and not RELIGIOUS.search(c):
+        c = _first_sentence(c, 20)
+        if c and not RELIGIOUS.search(c) and not BAD_PLAIN.search(c) and not re.search(r'[`:;()\[\]{}<>=|-]', c) \
+                and not re.search(r'\b(?:and|for|an|the|of|to|a)$', c):
             return 'says of itself: "%s"' % c, []
     names = [n for n in defines if len(n) >= 4 and not n.startswith('_') and n in (text or '')
              and re.match(r'^[A-Za-z_$][\w$.]*$', n)][:3]
@@ -427,6 +431,43 @@ def _context_sentence(para):
     return ''
 
 
+STD = re.compile(r'\b(?:IEC|BS|EN|IEEE|ISO|ENA|IET|ANSI)\s?[A-Z]?\s?\d{3,5}(?:[-:]\d+)*\b|\bG(?:59|83|98|99)\b|'
+                 r'\bP2/[67]\b|\bEPSG:\d{4,5}\b|\bRFC\s?\d{3,5}\b')
+FORMULAS = ['haversine', 'vincenty', 'newton-raphson', 'gauss-seidel', 'pagerank', 'dijkstra', 'kruskal',
+            'bradley-terry', 'louvain', 'least squares', 'kalman', 'fourier', 'monte carlo', 'bisection',
+            'bilinear', 'interpolation', 'douglas-peucker', 'delaunay', 'voronoi', 'convex hull', 'k-means',
+            'sha-256', 'sha256', 'crc32', 'base64', 'web mercator', 'mercator', 'helmert', 'ostn15', 'wgs84',
+            'voltage drop', 'power factor', 'derating', 'thermal resistance', 'short-circuit', 'fault level',
+            'load flow', 'power flow', 'per-unit', 'impedance', 'reactance', 'capacitance', 'skin effect',
+            'irradiance', 'mppt', 'lcoe', 'npv', 'discount rate', 'regression', 'percentile', 'median',
+            'standard deviation', 'cosine similarity', 'jaccard', 'levenshtein', 'breadth-first', 'depth-first',
+            'topological sort', 'quadtree', 'geohash', 'ray casting', 'point in polygon']
+UNIT_SYM = ['kV', 'kVA', 'MVA', 'MVAr', 'kW', 'MW', 'GW', 'kWh', 'MWh', 'GWh', 'TWh', 'Hz', 'mm²']
+
+
+def _code_terms(text, already):
+    """Standards, named methods and units that the source itself names (word-bounded), not yet in `already`."""
+    out = []
+    for m in STD.finditer(text[:400000]):
+        k = re.sub(r'\s+', ' ', m.group(0))
+        if k not in out and k not in already:
+            out.append(k)
+    low = text.lower()
+    for w in FORMULAS:
+        if len(out) >= 4:
+            break
+        if re.search(r'(?<![\w-])' + re.escape(w) + r'(?![\w-])', low) and w not in already.lower() and \
+                not any(w in o.lower() for o in out):
+            out.append(w)
+    for u in UNIT_SYM:
+        if len(out) >= 4:
+            break
+        if len(re.findall(r'(?<![A-Za-z])' + re.escape(u) + r'(?![A-Za-z])', text)) >= 2 and \
+                not re.search(r'(?<![A-Za-z])' + re.escape(u) + r'(?![A-Za-z])', already):
+            out.append(u)
+    return out[:3]
+
+
 def _sent(lead, link, body):
     return '%s: %s%s.' % (lead, (link + ', ') if link else '', body)
 
@@ -498,8 +539,18 @@ def translate(file_record, source_text):
         else:
             listed.append(m)
     if listed:
+        listed = listed[:3]
         bits.append('Other main %s %s.' % ('functions are' if len(listed) > 1 else 'function is',
                                            describe.join_words('`%s`' % m for m in listed)))
+    so_far = synopsis + ' ' + ' '.join(bits)
+    terms = _code_terms(text, so_far)
+    if terms:
+        bits.append('Its code refers to %s.' % describe.join_words(terms))
+    ext = [x for x in rec.get('imports_external') or [] if x in text and '`%s`' % x not in so_far
+           and re.match(r'^[\w@./:\-]+$', x)][:2]
+    nq = len(set(re.findall(r'`([^`]+)`', so_far)))
+    if ext and nq < 4:
+        bits.append('Beyond the estate it relies on %s.' % describe.join_words('`%s`' % x for x in ext))
     n = _family(rec)
     if n > 1:
         bits.append('It is one of %d timestamped versions of this file.' % n)

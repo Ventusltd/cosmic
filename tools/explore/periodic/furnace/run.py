@@ -496,8 +496,20 @@ def compare(e, p, tol=None):
     return reason is None, worst[0], reason
 
 
+def rel_name(path: Path) -> str:
+    """'electron/e1.py': the side folder and file name, never an absolute path."""
+    path = Path(path)
+    return "%s/%s" % (path.parent.name, path.name)
+
+
+def scrub(text: str) -> str:
+    """Remove absolute directory prefixes from error text (receipts are published)."""
+    text = str(text).replace(str(HERE) + os.sep, "")
+    return re.sub(r"(/[^\s\"':]+)+/(?=[^/\s\"']+)", "", text)
+
+
 def run_side(path: Path, ctx: dict, xp):
-    rec = {"file": str(path), "file_sha256": sha256_file(path)}
+    rec = {"file": rel_name(path), "file_sha256": sha256_file(path)}
     t0 = time.perf_counter()
     try:
         mod = load_module(path)
@@ -516,8 +528,8 @@ def run_side(path: Path, ctx: dict, xp):
             if key in out and key not in rec:
                 rec[key] = to_host(out[key])
     except Exception as exc:  # recorded, never hidden
-        rec["error"] = "%s: %s" % (type(exc).__name__, exc)
-        rec["traceback"] = traceback.format_exc(limit=4)[-1500:]
+        rec["error"] = scrub("%s: %s" % (type(exc).__name__, exc))
+        rec["traceback"] = scrub(traceback.format_exc(limit=4)[-1500:])
     rec["ms"] = round((time.perf_counter() - t0) * 1000, 3)
     return rec
 
@@ -567,16 +579,15 @@ def run_all(xp_name="numpy", batch=16, graph_path: Path = GRAPH, out_dir: Path =
     t_all = time.perf_counter()
     _forget_sides([electron_dir, positron_dir])
     elements = elements or load_elements()
-    inputs = {str(graph_path): sha256_file(graph_path)}
-    for p in OPTIONAL_INPUTS:
-        if p.exists() and graph_path == GRAPH:
-            inputs[str(p)] = "present (not read by the furnace; experiments may cite it)"
+    # keyed by file name only; the digest covers content hashes, not paths
+    inputs = {"build_graph.json": sha256_file(graph_path),
+              "elements118.json": sha256_file(ELEMENTS_JSON)}
     t0 = time.perf_counter()
     graph = json.loads(Path(graph_path).read_text())
     base = build_base(graph, xp, inputs)
     del graph
     load_ms = (time.perf_counter() - t0) * 1000
-    inputs_digest = digest(inputs)
+    inputs_digest = digest(sorted(inputs.values()))
     records, batches = [], []
     for bi in range(0, len(elements), batch):
         chunk = elements[bi:bi + batch]
@@ -603,7 +614,7 @@ def run_all(xp_name="numpy", batch=16, graph_path: Path = GRAPH, out_dir: Path =
         "backend": getattr(xp, "__name__", str(xp)),
         "graph_cut": base.get("graph_cut"),
         "inputs": inputs, "inputs_digest": inputs_digest,
-        "elements_source": str(ELEMENTS_JSON),
+        "elements_source": "elements118.json",
         "contract": "electron/e<Z>.py + positron/p<Z>.py: run(ctx, xp) -> {value, picture}",
         "default_tolerance": DEFAULT_TOL,
         "counts": counts,
@@ -678,7 +689,7 @@ def write_receipts_md(receipts: dict, path: Path):
              "| %d | %d | %d | %d | %.0f | %.0f |" % (c["built"], c["agree"], c["annihilate"],
                                                     c["not_yet_built"], receipts["timing"]["load_ms"],
                                                     receipts["timing"]["total_ms"]), "",
-             "Machine receipts: `/tmp/vk/periodic/furnace/receipts.json`; gallery: `/tmp/vk/periodic/furnace/index.html`.",
+             "Machine receipts: `receipts.json`; gallery: `index.html` (both in the furnace output folder).",
              "", "| Z | El | status | measures | electron | positron | max diff | ms e/p |",
              "|---|---|---|---|---|---|---|---|"]
     for r in receipts["elements"]:
@@ -705,6 +716,8 @@ def main(argv=None):
     ap.add_argument("--xp", default="numpy", help="numpy (default) or cupy")
     ap.add_argument("--batch", type=int, default=16)
     ap.add_argument("--out", default=str(OUT))
+    ap.add_argument("--graph", default=str(GRAPH), help="build_graph.json (the only graph input)")
+    ap.add_argument("--once", action="store_true", help="single pass (the default; overrides --every)")
     ap.add_argument("--elements", action="store_true", help="rebuild elements118.json and exit")
     ap.add_argument("--every", type=float, default=0, help="re-run every N seconds")
     ap.add_argument("--until-minutes", type=float, default=75)
@@ -715,12 +728,12 @@ def main(argv=None):
         return 0
     stop = time.time() + a.until_minutes * 60
     while True:
-        r = run_all(a.xp, a.batch, out_dir=Path(a.out))
+        r = run_all(a.xp, a.batch, graph_path=Path(a.graph), out_dir=Path(a.out))
         c = r["counts"]
         print("%s built %d agree %d annihilate %d not-yet %d (e files %d, p files %d) %.0f ms" % (
             r["generated_utc"], c["built"], c["agree"], c["annihilate"], c["not_yet_built"],
             c["electron_files"], c["positron_files"], r["timing"]["total_ms"]), flush=True)
-        if not a.every or time.time() + a.every > stop:
+        if a.once or not a.every or time.time() + a.every > stop:
             return 0
         time.sleep(a.every)
 

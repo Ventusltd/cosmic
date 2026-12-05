@@ -112,7 +112,7 @@
       body.appendChild(el("h2", "", "Evidence keys"));
       var ul = el("ul", "fz-ev");
       (r.evidence && r.evidence.length ? r.evidence : ["(none given)"]).forEach(function (k) { ul.appendChild(el("li", "", k)); });
-      [e.file, p.file].forEach(function (f) { if (f) ul.appendChild(el("li", "", f.split("/periodic/")[1] || f)); });
+      [e.file, p.file].forEach(function (f) { if (f) ul.appendChild(el("li", "", f)); });
       body.appendChild(ul);
     }
     if (typeof dlg.showModal === "function") { if (!dlg.open) dlg.showModal(); } else dlg.setAttribute("open", "");

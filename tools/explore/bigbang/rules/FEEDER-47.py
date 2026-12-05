@@ -592,6 +592,15 @@ def translate(rec, src):
     rdm = _readme_sentence(rec, evidence)
     if rdm and rdm.lower().rstrip('.') not in (syn + ' ' + head).lower():
         sents.append(rdm)
+    else:
+        ctx = rec.get('ctx') or {}
+        ctxs = [('From the README: ', c) for c in list(ctx.get('readme') or [])[:3]] + \
+            [('From the repository summary: ', ctx.get('repo_title') or '')]
+        for lab, c in ctxs:
+            c = _clean_sentence(c, evidence)
+            if c and c.lower().rstrip('.') not in (syn + ' ' + head).lower():
+                sents.append(lab + c)
+                break
     named = [(d, g) for d, g in glosses if g]
     bare = [d for d, g in glosses if not g]
     for k in range(0, len(named), 3):

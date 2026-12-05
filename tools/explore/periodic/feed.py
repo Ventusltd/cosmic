@@ -11,7 +11,7 @@ Writes <site>/periodic/ (or --out DIR, for extras.py staging):
   llms-periodic.txt     plain-text shard for agents
   element-index.json    explore-periodic-index-v1: file id -> element symbols, for badges and the Periodic mode
   cards.json            card details (values, evidence, files), fetched by index.html when a card opens
-  periodic.css/.js      page assets (from page/)
+  periodic.css/.js      page assets (from page/); extra.json: hub card text for extras.py
   furnace/              byte copy of the FURNACE gallery when one exists (index.html required)
 
 Inputs are read, never changed. Nothing is invented: every value shown comes from periodic.json, props.json or
@@ -679,6 +679,10 @@ def feed(site: Path | None, out: Path, periodic: Path, props_path: Path | None, 
     (out / 'llms-periodic.txt').write_text(render_llms(meta, elements, props, files_by_id, base, has_furnace))
     idx = build_index_json(meta, elements, files_by_id)
     (out / 'element-index.json').write_text(json.dumps(idx, ensure_ascii=False, separators=(',', ':')))
+    (out / 'extra.json').write_text(json.dumps({
+        'title': 'Periodic table of the code',
+        'description': f'{len(elements)} code elements on one table: settled, unsettled and candidate, each with its evidence and files.',
+        'entry': 'index.html'}, ensure_ascii=False) + '\n')
     (out / 'cards.json').write_text(json.dumps(build_cards_json(elements, files_by_id), ensure_ascii=False, separators=(',', ':')))
     return {'elements': len(elements), 'pages': len(elements) + 1, 'furnace': has_furnace,
             'fixture': meta['fixture'], 'files_mapped': len(idx['files']), 'props': len(props), 'out': str(out)}
@@ -747,7 +751,7 @@ def main(argv=None) -> int:
     else:
         props = pick(DEFAULT_PROPS[:1]) if periodic == DEFAULT_PERIODIC[0] else pick(DEFAULT_PROPS[1:])
     furnace = Path(a.furnace) if a.furnace else pick(DEFAULT_FURNACE)
-    res = feed(site, out, periodic, props, graph, furnace, a.base)
+    res = feed(site, out, periodic, props, graph, furnace, a.base or os.environ.get('EXPLORE_BASE', ''))
     print('feed.py: ' + json.dumps(res))
     return 0
 

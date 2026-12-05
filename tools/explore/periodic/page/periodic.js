@@ -104,7 +104,8 @@
       }
     });
     var none = E.filter(function (e) { return !e.analogy || !e.analogy[0]; }).length;
-    chem.appendChild(h('p', { class: 'k pt-chemnote', text: 'Chemical analogy: a playful lens from the mapper; it never replaces an element\'s number or symbol. Tap a chemical element to see which code elements are like it.' + (none ? ' ' + none + ' element(s) have no analogy in the input.' : '') }));
+    var frame = D.getElementById('pt-frame');
+    frame.parentNode.insertBefore(h('p', { class: 'k pt-chemnote', id: 'pt-chemnote', text: 'Chemical analogy: a playful lens from the mapper; it never replaces an element\'s number or symbol. Tap a chemical element to see which code elements are like it.' + (none ? ' ' + none + ' element(s) have no analogy in the input.' : '') }), frame);
   }
   function openChem(z) {
     var c = data.chem[z - 1], list = (atZ[z] || []).slice().sort(function (a, b) { return a.cand - b.cand || (a.n || 1e6) - (b.n || 1e6); });
@@ -125,6 +126,8 @@
     estate.hidden = v === 'chem'; chem.hidden = v !== 'chem';
     if (sel) sel.disabled = v === 'chem';
     legend.hidden = v === 'chem';
+    var note = D.getElementById('pt-chemnote'); if (note) note.hidden = v !== 'chem';
+    var hint = D.querySelector('.pt-hint'); if (hint) hint.hidden = v === 'chem';
     try { localStorage.setItem('ec-pt:view', v); } catch (e) { /* storage off */ }
   }
 

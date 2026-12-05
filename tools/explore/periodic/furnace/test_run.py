@@ -167,6 +167,34 @@ def test_run_all_receipts(synth):
     assert "Annihilations" in md and "| 1 | H | agree |" in md
 
 
+def test_no_absolute_paths_and_content_digest(synth, tmp_path):
+    g, e, p, out, tmp = synth
+    r = run_synth(synth)
+    blob = (out / "data.js").read_text() + (out / "receipts.json").read_text()
+    assert "/tmp/" not in blob and str(tmp) not in blob and "/home/" not in blob
+    assert set(r["inputs"]) == {"build_graph.json", "elements118.json"}
+    moved = tmp_path / "elsewhere" / "graph.json"
+    moved.parent.mkdir()
+    moved.write_bytes(g.read_bytes())
+    r2 = run.run_all(graph_path=moved, out_dir=tmp / "o2", electron_dir=e, positron_dir=p,
+                     md_path=tmp / "R2.md")
+    assert r2["inputs_digest"] == r["inputs_digest"]  # content, not path
+
+
+def test_once_flag(synth, monkeypatch):
+    g, e, p, out, tmp = synth
+    real, calls = run.run_all, []
+
+    def fake(xp, batch, graph_path, out_dir):
+        calls.append(graph_path)
+        return real(xp, batch, graph_path=graph_path, out_dir=out_dir, electron_dir=e,
+                    positron_dir=p, md_path=tmp / "R3.md")
+    monkeypatch.setattr(run, "run_all", fake)
+    assert run.main(["--once", "--every", "600", "--graph", str(g), "--out", str(tmp / "o3")]) == 0
+    assert len(calls) == 1
+    assert (tmp / "o3" / "receipts.json").exists()
+
+
 def test_deterministic_outputs(synth):
     a, b = run_synth(synth), run_synth(synth)
     assert a["outputs_digest"] == b["outputs_digest"] and a["inputs_digest"] == b["inputs_digest"]
