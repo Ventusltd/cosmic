@@ -27,7 +27,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  EXPLORE_BASE: ${{ vars.EXPLORE_BASE || 'https://code.globalgrid2050.com/explore-code/' }}
+  EXPLORE_BASE: ${{ vars.EXPLORE_BASE || 'https://ventusltd.github.io/cosmic/explore-code/' }}
 
 jobs:
   build:

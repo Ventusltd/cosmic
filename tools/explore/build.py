@@ -45,28 +45,38 @@ STAMP = re.compile(r'(?<!\d)(20\d{6}(?:T?\d{4,6}Z?)?)(?!\d)')
 LANG = {'py': 'Python', 'js': 'JavaScript', 'mjs': 'JavaScript', 'cjs': 'JavaScript', 'ts': 'TypeScript',
         'tsx': 'TypeScript', 'jsx': 'JavaScript', 'html': 'HTML', 'htm': 'HTML', 'css': 'CSS', 'sh': 'Shell',
         'ps1': 'PowerShell', 'bat': 'Batch', 'yml': 'YAML', 'yaml': 'YAML', 'sql': 'SQL', 'toml': 'TOML'}
+LINE_CAP = 400  # characters shown per line on a page; the Parquet table and GitHub keep every line whole
 JSX = ('js', 'mjs', 'cjs', 'ts', 'tsx', 'jsx', 'html', 'htm', 'vue', 'svelte')
-# Topics are assigned from words in the repository name and path, first match wins. Order matters.
+# Topics are assigned from whole words of the repository name and path (camelCase, snake_case and
+# kebab-case split), first match wins, so "star" never matches "start". A word matches a keyword when it
+# equals it, or, for keywords of 5+ letters, starts with it ("cables", "substations"). Order matters.
 TOPICS = [
     ('cables', 'Cables and conductors', 'Sizing, derating, geometry and prices of AC and DC cables.',
-     r'cable|conductor|derating|copper|alumin|trench|drill|132kv|33kv|11kv'),
+     'cable conductor derating copper aluminium aluminum trench drill 132kv 33kv 11kv ampacity'),
     ('solar-storage', 'Solar and storage design', 'Solar PV layout, strings, battery storage and site design.',
-     r'solar|pv\b|pv-|pv_|bess|battery|inverter|string|repower|floating|site-world|site-energy|layout|panel'),
+     'solar pv bess battery inverter repower repowering floating panel panels irradiance yield array'),
     ('grid-network', 'Grid network and substations', 'Substations, network topology, single-line diagrams and connections.',
-     r'substation|sld|topolog|grid-engine|network|dno|tso|interconnector|transformer|feeder|faraday|three-phase|ukpn|ssen'),
+     'substation sld topology network dno tso interconnector interconnectors transformer feeder faraday ukpn ssen voltage busbar switchgear'),
     ('maps-gis', 'Maps, GIS and field navigation', 'Maps, geodesy, LiDAR, terrain and SatNav field journeys.',
-     r'atlas|satnav|gis|geo|lidar|terrain|map|survey|gps|route|walk|soil|world'),
+     'atlas gridatlas satnav gis geo geodesy geojson lidar terrain map maps maplibre survey gps route routing walk soil tiles osm'),
     ('markets-data', 'Electricity markets and data pipelines', 'Generation, prices, project pipelines and news data.',
-     r'market|price|tracking|generation|elexon|bmrs|pipeline|repd|news|data-|data_|datacentre|data-centres|federation|registry|companies|dashboard'),
+     'market markets price prices tracking generation elexon bmrs pipeline pipelinenews repd news datacentre datacentres federation registry companies dashboard energy'),
     ('kuiper-cosmos', 'Kuiper, cosmos and drawing engines', 'The code universe, wafers, stars and drawing engines.',
-     r'kuiper|cosmic|cosmos|wafer|galax|star|universe|belt|particle|graphics|drawing|elements|periodic|stones|time-stone|trillion'),
+     'kuiper cosmic cosmos wafer galaxy galaxies star stars universe belt particle graphics drawing elements periodic stones trillion quantum'),
     ('agents-ai', 'AI agents and coordination', 'Agent start points, neural links, spiders, Vedic and Gemini bridges.',
-     r'agent|neural|spider|vedic|gemini|claude|chatgpt|codex|llm|prompt|session|crawler|teleprinter|tokens'),
+     'agent agents neural spider spiders vedic gemini claude chatgpt codex llm prompt session sessions crawler teleprinter tokens'),
     ('automation', 'Automation and CI', 'GitHub workflows, checks, tests and build tooling.',
-     r'\.github/|workflow|\.ya?ml$|test|ci_|check|proof|tools/|scripts/|automation'),
-    ('web-apps', 'Websites and apps', 'Homepages, interfaces and the remaining applications.', r'.'),
+     'github workflow workflows test tests ci check checks proof tools scripts automation build'),
+    ('web-apps', 'Websites and apps', 'Homepages, interfaces and the remaining applications.', ''),
 ]
-TOPIC_RX = [(k, t, d, re.compile(rx, re.I)) for k, t, d, rx in TOPICS]
+
+
+def words_of(s):
+    s = re.sub(r'([a-z0-9])([A-Z])', r'\1 \2', s)
+    return [w for w in re.split(r'[^a-z0-9]+', s.lower()) if w]
+
+
+TOPIC_RX = [(k, t, d, set(kw.split())) for k, t, d, kw in TOPICS]
 
 JS_DEF = [(re.compile(r'^\s*(?:export\s+)?(?:default\s+)?(?:async\s+)?function\s*\*?\s*([A-Za-z_$][\w$]*)'), 'function'),
           (re.compile(r'^\s*(?:export\s+)?(?:default\s+)?class\s+([A-Za-z_$][\w$]*)'), 'class'),
@@ -184,10 +194,19 @@ def definitions(path, lines):
     return out
 
 
+STATUS_NOTE = re.compile(
+    r'^\W*(copied|copy of|retired|deprecated|legacy|archived|frozen|superseded|do not (edit|modify)|auto-?generated|'
+    r'generated (by|from)|candidate|regional candidate|v\d+(\.\d+)*\s*[:\-]|version\s+\d|orient-?\d|generation\s+\d|'
+    r'eslint|@ts-|prettier|spdx|copyright|licen[cs]e|todo|fixme|hack|note:|see |https?://|family #|\d{8,})',
+    re.I)
+
+
 def clean_comment(text):
     text = re.sub(r'<[^>]+>', ' ', text)
     text = re.sub(r'\s+', ' ', text).strip(' -=*#/!"\'')
     if len(text) < 12 or not re.search(r'[a-zA-Z]{3,}\s+[a-zA-Z]{2,}', text):
+        return ''
+    if STATUS_NOTE.search(text) or text.isupper():
         return ''
     m = re.match(r'(.{12,220}?[.!?])(\s|$)', text)
     return (m.group(1) if m else text[:200].rsplit(' ', 1)[0] + '…')
@@ -289,10 +308,13 @@ def vedic_matches(f, vedic):
 
 
 def topic_of(f):
-    s = f['repo'] + '/' + f['path']
-    for k, t, d, rx in TOPIC_RX:
-        if rx.search(s):
-            return k
+    words = words_of(f['repo'] + '/' + f['path'])
+    if f['path'].startswith('.github/'):
+        return 'automation'
+    for k, t, d, kws in TOPIC_RX:
+        for w in words:
+            if w in kws or any(len(kw) >= 5 and w.startswith(kw) for kw in kws):
+                return k
     return 'web-apps'
 
 
@@ -492,7 +514,8 @@ def build(src, out, base, lo, hi, kuiper_tools):
                    E(f['repo']), f['commit'], E(f['path']), a, b, f['blob'], E(gh),
                    ('VEDIC meaning matched by function name; ' if f['vedic'] else '') +
                    ('capability from the file\'s own comment' if f['cap'] else 'no stated capability'),
-                   E('\n'.join(f['lines'][a - 1:b]))))
+                   E('\n'.join(l if len(l) <= LINE_CAP else l[:LINE_CAP] + '  … [line shortened here: %s characters; full line on GitHub]' % format(len(l), ',')
+                                for l in f['lines'][a - 1:b]))))
             toc.append('<li><a href="#f%d">%s / %s</a> lines %d–%d%s</li>'
                        % (bi, E(f['repo']), E(f['path']), a, b, (' · ' + E(f['cap'][:90])) if f['cap'] else ''))
         caps = [files[fi]['cap'] for fi, a, b in parts if files[fi]['cap']]
@@ -702,7 +725,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     ap.add_argument('--src', required=True, help='folder with one clone per public repository')
     ap.add_argument('--out', required=True)
-    ap.add_argument('--base', default='https://code.globalgrid2050.com/explore-code/')
+    ap.add_argument('--base', default='https://ventusltd.github.io/cosmic/explore-code/')
     ap.add_argument('--min', type=int, default=350)
     ap.add_argument('--max', type=int, default=700)
     ap.add_argument('--kuiper-tools', default='', help='kuiper-belt/tools, for the non-public digest check')
