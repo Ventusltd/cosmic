@@ -201,24 +201,26 @@
       catch (e) { finish([], { state: 'error', error: String(e && e.message || e) }); }
     });
   }
-  function gather(lat, lon, rKm) {
-    return Promise.all(KINDS.map(function (k) { return ask(k, lat, lon, rKm); })).then(function (ans) {
-      var out = {};
-      return Promise.all(KINDS.map(function (k, i) {
-        var a = ans[i];
+  // Each kind is asked and finished on its own; onPartial(out) fires as each arrives, so the nearest substations show
+  // as soon as they are known and never wait for optional UKPN / REPD enrichment (CVAA grid-first critical path).
+  function gather(lat, lon, rKm, onPartial) {
+    var out = {};
+    function done(k, v) { out[k] = v; if (onPartial) onPartial(out, k); }
+    return Promise.all(KINDS.map(function (k) {
+      return ask(k, lat, lon, rKm).then(function (a) {
         var answeredWithData = a.state === 'ok' && a.list.length;
         if (k === 'grid' && !answeredWithData) {   // fallback: stream the substations once
           return loadSubs().then(function (subs) {
-            out.grid = { status: 'ok', via: 'fallback', model: model('grid', subs.map(function (s) { return { kind: 'grid', name: s.name, kv: s.kv, lat: s.lat, lon: s.lon, id: s.id, sub: s.operator, credit: SUBS_CREDIT }; }), lat, lon, rKm) };
+            done('grid', { status: 'ok', via: 'fallback', model: model('grid', subs.map(function (s) { return { kind: 'grid', name: s.name, kv: s.kv, lat: s.lat, lon: s.lon, id: s.id, sub: s.operator, credit: SUBS_CREDIT }; }), lat, lon, rKm) });
             if (P.credit) P.credit('vicinity-subs', SUBS_CREDIT);
-          }, function (e) { out.grid = { status: P.offline ? 'offline' : 'failed', error: String(e && e.message || e) }; });
+          }, function (e) { done('grid', { status: P.offline ? 'offline' : 'failed', error: String(e && e.message || e) }); });
         }
-        if (a.state !== 'ok') { out[k] = { status: a.state, error: a.error }; return null; }
+        if (a.state !== 'ok') { done(k, { status: a.state, error: a.error }); return null; }
         var items = a.list.map(function (it) { return normItem(k, it); }).filter(Boolean);
-        out[k] = { status: 'ok', via: 'module', model: model(k, items, lat, lon, rKm, a.list.length >= LIMIT) };
+        done(k, { status: 'ok', via: 'module', model: model(k, items, lat, lon, rKm, a.list.length >= LIMIT) });
         return null;
-      })).then(function () { return out; });
-    });
+      });
+    })).then(function () { return out; });
   }
 
   // ---- state
@@ -247,7 +249,10 @@
     P.emit('vicinity:deploy', { lat: lat, lon: lon, radiusKm: r, source: S.origin.source });
     renderStatus('Deploying the engine at ' + lat.toFixed(5) + ', ' + lon.toFixed(5) + ' (' + r + ' km)…');
     var t0 = Date.now();
-    return gather(lat, lon, r).then(function (res) {
+    return gather(lat, lon, r, function (partial) {   // show each kind as it lands; a stale deploy's replies are dropped
+      if (my !== S.serial) return;
+      S.result = partial; links = allRows().slice(0, 10); renderResults(); renderHud();
+    }).then(function (res) {
       S.busy--;
       if (my !== S.serial) return S.result;   // a newer deploy superseded this one
       S.result = res; S.ms = Date.now() - t0;

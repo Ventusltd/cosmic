@@ -235,3 +235,20 @@ def test_repd_ranking_matches_gridatlas_order(served, browser):
     refs = pg.evaluate('PILOT.layer("repd")._api.load().then(() => { const A = PILOT.layer("repd")._api; return A.search("Alpha Glen", 20, true).map(m => A.rec(m.i).repd_ref); })')
     assert refs == ['10', '30'], refs
     ctx.close()
+
+
+def test_vicinity_substations_never_wait_for_optional_layers(served, browser):
+    """CVAA grid-first critical path: substations show as soon as they are known, while REPD is still answering."""
+    ctx = browser.new_context(viewport={'width': 390, 'height': 844}); pg = ctx.new_page()
+    pg.route('**/*', lambda r: r.continue_() if r.request.url.startswith('http://127.0.0.1') else r.abort())
+    pg.goto(served + '?repdsrc=repd-fixture.json', wait_until='load'); pg.wait_for_timeout(600)
+    if not pg.evaluate('!!(window.PILOT && PILOT.vicinity)'):
+        ctx.close(); pytest.skip('vicinity not shipped')
+    pg.evaluate("""(() => { const o = PILOT.emit; PILOT.emit = function (n, d) { if (n === 'repd:query') { setTimeout(() => o.call(PILOT, n, d), 5000); return; } return o.apply(PILOT, arguments); }; })()""")
+    lat, lon = ORIGIN
+    pg.evaluate(f'void (window.__vd = PILOT.vicinity.deploy({lat}, {lon}, {{radiusKm: 10}}))')
+    pg.wait_for_function('PILOT.vicinity.state().result && PILOT.vicinity.state().result.grid', timeout=1200)
+    early = pg.evaluate('Object.keys(PILOT.vicinity.state().result)')
+    assert 'grid' in early and 'repd' not in early, early
+    assert pg.evaluate('window.__vd.then(x => x.repd.status)') == 'timeout'   # and the slow layer is reported, not zeroed
+    ctx.close()

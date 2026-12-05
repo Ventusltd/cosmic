@@ -1,8 +1,11 @@
 /* Pilot module W04 (TAPCHANGER-58): UK Power Networks secondary substations + instant jump list.
  *
- * Real data only. Source is the same pinned, sha-checked archive GridAtlas uses
- * (Ventusltd/gridatlas@f944f8dcbc09cd09c0895f0126682ec241cd576f atlas/modules/202612010912-ukpn-secondary-substations.js, Apache-2.0;
- *  normalize() and unpack() are ported from it). This file: Apache-2.0.
+ * Real data only. Source is the pinned, sha-checked UKPN archive that GridAtlas keeps as its independent oracle
+ * (data-grid-gb@2502549f ukpn-secondary-site-transformers.zip, as gridatlas tools/secondary/import_ukpn.py). GridAtlas's
+ * live load() now reads pinned Parquet derivatives through its shared DuckDB-WASM runtime; Pilot keeps the ZIP because
+ * that runtime is several MB. normalize() and unpack() are ported from Ventusltd/gridatlas@f944f8dcbc09cd09c0895f0126682ec241cd576f
+ * atlas/modules/202612010912-ukpn-secondary-substations.js (Apache-2.0; Modular Star families 179801 / 179802).
+ * This file: Apache-2.0.
  *   UK Power Networks Secondary Site Transformers, 27 November 2025, CC BY 4.0
  *   https://ukpowernetworks.opendatasoft.com/explore/assets/ukpn-secondary-site-transformers/
  * 74,719 transformer rows -> 56,309 sites -> 54,558 sites with a published point (1,751 have none
