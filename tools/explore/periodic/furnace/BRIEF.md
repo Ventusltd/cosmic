@@ -1,0 +1,14 @@
+# Furnace, electron and positron — populate all 118 elements with code experiments (2026-12-05)
+
+Owner's idea: expand the estate's furnace / electron / positron concept to fill the whole periodic table (hydrogen to oganesson) with code visualisation experiments.
+
+Estate meaning (reuse, see sld/docs/FURNACE.md, cosmic/docs/CUDA-FURNACE-PROGRESS-20260925.md, APOLOGY-TO-FUTURE-GPU-REUSE-20260925.md, star-quantum-twin twins/README.md, star-electron-star):
+- ELECTRON = the primary computation of a result.
+- POSITRON = an independent second computation of the same result by a different method; it must agree with the electron. A disagreement ("annihilation") is recorded as a receipt and exposes a boundary or bug — it is never hidden.
+- FURNACE = the batched runner (vectorised numpy now; CUDA/CuPy backend slots in later via an xp= switch) that runs many experiments at once and writes receipts (inputs digest, outputs digest, agree/disagree, timing).
+
+The 118 real elements: use standard public periodic data (atomic number, symbol, name, group, period, block s/p/d/f, standard atomic weight, electronegativity, valence electrons, category) from a small stdlib table you write into furnace/elements118.json with its source cited.
+Each real element gets ONE code visualisation experiment over the Explore Code graph (/tmp/site8/explore-code/build_graph.json, identity /tmp/vk/7/identity.json, clean manifest /tmp/vk/clean/manifest.json, periodic mapping /tmp/vk/periodic/periodic.json when present). The element's properties PARAMETERISE the experiment (e.g. atomic number = k neighbours / sample size / layout seed; group = which code property is measured; period = graph depth or zoom level; block s/p/d/f = which edge kinds; electronegativity = attraction strength in a layout; valence = max bonds drawn), so the table forms a systematic grid of experiments. Each experiment computes one measurable result about the code (e.g. clusters at k, reach at depth d, duplication share in a role) twice: electron and positron, and draws one small picture.
+
+Ownership: electron/ (agent ELECTRON), positron/ (agent POSITRON), furnace/run.py + furnace/page/ + furnace/test_run.py + furnace/elements118.json + RECEIPTS.md (agent FURNACE). Interface (FURNACE publishes within ~15 min in its outbox): electron/e<Z>.py and positron/p<Z>.py each expose run(ctx, xp) -> {"value": <number or small dict>, "picture": <list of drawable primitives>}; ctx carries the loaded graph arrays and the element's properties. Outputs: /tmp/vk/periodic/furnace/receipts.json and a gallery page (118 tiles in periodic layout; tap → experiment card: what was measured, electron value, positron value, agree/annihilate, picture, evidence keys).
+Rules: evidence only; deterministic; no network; no invented facts; no religious terms in our own wording; mobile-first page, site palette, no CDN. Coordinate via the Neural Link (/tmp/vk/neural/README.md); pick your own code name. Do NOT commit.

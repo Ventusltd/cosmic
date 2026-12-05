@@ -1,0 +1,205 @@
+{
+ "schema": "explore-periodic-props-fixture-v1",
+ "properties": [
+  {
+   "key": "unsettled_forms",
+   "label": "values in the wild",
+   "unit": ""
+  },
+  {
+   "key": "mapped_files",
+   "label": "mapped files",
+   "unit": ""
+  }
+ ],
+ "elements": {
+  "Ek": {
+   "unsettled_forms": 2,
+   "mapped_files": 0
+  },
+  "Hr": {
+   "unsettled_forms": 2,
+   "mapped_files": 0
+  },
+  "Hi": {
+   "unsettled_forms": 2,
+   "mapped_files": 0
+  },
+  "L": {
+   "unsettled_forms": 2,
+   "mapped_files": 0
+  },
+  "Mr": {
+   "unsettled_forms": 2,
+   "mapped_files": 0
+  },
+  "Mt": {
+   "unsettled_forms": 2,
+   "mapped_files": 0
+  },
+  "Rp": {
+   "unsettled_forms": 2,
+   "mapped_files": 0
+  },
+  "Sm": {
+   "unsettled_forms": 2,
+   "mapped_files": 0
+  },
+  "At": {
+   "unsettled_forms": 3,
+   "mapped_files": 0
+  },
+  "Ri": {
+   "unsettled_forms": 2,
+   "mapped_files": 0
+  },
+  "S": {
+   "unsettled_forms": 2,
+   "mapped_files": 0
+  },
+  "T": {
+   "unsettled_forms": 4,
+   "mapped_files": 0
+  },
+  "Gc": {
+   "unsettled_forms": 0,
+   "mapped_files": 1
+  },
+  "Ga": {
+   "unsettled_forms": 0,
+   "mapped_files": 1
+  },
+  "Gs": {
+   "unsettled_forms": 0,
+   "mapped_files": 1
+  },
+  "Gg": {
+   "unsettled_forms": 0,
+   "mapped_files": 1
+  },
+  "Vg": {
+   "unsettled_forms": 0,
+   "mapped_files": 1
+  },
+  "Vn": {
+   "unsettled_forms": 0,
+   "mapped_files": 1
+  },
+  "Nt": {
+   "unsettled_forms": 0,
+   "mapped_files": 1
+  },
+  "Ed": {
+   "unsettled_forms": 0,
+   "mapped_files": 1
+  },
+  "Re": {
+   "unsettled_forms": 0,
+   "mapped_files": 1
+  },
+  "Ce": {
+   "unsettled_forms": 0,
+   "mapped_files": 1
+  },
+  "Pf": {
+   "unsettled_forms": 0,
+   "mapped_files": 1
+  },
+  "El": {
+   "unsettled_forms": 0,
+   "mapped_files": 1
+  },
+  "Fc": {
+   "unsettled_forms": 0,
+   "mapped_files": 1
+  },
+  "Dd": {
+   "unsettled_forms": 0,
+   "mapped_files": 1
+  },
+  "Cc": {
+   "unsettled_forms": 0,
+   "mapped_files": 1
+  },
+  "Ro": {
+   "unsettled_forms": 0,
+   "mapped_files": 1
+  },
+  "Ie": {
+   "unsettled_forms": 0,
+   "mapped_files": 1
+  },
+  "Po": {
+   "unsettled_forms": 0,
+   "mapped_files": 1
+  },
+  "Vd": {
+   "unsettled_forms": 0,
+   "mapped_files": 1
+  },
+  "Sp": {
+   "unsettled_forms": 0,
+   "mapped_files": 0
+  },
+  "Ug": {
+   "unsettled_forms": 0,
+   "mapped_files": 0
+  },
+  "Ss": {
+   "unsettled_forms": 0,
+   "mapped_files": 0
+  },
+  "Si": {
+   "unsettled_forms": 0,
+   "mapped_files": 0
+  },
+  "A": {
+   "unsettled_forms": 0,
+   "mapped_files": 0
+  },
+  "D": {
+   "unsettled_forms": 0,
+   "mapped_files": 0
+  },
+  "G1": {
+   "unsettled_forms": 0,
+   "mapped_files": 0
+  },
+  "G2": {
+   "unsettled_forms": 0,
+   "mapped_files": 0
+  },
+  "Gr": {
+   "unsettled_forms": 0,
+   "mapped_files": 0
+  },
+  "G4": {
+   "unsettled_forms": 0,
+   "mapped_files": 0
+  },
+  "G6": {
+   "unsettled_forms": 0,
+   "mapped_files": 0
+  },
+  "Gri": {
+   "unsettled_forms": 0,
+   "mapped_files": 0
+  },
+  "Io": {
+   "unsettled_forms": 0,
+   "mapped_files": 0
+  },
+  "Pp": {
+   "unsettled_forms": 0,
+   "mapped_files": 0
+  },
+  "R": {
+   "unsettled_forms": 0,
+   "mapped_files": 0
+  },
+  "Dt": {
+   "unsettled_forms": 0,
+   "mapped_files": 0
+  }
+ }
+}

@@ -49,7 +49,8 @@ jobs:
         with:
           python-version: '3.12'
 
-      - run: pip install duckdb pyarrow
+      - run: pip install duckdb pyarrow numpy
+      - run: sudo npm install --silent --prefix /opt/npm-tools acorn acorn-walk || echo "::warning::acorn not installed; identity extra will be skipped"
 
       - name: Clone every public repository (one commit each, files over 1 MB left on GitHub)
         env:
@@ -72,6 +73,11 @@ jobs:
             --base "$EXPLORE_BASE" --kuiper-tools kuiper/tools
           if [ -f cosmic/tools/explore/visualise.py ] && [ -f _site/explore-code/build_graph.json ]; then
             python cosmic/tools/explore/visualise.py --graph _site/explore-code/build_graph.json --out _site/explore-code/visual
+          fi
+          if [ -f cosmic/tools/explore/extras.py ] && [ -f _site/explore-code/build_graph.json ]; then
+            timeout 1800 python cosmic/tools/explore/extras.py --site _site/explore-code \
+              --graph _site/explore-code/build_graph.json --src clones --link-index \
+              || echo "::warning::extras.py did not finish; the site is published without some extras"
           fi
           if [ ! -f _site/robots.txt ]; then
             printf 'User-agent: *\nAllow: /\n' > _site/robots.txt

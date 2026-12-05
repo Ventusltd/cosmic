@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Furnace: 118 code experiments, electron and positron</title>
+<link rel="stylesheet" href="gallery.css">
+</head>
+<body class="fz">
+<main>
+<header>
+<p class="fz-back"><a href="../index.html">&larr; Periodic table of the code estate</a></p>
+<h1>Furnace: 118 code experiments</h1>
+<p class="fz-lead">Each element of the periodic table drives one measurement over the Explore Code graph. The <b>electron</b> computes it, the <b>positron</b> computes it again by a different method. When they agree within tolerance the tile is cyan; when they disagree it is an <b>annihilation</b>, kept and shown.</p>
+<p class="fz-sum" id="fz-sum">{{SUMMARY}}</p>
+<ul class="fz-legend" aria-label="Tile colours">
+<li><i class="fz-k-agree"></i>agree (=)</li>
+<li><i class="fz-k-ann"></i>annihilate (&ne;)</li>
+<li><i class="fz-k-nyb"></i>not yet built</li>
+</ul>
+</header>
+<div class="fz-frame" id="fz-frame" tabindex="0" role="region" aria-label="Periodic table of experiments (scrolls inside this frame)">
+<div class="fz-grid" id="fz-grid"></div>
+</div>
+<p class="fz-note">Tap a tile to open its experiment card. Receipts: <code>receipts.json</code> (inputs digest, outputs digest, agree or annihilate with tolerance, timing). Generated {{GENERATED}}.</p>
+<noscript>
+<h2>All 118 experiments</h2>
+<ul class="fz-plain">
+{{NOSCRIPT_LIST}}
+</ul>
+</noscript>
+</main>
+<dialog id="fz-card" class="fz-card" aria-labelledby="fz-card-title">
+<div class="fz-card-in">
+<div class="fz-card-top"><h2 id="fz-card-title">Element</h2><button type="button" class="fz-btn" id="fz-close" aria-label="Close card">Close</button></div>
+<div id="fz-card-body"></div>
+</div>
+</dialog>
+<script src="data.js"></script>
+<script src="gallery.js"></script>
+</body>
+</html>

@@ -1,0 +1,119 @@
+"""Tests for repokuiper. Run: python3 -m pytest -q tools/explore/repokuiper/test_repokuiper.py"""
+import copy
+import filecmp
+import json
+import os
+import sys
+
+import pytest
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import build  # noqa: E402
+
+GRAPH = os.environ.get("REPOKUIPER_GRAPH", build.DEFAULT_GRAPH)
+MAX_JSON_BYTES = 1_500_000      # largest real repo (globalgrid2050, 2,439 files) is ~1.2 MB
+
+
+@pytest.fixture(scope="module")
+def graph():
+    if not os.path.exists(GRAPH):
+        pytest.skip("build graph not present")
+    return json.load(open(GRAPH, encoding="utf-8"))
+
+
+@pytest.fixture(scope="module")
+def built(graph, tmp_path_factory):
+    out = tmp_path_factory.mktemp("rk1")
+    per = build.build(graph=graph, src="", out=str(out))
+    return out, per
+
+
+def _one_repo(graph, repo, extra_files=()):
+    g = copy.deepcopy({k: graph[k] for k in ("roles", "edges", "sections", "repos", "cut", "base")})
+    files = [f for f in graph["files"] if f["repo"] == repo] + list(extra_files)
+    roles = [[r["id"], r["title"], r["colour"]] for r in g["roles"]]
+    role_ix = {r[0]: i for i, r in enumerate(roles)}
+    kinds = sorted({e[2] for e in g["edges"]})
+    edges_by_src = {}
+    for e in g["edges"]:
+        edges_by_src.setdefault(e[0], []).append(e)
+    return build.repo_data(g, repo, files, edges_by_src, {s["section"]: s["url"] for s in g["sections"]},
+                           role_ix, {k: i for i, k in enumerate(kinds)}, {})
+
+
+def _positions(d):
+    paths = build.folder_paths(d["folders"])
+    _, xy = build.layout(d["folders"], d["files"], d["band"])
+    return {(paths[f[1]] + "/" if paths[f[1]] else "") + f[0]: p for f, p in zip(d["files"], xy)}
+
+
+def _fake(repo, path, fid):
+    return {"id": fid, "repo": repo, "path": path, "lines": 10, "role": "render", "reachable": True,
+            "entry": False, "section": 1, "title": "new", "synopsis": "", "signatures": []}
+
+
+@pytest.mark.parametrize("repo", ["gridatlas", "ventus-grid-engine", "satnav"])
+def test_layout_invariant_when_a_file_is_added(graph, repo):
+    before = _positions(_one_repo(graph, repo))
+    some = next(iter(before))
+    folder = some.rpartition("/")[0]
+    extra = [_fake(repo, (folder + "/" if folder else "") + "zz_added_here.js", 10**7),
+             _fake(repo, "brand-new-folder/deeper/aa_added.py", 10**7 + 1),
+             _fake(repo, "0_root_added.md", 10**7 + 2)]
+    after = _positions(_one_repo(graph, repo, extra))
+    assert len(after) == len(before) + 3
+    moved = [p for p in before if before[p] != after[p]]
+    assert moved == [], f"adding files moved {len(moved)} others"
+
+
+def test_position_depends_only_on_path():
+    folders = [["", -1, 0], ["a", 0, build.ordinal("a/")]]
+    one = build.layout(folders, [["x.js", 1, build.ordinal("a/x.js")]])[1][0]
+    many = build.layout(folders, [["y.js", 1, build.ordinal("a/y.js")], ["x.js", 1, build.ordinal("a/x.js")]])[1][1]
+    assert one == many
+    assert build.ordinal("a/x.js") == int(__import__("hashlib").sha256(b"a/x.js").hexdigest()[:8], 16)
+
+
+def test_deterministic(graph, built, tmp_path):
+    out1, _ = built
+    build.build(graph=graph, src="", out=str(tmp_path))
+    names = sorted(os.listdir(out1))
+    assert names == sorted(os.listdir(tmp_path))
+    match, mismatch, errors = filecmp.cmpfiles(out1, tmp_path, names, shallow=False)
+    assert not mismatch and not errors
+
+
+def test_every_repo_produced(graph, built):
+    out, per = built
+    have_files = {f["repo"] for f in graph["files"]}
+    expected = {r["repo"] for r in graph["repos"] if r.get("visibility", "public") == "public" and r["repo"] in have_files}
+    assert set(per) == expected and len(expected) > 0
+    for repo in expected:
+        s = build.slug(repo)
+        assert os.path.exists(out / f"{s}.html") and os.path.exists(out / f"{s}.json")
+        page = open(out / f"{s}.html", encoding="utf-8").read()
+        assert "<noscript>" in page and 'data-json="%s.json"' % s in page and "http" not in page.split("<noscript>")[0].split("<body")[0]
+        d = json.load(open(out / f"{s}.json", encoding="utf-8"))
+        assert d["counts"]["files"] == sum(1 for f in graph["files"] if f["repo"] == repo)
+        assert all(d["folders"][i][1] < i for i in range(1, len(d["folders"])))   # parent before child
+    for asset in ("index.html", "index.json", "repokuiper.js", "repokuiper.css"):
+        assert os.path.exists(out / asset)
+    idx = json.load(open(out / "index.json", encoding="utf-8"))
+    assert len(idx["files"]) == len(expected)
+
+
+def test_json_size_per_repo(built):
+    out, per = built
+    for repo, d in per.items():
+        size = os.path.getsize(out / f"{build.slug(repo)}.json")
+        assert size <= MAX_JSON_BYTES, (repo, size)
+        shown = sum(len(f[11]) for f in d["files"])          # function moons carried in the JSON
+        budget = 4000 + 600 * d["counts"]["files"] + 45 * shown   # fixed header + per file + per function
+        assert size <= budget, (repo, size, budget)
+
+
+def test_no_cdn(built):
+    out, _ = built
+    for name in ("repokuiper.js", "index.html", "gridatlas.html"):
+        text = open(out / name, encoding="utf-8").read()
+        assert "<script src=\"http" not in text and "cdn" not in text.lower()

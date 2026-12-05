@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Explore Code intelligence lab</title>
+<style>
+  :root { --bg:#000; --panel:#0b0e14; --line:#2f343d; --ink:#fff; --muted:#a6adbb; --link:#66ccff; --acc:#00ffff; }
+  html, body { margin:0; height:100%; background:var(--bg); color:var(--ink); font:13px/1.45 system-ui, -apple-system, Segoe UI, sans-serif; }
+  a { color:var(--link); }
+  #side { position:absolute; left:0; top:0; bottom:0; width:300px; background:var(--panel); border-right:1px solid var(--line);
+          overflow:auto; padding:12px 14px; box-sizing:border-box; }
+  #stage { position:absolute; left:300px; right:0; top:0; bottom:0; }
+  canvas { display:block; width:100%; height:100%; }
+  h1 { font-size:15px; margin:0 0 4px; color:var(--acc); }
+  h2 { font-size:12px; margin:14px 0 6px; color:var(--muted); text-transform:uppercase; letter-spacing:.06em; }
+  .views button { display:block; width:100%; text-align:left; margin:0 0 4px; padding:6px 8px; background:#000; color:var(--ink);
+                  border:1px solid var(--line); border-radius:3px; cursor:pointer; font:inherit; }
+  .views button.on { border-color:var(--acc); color:var(--acc); }
+  .muted { color:var(--muted); }
+  #legend div { display:flex; gap:6px; align-items:baseline; margin:2px 0; }
+  #legend i { flex:0 0 10px; height:10px; border-radius:50%; display:inline-block; }
+  #legend span.n { margin-left:auto; color:var(--muted); }
+  #tip { position:absolute; pointer-events:none; background:var(--panel); border:1px solid var(--line); padding:6px 8px; max-width:420px;
+         display:none; font-size:12px; }
+  #tip b { color:var(--acc); font-weight:600; }
+  .cand { color:#ffd24a; }
+  #status { color:var(--muted); }
+</style>
+</head>
+<body>
+<div id="side">
+  <h1>Explore Code intelligence lab</h1>
+  <div class="muted">Overlays from <code>tools/explore/lab/run.py</code> on the Explore Code graph. Every dot is a file key
+    <code>repo@commit:path</code>; proposals marked <span class="cand">CANDIDATE</span> are not facts.</div>
+  <h2>View</h2>
+  <div class="views" id="views"></div>
+  <h2>What this view shows</h2>
+  <div id="about" class="muted"></div>
+  <div id="verdict" style="margin-top:6px"></div>
+  <h2>Legend</h2>
+  <div id="legend"></div>
+  <h2>Status</h2>
+  <div id="status">loading...</div>
+</div>
+<div id="stage"><canvas id="cv"></canvas><div id="tip"></div></div>
+<script>
+(function () {
+  'use strict';
+  var GRAPH = '../site7/explore-code/visual/graph.json';
+  var EXPS = ['communities', 'importance', 'wafer', 'semantic', 'drift', 'links', 'pipeline'];
+  var VIEWS = [
+    ['wafer', 'Wafer (Kuiper law)', 'wafer', 'Each repository is a die on a hex spiral by its permanent repo number; inside it, each file sits where its own key puts it: r = sqrt(u), theta = 2 pi frac(u x 2654435769 / 2^32), u = first 32 bits of sha256(repo/path). Positions are computed from the key, never stored: unchanged files never move when the estate changes.'],
+    ['communities', 'Communities', 'communities', 'Louvain communities over resolved references (comment links excluded), drawn on the visualiser map layout. Colour = community, named by its most over-represented name words. Grey = no reference at all.'],
+    ['importance', 'Importance size', 'importance', 'Dot size = max(PageRank, sampled betweenness), log scaled. Colour = role. Large dots outside the core repositories are the surprising load-bearing files.'],
+    ['semantic', 'Semantic map', 'semantic', 'Files placed by meaning: TF-IDF over identifier words, truncated SVD, spherical k-means. Islands are clusters, named by their top words; a cluster spanning many repositories is shared purpose.'],
+    ['drift', 'Drift edges', 'drift', 'Families of near-identical code (Vedic struct-hash Jaccard >= 0.5) across files and repositories. Lines run from each copy to its canonical CANDIDATE. Pink rings: unreached files with a reachable near-copy (safest review candidates).'],
+    ['links', 'Predicted links', 'links', 'CANDIDATE links by Adamic-Adar + shared data items, dashed; journey B/C gap proposals in amber. Never facts: a key confirms nothing here until the code references it.']
+  ];
+  var cv = document.getElementById('cv'), ctx = cv.getContext('2d'), tip = document.getElementById('tip');
+  var D = null, P = null, N = 0, O = {}, M = {}, keys = null, view = 'wafer', W = 0, H = 0, dpr = 1;
+  var cam = { s: 1, x: 0, y: 0 }, pos = null, grid = null, hov = -1, errors = [];
+  var SEL = '#0066ff', ACC = '#00ffff', LINE = '#2f343d', GREY = '#2a3038';
+
+  function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); }
+  function hue(i) { var h = (i * 137.508) % 360; return 'hsl(' + h.toFixed(1) + ',85%,' + (i % 2 ? 62 : 52) + '%)'; }
+  function getJSON(u) { return fetch(u).then(function (r) { if (!r.ok) throw new Error(u + ' ' + r.status); return r.json(); }); }
+
+  Promise.all([getJSON(GRAPH), getJSON('keys.json')].concat(EXPS.map(function (e) { return getJSON(e + '.json'); }))
+    .concat(EXPS.map(function (e) { return getJSON(e + '.metrics.json'); })))
+    .then(function (a) {
+      D = a[0]; P = D.n; N = P.r.length; keys = a[1];
+      EXPS.forEach(function (e, i) { O[e] = a[2 + i]; M[e] = a[2 + EXPS.length + i]; });
+      if (O.wafer.n !== N) throw new Error('overlay n ' + O.wafer.n + ' != graph n ' + N + ' (different cuts)');
+      var bv = document.getElementById('views');
+      VIEWS.forEach(function (v) {
+        var b = document.createElement('button'); b.textContent = v[1]; b.dataset.v = v[0];
+        b.onclick = function () { location.hash = 'view=' + v[0]; }; bv.appendChild(b);
+      });
+      document.getElementById('status').innerHTML = esc(N + ' files, cut ' + D.cut) + '<br>overlays: ' + EXPS.length +
+        ', rules ' + esc(O.wafer.schema);
+      window.addEventListener('hashchange', readHash); window.addEventListener('resize', resize);
+      bindPointer(); readHash(); resize();
+      document.documentElement.dataset.ready = '1';
+    }).catch(function (e) { document.getElementById('status').textContent = 'Could not load: ' + e.message + ' (serve /tmp over http)'; errors.push(String(e)); });
+
+  function readHash() {
+    var m = /view=([a-z]+)/.exec(location.hash); var v = m ? m[1] : 'wafer';
+    if (!VIEWS.some(function (x) { return x[0] === v; })) v = 'wafer';
+    view = v; setView();
+  }
+
+  function layoutFor(v) {
+    var xs = new Float64Array(N), ys = new Float64Array(N), ok = new Uint8Array(N), c;
+    for (var i = 0; i < N; i++) {
+      if (v === 'wafer' || v === 'drift') { c = O.wafer.cols; xs[i] = c.wx[i]; ys[i] = c.wy[i]; ok[i] = 1; }
+      else if (v === 'semantic') { c = O.semantic.cols; if (c.mx[i] !== null) { xs[i] = c.mx[i]; ys[i] = c.my[i]; ok[i] = 1; } }
+      else { xs[i] = P.mx[i]; ys[i] = P.my[i]; ok[i] = 1; }
+    }
+    return { x: xs, y: ys, ok: ok };
+  }
+
+  function fit() {
+    var minx = 1e18, maxx = -1e18, miny = 1e18, maxy = -1e18;
+    for (var i = 0; i < N; i++) if (pos.ok[i]) {
+      if (pos.x[i] < minx) minx = pos.x[i]; if (pos.x[i] > maxx) maxx = pos.x[i];
+      if (pos.y[i] < miny) miny = pos.y[i]; if (pos.y[i] > maxy) maxy = pos.y[i];
+    }
+    var s = Math.min(W / (maxx - minx || 1), H / (maxy - miny || 1)) * 0.92;
+    cam = { s: s, x: W / 2 - s * (minx + maxx) / 2, y: H / 2 - s * (miny + maxy) / 2 };
+  }
+
+  function setView() {
+    Array.prototype.forEach.call(document.querySelectorAll('#views button'), function (b) { b.className = b.dataset.v === view ? 'on' : ''; });
+    var v = VIEWS.filter(function (x) { return x[0] === view; })[0];
+    document.getElementById('about').textContent = v[3];
+    var m = M[v[2]];
+    document.getElementById('verdict').innerHTML = '<b style="color:' + (m.verdict === 'adds intelligence' ? ACC : '#ffd24a') + '">' +
+      esc(m.verdict) + '</b> <span class="muted">' + esc(m.verdict_basis) + '</span><br><span class="muted">rules: ' + esc(m.rules) + '</span>';
+    pos = layoutFor(view); if (W) { fit(); buildGrid(); }
+    legend(); draw();
+  }
+
+  function sx(i) { return cam.x + cam.s * pos.x[i]; }
+  function sy(i) { return cam.y + cam.s * pos.y[i]; }
+
+  function colour(i) {
+    if (view === 'communities') { var c = O.communities.cols.c[i]; return c < 0 ? GREY : hue(c); }
+    if (view === 'semantic') { var k = O.semantic.cols.k[i]; return k < 0 ? GREY : hue(k * 3 + 1); }
+    if (view === 'wafer') return hue(P.r[i] * 7);
+    if (view === 'drift') return O.drift.cols.fam[i] >= 0 ? '#ffae00' : '#1c2128';
+    if (view === 'links') return '#3a4350';
+    return D.roles[P.o[i]][2];
+  }
+  function radius(i) {
+    if (view === 'importance') return 1 + 9 * Math.pow(O.importance.cols.size[i] / 1000, 2);
+    if (view === 'drift') return O.drift.cols.fam[i] >= 0 ? 2.2 : 1.1;
+    return 1.6;
+  }
+
+  function resize() {
+    var st = document.getElementById('stage'); dpr = window.devicePixelRatio || 1;
+    W = st.clientWidth; H = st.clientHeight; cv.width = W * dpr; cv.height = H * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0); if (pos) { fit(); buildGrid(); draw(); }
+  }
+
+  function edgeSet(list, stride, colourFn, dash, width) {
+    ctx.setLineDash(dash || []);
+    for (var k = 0; k + 1 < list.length; k += stride) {
+      var a = list[k], b = list[k + 1]; if (!pos.ok[a] || !pos.ok[b]) continue;
+      ctx.strokeStyle = colourFn(k); ctx.lineWidth = width || 1;
+      ctx.beginPath(); ctx.moveTo(sx(a), sy(a)); ctx.lineTo(sx(b), sy(b)); ctx.stroke();
+    }
+    ctx.setLineDash([]);
+  }
+
+  function draw() {
+    if (!pos) return;
+    ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
+    if (view === 'wafer') {
+      ctx.strokeStyle = LINE; ctx.lineWidth = 1;
+      O.wafer.legend.rows.forEach(function (r) {
+        ctx.beginPath(); ctx.arc(cam.x + cam.s * r[2], cam.y + cam.s * r[3], cam.s * r[4], 0, 2 * Math.PI); ctx.stroke();
+      });
+    }
+    if (view === 'communities') {
+      ctx.globalAlpha = 0.18; edgeSet(D.e, 2, function () { return '#66ccff'; }); ctx.globalAlpha = 1;
+    }
+    var order = [];
+    for (var i = 0; i < N; i++) if (pos.ok[i]) order.push(i);
+    if (view === 'importance') order.sort(function (a, b) { return O.importance.cols.size[a] - O.importance.cols.size[b]; });
+    for (var j = 0; j < order.length; j++) {
+      i = order[j]; ctx.fillStyle = colour(i);
+      var r = radius(i); ctx.beginPath(); ctx.arc(sx(i), sy(i), r, 0, 2 * Math.PI); ctx.fill();
+    }
+    if (view === 'drift') {
+      ctx.globalAlpha = 0.8;
+      edgeSet(O.drift.edges, 3, function (k) { return O.drift.edges[k + 2] >= 1000 ? '#ffae00' : '#ff6666'; });
+      ctx.globalAlpha = 1; ctx.strokeStyle = '#ff66cc'; ctx.lineWidth = 1.2;
+      O.drift.safe_review.forEach(function (i) { ctx.beginPath(); ctx.arc(sx(i), sy(i), 4.5, 0, 2 * Math.PI); ctx.stroke(); });
+    }
+    if (view === 'links') {
+      ctx.globalAlpha = 0.7; edgeSet(O.links.edges, 3, function () { return ACC; }, [4, 3]);
+      ctx.globalAlpha = 1; edgeSet(O.links.journey_edges, 3, function () { return '#ffd24a'; }, [6, 3], 2);
+    }
+    if (hov >= 0) { ctx.strokeStyle = SEL; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(sx(hov), sy(hov), radius(hov) + 4, 0, 2 * Math.PI); ctx.stroke(); }
+  }
+
+  function legend() {
+    var el = document.getElementById('legend'), h = [];
+    function row(c, t, n) { h.push('<div><i style="background:' + c + '"></i><span>' + esc(t) + '</span>' + (n !== undefined ? '<span class="n">' + n + '</span>' : '') + '</div>'); }
+    if (view === 'communities') O.communities.legend.rows.slice(0, 14).forEach(function (r) { row(hue(r[0]), '#' + r[0] + ' ' + r[1] + ' (' + r[5] + ' repos)', r[2]); });
+    else if (view === 'semantic') O.semantic.legend.rows.forEach(function (r) { row(hue(r[0] * 3 + 1), '#' + r[0] + ' ' + r[1] + ' (' + r[3] + ' repos)', r[2]); });
+    else if (view === 'importance') { D.roles.forEach(function (r) { row(r[2], r[1]); }); h.push('<div class="muted">size: PageRank / betweenness</div>'); }
+    else if (view === 'wafer') h.push('<div class="muted">' + O.wafer.legend.rows.length + ' dies (repositories). Colour = repository. Mean displacement of unchanged files after a 5% estate change: wafer 0, force ' +
+      M.wafer.metrics.layouts.force.mean_displacement + ', sorted packing ' + M.wafer.metrics.layouts.shelf.mean_displacement + ', rank spiral ' + M.wafer.metrics.layouts.rank_spiral.mean_displacement + ' (share of diameter).</div>');
+    else if (view === 'drift') { row('#ffae00', 'file in a near-copy family / identical copy line'); row('#ff6666', 'drifted copy (Jaccard < 1) to canonical'); row('#ff66cc', 'unreached with reachable near-copy (review CANDIDATE)', O.drift.safe_review.length); }
+    else if (view === 'links') { row(ACC, 'CANDIDATE link (Adamic-Adar + data)', O.links.edges.length / 3); row('#ffd24a', 'CANDIDATE journey-gap link', O.links.journey_edges.length / 3); }
+    el.innerHTML = h.join('');
+  }
+
+  function buildGrid() {
+    grid = {}; var c = 12;
+    for (var i = 0; i < N; i++) if (pos.ok[i]) { var k = Math.floor(sx(i) / c) + ',' + Math.floor(sy(i) / c); (grid[k] = grid[k] || []).push(i); }
+  }
+  function pick(x, y) {
+    var c = 12, best = -1, bd = 100, gx = Math.floor(x / c), gy = Math.floor(y / c);
+    for (var a = -1; a <= 1; a++) for (var b = -1; b <= 1; b++) {
+      (grid[(gx + a) + ',' + (gy + b)] || []).forEach(function (i) { var d = Math.pow(sx(i) - x, 2) + Math.pow(sy(i) - y, 2); if (d < bd) { bd = d; best = i; } });
+    }
+    return best;
+  }
+  function info(i) {
+    var s = '<b>' + esc(keys.k[i]) + '</b><br><span class="muted">file ' + i + ' &middot; ' + esc(D.roles[P.o[i]][1]) + '</span>';
+    var c = O.communities.cols.c[i]; if (c >= 0) s += '<br>community #' + c + ' ' + esc(O.communities.legend.rows[c][1]);
+    var k = O.semantic.cols.k[i]; if (k >= 0) s += '<br>semantic #' + k + ' ' + esc(O.semantic.legend.rows[k][1]);
+    s += '<br>PageRank ' + O.importance.cols.pr[i] + ' &middot; betweenness ' + O.importance.cols.bt[i] + ' &middot; core ' + O.importance.cols.k[i];
+    var f = O.drift.cols.fam[i]; if (f >= 0) s += '<br>near-copy family ' + f + ', canonical <span class="cand">CANDIDATE</span> ' + esc(keys.k[O.drift.cols.canon[i]]);
+    s += '<br>structural stage <span class="cand">CANDIDATE</span>: ' + O.pipeline.legend.st[O.pipeline.cols.st[i]];
+    return s;
+  }
+  function bindPointer() {
+    var drag = null;
+    cv.addEventListener('mousedown', function (e) { drag = [e.clientX, e.clientY, cam.x, cam.y]; });
+    window.addEventListener('mouseup', function () { if (drag) { drag = null; buildGrid(); } });
+    cv.addEventListener('mousemove', function (e) {
+      var r = cv.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+      if (drag) { cam.x = drag[2] + e.clientX - drag[0]; cam.y = drag[3] + e.clientY - drag[1]; draw(); return; }
+      var i = pick(x, y);
+      if (i !== hov) { hov = i; draw(); }
+      if (i >= 0) { tip.style.display = 'block'; tip.style.left = Math.min(x + 14, W - 430) + 'px'; tip.style.top = (y + 14) + 'px'; tip.innerHTML = info(i); }
+      else tip.style.display = 'none';
+    });
+    cv.addEventListener('wheel', function (e) {
+      e.preventDefault(); var r = cv.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+      var f = Math.exp(-e.deltaY * 0.0015); cam.x = x - (x - cam.x) * f; cam.y = y - (y - cam.y) * f; cam.s *= f; buildGrid(); draw();
+    }, { passive: false });
+  }
+  window.__lab = { errors: errors, info: function (i) { return keys.k[i]; } };
+})();
+</script>
+</body>
+</html>

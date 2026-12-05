@@ -1,0 +1,210 @@
+#!/usr/bin/env python3
+"""Post-build step: add the Explore Code play layer to every built HTML page.
+
+    python tools/explore/theme/inject.py --site <out>/explore-code
+
+What it does, and nothing more:
+  1. copies theme/play.css and theme/play.js (and theme/ide.css / ide.js when they exist) to <site>/theme/,
+     and, when theme/pilot.html exists, the Pilot page files to <site>/pilot/ (index.html, pilot.css, pilot.js, places.json);
+  2. writes <site>/theme/play-index.json, a compact view of <site>/build_graph.json (no new facts);
+  3. adds, just before </head> of every *.html page, one <link> and one deferred <script> for play
+     (and for ide on s/*.html section pages), each tagged data-ec-theme="...".
+
+Idempotent: earlier tags carrying data-ec-theme are removed before the new ones go in, so a second run
+gives byte-identical files. The page body, its text, ids and anchors are never touched. No external hosts.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import re
+import shutil
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+TAG_RE = re.compile(r'<(?:link|script)\b[^>]*\bdata-ec-theme="[^"]*"[^>]*>(?:</script>)?')
+HEAD_END = '</head>'
+IDE_GLOB = re.compile(r'^s/[^/]+\.html$')  # pages that also get the IDE layer (owned by bonus agent B)
+# The Pilot page (owned by bonus agent B, HOTBAR-36): byte copies when the sources exist.
+PILOT_FILES = (('pilot.css', 'pilot/pilot.css'), ('pilot.js', 'pilot/pilot.js'), ('pilot-places.json', 'pilot/places.json'))
+PILOT_PAGE = ('pilot.html', 'pilot/index.html')
+
+
+def _ver(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()[:10]
+
+
+def copy_assets(site: Path, ide: bool = True) -> dict[str, str]:
+    """Copy theme assets into <site>/theme/ and return {name: version}."""
+    out = site / 'theme'
+    out.mkdir(parents=True, exist_ok=True)
+    vers = {}
+    for name in ('play.css', 'play.js') + (('ide.css', 'ide.js') if ide else ()):
+        src = HERE / name
+        if src.is_file():
+            dst = out / name
+            if not dst.exists() or dst.read_bytes() != src.read_bytes():
+                shutil.copyfile(src, dst)
+            vers[name] = _ver(src)
+    return vers
+
+
+def sync_pilot(site: Path, vers: dict[str, str]) -> None:
+    """Copy the Pilot page files; the page itself gets the same play tags as every other page."""
+    src_page = HERE / PILOT_PAGE[0]
+    if not src_page.is_file():
+        return
+    for src_name, dst_rel in PILOT_FILES:
+        src = HERE / src_name
+        if src.is_file():
+            dst = site / dst_rel
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            if not dst.exists() or dst.read_bytes() != src.read_bytes():
+                shutil.copyfile(src, dst)
+    dst = site / PILOT_PAGE[1]
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    new = inject_html(src_page.read_text(encoding='utf-8'), page_tags(PILOT_PAGE[1], '../', vers))
+    if not dst.exists() or dst.read_text(encoding='utf-8') != new:
+        dst.write_text(new, encoding='utf-8')
+
+
+def build_index(site: Path) -> dict | None:
+    """A compact, read-only digest of build_graph.json for the game layer. Every value is copied from it."""
+    gp = site / 'build_graph.json'
+    if not gp.is_file():
+        return None
+    g = json.loads(gp.read_text(encoding='utf-8'))
+    roles = [r['id'] for r in g.get('roles', [])]
+    role_ix = {r: i for i, r in enumerate(roles)}
+    topics = g.get('topics', [])
+    topic_ix = {t['id']: i for i, t in enumerate(topics)}
+    sections = sorted(g.get('sections', []), key=lambda s: s['section'])
+    sec_topic = {s['section']: s.get('topic') for s in sections}
+    patterns: list[str] = []
+    pat_ix: dict[str, int] = {}
+    urls: list[str] = []
+    url_ix: dict[str, int] = {}
+    langs: list[str] = []
+    lang_ix: dict[str, int] = {}
+    files = []
+    role_by_topic = [[0] * len(roles) for _ in topics]
+    pat_files: dict[int, list[int]] = {}
+    for f in g.get('files', []):
+        p = f.get('pattern') or ''
+        pi = -1
+        if p:
+            if p not in pat_ix:
+                pat_ix[p] = len(patterns)
+                patterns.append(p)
+            pi = pat_ix[p]
+        u = f.get('published') or ''
+        ui = -1
+        if u.startswith('https://'):
+            if u not in url_ix:
+                url_ix[u] = len(urls)
+                urls.append(u)
+            ui = url_ix[u]
+        lang = f.get('lang') or ''
+        if lang not in lang_ix:
+            lang_ix[lang] = len(langs)
+            langs.append(lang)
+        crs = 1 if (f.get('data_contracts') or {}).get('crs') else 0
+        ri = role_ix.get(f.get('role'), -1)
+        t = sec_topic.get(f.get('section'))
+        if t in topic_ix and ri >= 0:
+            role_by_topic[topic_ix[t]][ri] += 1
+        # [id, section, block, pattern, crs, published, role, lang, title, repo]
+        files.append([f['id'], f.get('section', 0), f.get('block', 0), pi, crs, ui, ri, lang_ix[lang],
+                      f.get('title', ''), f.get('repo', '')])
+        if pi >= 0:
+            pat_files.setdefault(pi, []).append(f['id'])
+    by_id = {r[0]: r for r in files}
+    hunts = []
+    for pi, ids in pat_files.items():
+        secs = {by_id[i][1] for i in ids}
+        if 3 <= len(ids) <= 8 and len(secs) >= 2:
+            hunts.append(pi)
+    hunts.sort(key=lambda i: patterns[i])
+    return {
+        'schema': 'explore-play-index-v1',
+        'source': 'build_graph.json',
+        'cut': g.get('cut', ''),
+        'roles': [[r['id'], r.get('title', ''), r.get('colour', '')] for r in g.get('roles', [])],
+        'topics': [[t['id'], t.get('title', ''), t.get('sections', 0), role_by_topic[i]] for i, t in enumerate(topics)],
+        'sections': [[s['section'], s.get('url', ''), topic_ix.get(s.get('topic'), -1), s.get('title', '')] for s in sections],
+        'files': files,
+        'patterns': patterns,
+        'urls': urls,
+        'langs': langs,
+        'hunts': hunts,
+    }
+
+
+def page_tags(rel: str, root: str, vers: dict[str, str]) -> str:
+    tags = []
+    if 'play.css' in vers:
+        tags.append(f'<link rel="stylesheet" href="{root}theme/play.css?v={vers["play.css"]}" data-ec-theme="play">')
+    if IDE_GLOB.match(rel) and 'ide.css' in vers:
+        tags.append(f'<link rel="stylesheet" href="{root}theme/ide.css?v={vers["ide.css"]}" data-ec-theme="ide">')
+    if 'play.js' in vers:
+        tags.append(f'<script defer src="{root}theme/play.js?v={vers["play.js"]}" data-ec-theme="play"></script>')
+    if IDE_GLOB.match(rel) and 'ide.js' in vers:
+        tags.append(f'<script defer src="{root}theme/ide.js?v={vers["ide.js"]}" data-ec-theme="ide"></script>')
+    return ''.join(tags)
+
+
+def inject_html(html: str, tags: str) -> str:
+    head_end = html.find(HEAD_END)
+    if head_end < 0:
+        return html
+    head = TAG_RE.sub('', html[:head_end])
+    return head + tags + html[head_end:]
+
+
+def run(site: Path, quiet: bool = False, ide: bool = True) -> dict:
+    site = site.resolve()
+    if not (site / 'index.html').is_file():
+        raise SystemExit(f'not an explore-code site (no index.html): {site}')
+    vers = copy_assets(site, ide)
+    if ide:
+        sync_pilot(site, vers)
+    idx = build_index(site)
+    if idx is not None:
+        data = json.dumps(idx, ensure_ascii=False, separators=(',', ':'))
+        ip = site / 'theme' / 'play-index.json'
+        if not ip.exists() or ip.read_text(encoding='utf-8') != data:
+            ip.write_text(data, encoding='utf-8')
+    changed = total = 0
+    for p in sorted(site.rglob('*.html')):
+        rel = p.relative_to(site).as_posix()
+        if rel.startswith('theme/'):
+            continue
+        total += 1
+        depth = rel.count('/')
+        root = '../' * depth
+        old = p.read_text(encoding='utf-8')
+        new = inject_html(old, page_tags(rel, root, vers))
+        if new != old:
+            p.write_text(new, encoding='utf-8')
+            changed += 1
+    stats = {'pages': total, 'changed': changed, 'assets': sorted(vers), 'index': idx is not None}
+    if not quiet:
+        print(json.dumps(stats))
+    return stats
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
+    ap.add_argument('--site', required=True, type=Path, help='the built explore-code folder')
+    ap.add_argument('--quiet', action='store_true')
+    ap.add_argument('--no-ide', action='store_true', help='leave out theme/ide.* and the Pilot page even when present')
+    a = ap.parse_args(argv)
+    run(a.site, a.quiet, not a.no_ide)
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

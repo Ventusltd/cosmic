@@ -1,0 +1,173 @@
+/* Explore Code play layer (theme/play.css). Progressive enhancement, added after build by theme/inject.py.
+   Part 1 works with JS off: phone fixes from the player reviews (the RECOMMENDATIONS.md of players 1-8).
+   Part 2 styles the cockpit HUD that play.js draws. Its look follows the Energy Transition Simulator overlay
+   (mod/menu-style.js and mod/menu-bar.js): black page, hairline edges, one dropdown panel at a time,
+   the pressed title underlined, a dim readout in tabular numbers, a short note that fades.
+   The visualiser app (visual/index.html, <main id="stage">) is left alone: every rule is scoped away from it. */
+
+:root{
+  --pl-bg:#000;--pl-panel:#0b0e14;--pl-panel-2:#111620;--pl-line:#2f343d;--pl-ink:#fff;--pl-muted:#a6adbb;
+  --pl-link:#66ccff;--pl-accent:#00ffff;--pl-go:#00ff88;--pl-sun:#ffd24a;--pl-alert:#ff6666;
+  /* the simulator's own tokens (menu-style.js) and grid colours (overlay.html GRID, substations) */
+  --pl-sim-panel:rgba(10,10,10,.86);--pl-sim-edge:#1c2c3a;--pl-sim-line:#9cdbff;--pl-sim-text:#cfe9ff;--pl-sim-dim:#6f8ea6;
+  --pl-sim-warn:#ffb27a;--pl-sim-sub:#ffd400;--pl-kv400:#0054ff;--pl-kv275:#ff0000;--pl-kv132:#00b050;
+  --pl-tap:44px;--pl-r:6px;--pl-t:160ms cubic-bezier(.2,.7,.2,1)
+}
+
+/* ---------- Part 1: phone fixes (JS off too) ---------- */
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
+:where(body:not(:has(> main#stage))){overflow-x:hidden}
+:where(body:not(:has(> main#stage))) :is(main,header,footer,li,td,th,dd,dt,p,h1,h2,h3,a,code){overflow-wrap:anywhere;min-width:0}
+:where(body:not(:has(> main#stage))) :is(header,nav,main,footer){box-sizing:border-box;max-width:min(1100px,100%)}
+:where(body:not(:has(> main#stage))) img,:where(body:not(:has(> main#stage))) svg{max-width:100%;height:auto}
+/* tables scroll inside themselves, never the page */
+:where(body:not(:has(> main#stage))) table{display:block;max-width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch}
+:where(body:not(:has(> main#stage))) pre{max-width:100%;overflow-x:auto;white-space:pre}
+/* 16px form text so iOS does not zoom; inputs never wider than the screen */
+:where(body:not(:has(> main#stage))) :is(input,select,textarea){font-size:16px;max-width:100%;box-sizing:border-box}
+:where(body:not(:has(> main#stage))) :is(input,select,button){min-height:var(--pl-tap)}
+:where(body:not(:has(> main#stage))) button{cursor:pointer;border-radius:var(--pl-r);padding-inline:14px}
+:where(body:not(:has(> main#stage))) form#f{display:flex;gap:8px;flex-wrap:wrap}
+:where(body:not(:has(> main#stage))) #q{flex:1 1 220px;width:100%;max-width:560px;border-radius:var(--pl-r);padding:10px 12px}
+/* focus rings */
+:where(body:not(:has(> main#stage))) :is(a,button,input,select,textarea,summary):focus-visible{outline:2px solid var(--pl-accent);outline-offset:3px;border-radius:2px}
+/* 44px tap targets for the controls a thumb aims at (inline links inside sentences are exempt, WCAG 2.5.8) */
+:where(body:not(:has(> main#stage))) > nav{gap:6px 8px;align-items:center}
+:where(body:not(:has(> main#stage))) > nav a{display:inline-flex;align-items:center;min-height:var(--pl-tap);padding:0 12px;border:1px solid var(--pl-line);
+  border-radius:999px;text-decoration:none;transition:border-color var(--pl-t),background var(--pl-t)}
+:where(body:not(:has(> main#stage))) > nav a:hover{border-color:var(--pl-accent);background:var(--pl-panel)}
+:where(body:not(:has(> main#stage))) summary{min-height:var(--pl-tap);display:flex;align-items:center;gap:6px}
+:where(body:not(:has(> main#stage))) summary::-webkit-details-marker{color:var(--pl-accent)}
+:where(body:not(:has(> main#stage))) summary::marker{color:var(--pl-accent)}
+:where(body:not(:has(> main#stage))) main :is(ul,ol) > li > a:first-child{display:inline-block;box-sizing:border-box;min-height:var(--pl-tap);padding:10px 0}
+:where(body:not(:has(> main#stage))) main :is(ul,ol) > li{margin:2px 0}
+:where(body:not(:has(> main#stage))) .crumbs a{display:inline-block;box-sizing:border-box;min-height:var(--pl-tap);padding:10px 0}
+a{text-underline-offset:3px}
+a:hover{color:var(--pl-accent)}
+@media (max-width:600px){
+  /* one column "What it does" box: labels above answers (player 1, item 1) */
+  :where(body:not(:has(> main#stage))) dl.v{grid-template-columns:1fr;gap:0}
+  :where(body:not(:has(> main#stage))) dl.v dt{margin-top:10px}
+  :where(body:not(:has(> main#stage))) dl.v dd{margin:2px 0 0}
+  :where(body:not(:has(> main#stage))) :is(header,nav,main,footer){padding-left:14px;padding-right:14px}
+  :where(body:not(:has(> main#stage))) section.file{margin-left:-10px;padding-left:8px}
+  :where(body:not(:has(> main#stage))) h1{font-size:20px;line-height:1.25}
+  :where(body:not(:has(> main#stage))) ul.links{columns:1}
+}
+
+/* ---------- Part 2: cockpit HUD (drawn by play.js) ---------- */
+.pl-hud{position:sticky;top:0;z-index:30;display:flex;align-items:stretch;gap:0;min-height:var(--pl-tap);
+  background:var(--pl-sim-panel);border-bottom:1px solid var(--pl-sim-edge);color:var(--pl-sim-text);
+  font:13px/1.3 system-ui,-apple-system,"Segoe UI",sans-serif;font-variant-numeric:tabular-nums;
+  -webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);overflow-x:auto;overflow-y:hidden;scrollbar-width:none;
+  animation:pl-drop .32s cubic-bezier(.2,.7,.2,1) both}
+.pl-hud::-webkit-scrollbar{display:none}
+@keyframes pl-drop{from{transform:translateY(-100%);opacity:0}to{transform:none;opacity:1}}
+.pl-hud > *{flex:none}
+.pl-hud .pl-brand{display:inline-flex;align-items:center;gap:6px;padding:0 12px;color:var(--pl-accent);text-decoration:none;
+  letter-spacing:.12em;font-size:11px;font-weight:600;border-right:1px solid var(--pl-sim-edge)}
+.pl-hud .pl-brand i{width:8px;height:8px;border-radius:50%;background:var(--pl-go);box-shadow:0 0 8px var(--pl-go);animation:pl-pulse 2.4s ease-in-out infinite}
+@keyframes pl-pulse{50%{opacity:.35}}
+.pl-modes{display:flex;align-items:stretch}
+.pl-modes:empty{display:none}
+.pl-hud :is(.pl-title,.pl-mode,.pl-btn){appearance:none;background:transparent;border:0;border-bottom:2px solid transparent;border-radius:0;
+  color:var(--pl-sim-dim);font:inherit;min-height:var(--pl-tap);padding:0 12px;display:inline-flex;align-items:center;gap:6px;
+  cursor:pointer;text-decoration:none;white-space:nowrap;transition:color var(--pl-t),border-color var(--pl-t),background var(--pl-t)}
+.pl-hud :is(.pl-title,.pl-mode,.pl-btn):hover{color:#fff;background:rgba(156,219,255,.05)}
+.pl-hud :is(.pl-title[aria-expanded="true"],.pl-mode[aria-pressed="true"],.pl-mode.on){color:#fff;border-bottom-color:var(--pl-sim-line)}
+.pl-hud :is(.pl-title,.pl-mode,.pl-btn):focus-visible{outline:2px solid var(--pl-accent);outline-offset:-3px}
+.pl-hud .pl-sep{width:1px;background:var(--pl-sim-edge);margin:8px 2px}
+.pl-hud .pl-count{min-width:1.6em;padding:1px 6px;border-radius:999px;border:1px solid var(--pl-sim-edge);color:var(--pl-accent);font-size:11px;text-align:center}
+.pl-hud .pl-count.done{border-color:var(--pl-go);color:var(--pl-go)}
+.pl-hud kbd{font:11px ui-monospace,Menlo,Consolas,monospace;border:1px solid var(--pl-sim-edge);border-radius:3px;padding:0 4px;color:var(--pl-sim-dim)}
+.pl-hud .pl-fly{color:var(--pl-sim-sub)}
+.pl-hud .pl-fly:hover{color:#fff;border-bottom-color:var(--pl-sim-sub)}
+.pl-hud .pl-where{margin-left:auto;display:inline-flex;align-items:center;padding:0 12px;color:var(--pl-sim-dim);font-size:12px;white-space:nowrap}
+.pl-hud .pl-where b{color:var(--pl-sim-text);font-weight:500}
+.pl-ico{display:inline-block;width:1em;text-align:center}
+
+/* dropdown panels: one open at a time, like the simulator's .gm-panel */
+.pl-panel{position:fixed;z-index:41;top:calc(var(--pl-tap) + 4px);left:8px;width:min(380px,calc(100vw - 16px));max-height:calc(100vh - 90px);
+  overflow:auto;box-sizing:border-box;background:var(--pl-sim-panel);border:1px solid var(--pl-sim-edge);border-radius:var(--pl-r);
+  padding:10px 12px;color:var(--pl-sim-text);font:13px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;
+  -webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);box-shadow:0 12px 40px rgba(0,0,0,.6);
+  animation:pl-open .24s cubic-bezier(.2,.7,.2,1) both}
+.pl-panel[hidden]{display:none}
+@keyframes pl-open{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:none}}
+.pl-panel h2{font-size:11px;font-weight:600;letter-spacing:.06em;color:var(--pl-sim-dim);text-transform:uppercase;margin:4px 0 6px;border:0;padding:0}
+.pl-panel p{margin:4px 0 8px}
+.pl-panel .pl-big{font-size:17px;color:#fff;margin:2px 0}
+.pl-panel .pl-note{color:var(--pl-sim-dim);font-size:12px}
+.pl-panel a{color:var(--pl-link)}
+.pl-panel .pl-gm-sep{border-top:1px solid var(--pl-sim-edge);margin:8px 0}
+.pl-panel button,.pl-panel .pl-act{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:var(--pl-tap);padding:0 14px;
+  border:1px solid var(--pl-sim-edge);border-radius:4px;background:rgba(156,219,255,.04);color:var(--pl-sim-text);font:inherit;cursor:pointer;
+  text-decoration:none;transition:border-color var(--pl-t),color var(--pl-t),background var(--pl-t)}
+.pl-panel button:hover,.pl-panel .pl-act:hover{border-color:var(--pl-sim-line);color:#fff}
+.pl-panel button[aria-pressed="true"]{border-color:var(--pl-sim-line);color:#fff}
+.pl-panel .pl-row{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
+.pl-panel ul{list-style:none;margin:6px 0;padding:0}
+.pl-panel li{margin:0;padding:0}
+.pl-panel li > a,.pl-panel li > span{display:flex;align-items:center;gap:8px;min-height:var(--pl-tap);padding:0 6px;border-radius:4px;text-decoration:none}
+.pl-panel li > a:hover{background:rgba(156,219,255,.06)}
+.pl-panel .pl-ok{color:var(--pl-go)}
+.pl-panel .pl-todo{color:var(--pl-sim-dim)}
+.pl-meter{height:6px;border-radius:3px;background:var(--pl-sim-edge);overflow:hidden;margin:6px 0}
+.pl-meter > i{display:block;height:100%;background:linear-gradient(90deg,var(--pl-accent),var(--pl-go));transition:width .6s cubic-bezier(.2,.7,.2,1)}
+.pl-badges{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:8px;margin:8px 0}
+.pl-badge{border:1px solid var(--pl-sim-edge);border-radius:var(--pl-r);padding:8px;text-align:center;color:var(--pl-sim-dim);font-size:11px;line-height:1.3}
+.pl-badge b{display:block;font-size:22px;line-height:1.2;color:var(--pl-sim-edge);filter:grayscale(1)}
+.pl-badge.got{border-color:var(--pl-sim-line);color:var(--pl-sim-text);background:rgba(156,219,255,.05)}
+.pl-badge.got b{color:var(--pl-sun);filter:none;text-shadow:0 0 10px rgba(255,210,74,.5)}
+
+/* the note: like the simulator's #sim-note, bottom-left, fades */
+.pl-toast{position:fixed;left:12px;bottom:calc(16px + env(safe-area-inset-bottom,0px));z-index:42;max-width:min(520px,calc(100vw - 24px));
+  box-sizing:border-box;padding:10px 14px;border:1px solid var(--pl-sim-line);border-radius:var(--pl-r);background:var(--pl-sim-panel);
+  color:var(--pl-sim-text);font:13px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);
+  box-shadow:0 0 24px rgba(0,255,255,.15);opacity:0;transform:translateY(12px);transition:opacity .24s,transform .24s cubic-bezier(.2,.7,.2,1);pointer-events:none}
+.pl-toast.show{opacity:1;transform:none}
+.pl-toast b{color:var(--pl-sun)}
+
+/* big tappable cards and buttons (added by play.js) */
+ul.pl-cards{list-style:none;padding:0;margin:12px 0;display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px}
+ul.pl-cards > li{position:relative;margin:0;background:var(--pl-panel);border:1px solid var(--pl-line);border-radius:var(--pl-r);padding:14px 14px 18px;
+  color:var(--pl-muted);font-size:14px;overflow:hidden;transition:border-color var(--pl-t),transform var(--pl-t),background var(--pl-t)}
+ul.pl-cards > li:hover,ul.pl-cards > li:focus-within{border-color:var(--pl-accent);background:var(--pl-panel-2);transform:translateY(-2px)}
+ul.pl-cards > li > a:first-child{display:flex;min-height:var(--pl-tap);align-items:center;font-size:17px;text-decoration:none}
+ul.pl-cards > li > a:first-child::after{content:"";position:absolute;inset:0}  /* the whole card is the tap target */
+ul.pl-cards > li .lic{position:relative;z-index:1}
+.pl-strip{position:absolute;left:0;right:0;bottom:0;height:6px;display:flex}
+.pl-strip > i{display:block;height:100%}
+.pl-visited{position:absolute;top:10px;right:10px;font-size:11px;color:var(--pl-go)}
+.pl-live{display:flex;align-items:center;justify-content:center;gap:10px;min-height:56px;margin:14px 0;padding:0 20px;border:1px solid var(--pl-go);
+  border-radius:var(--pl-r);background:linear-gradient(90deg,rgba(0,255,136,.12),rgba(0,255,255,.06));color:#fff;font:600 16px/1.2 system-ui,-apple-system,"Segoe UI",sans-serif;
+  text-decoration:none;box-shadow:0 0 0 rgba(0,255,136,0);transition:box-shadow var(--pl-t),transform var(--pl-t),border-color var(--pl-t)}
+.pl-live:hover{color:#fff;border-color:var(--pl-accent);box-shadow:0 0 24px rgba(0,255,136,.25);transform:translateY(-1px)}
+.pl-live small{font-weight:400;color:var(--pl-muted);font-size:12px;overflow-wrap:anywhere}
+.pl-chips{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0}
+.pl-chip{display:inline-flex;align-items:center;gap:6px;min-height:var(--pl-tap);padding:0 12px;border:1px solid var(--pl-line);border-radius:999px;
+  color:var(--pl-link);background:var(--pl-panel);font:13px system-ui,-apple-system,"Segoe UI",sans-serif;text-decoration:none}
+.pl-chip:hover{border-color:var(--pl-accent)}
+.pl-chip.live{border-color:rgba(0,255,136,.6);color:var(--pl-go)}
+.pl-chip.fly{border-color:rgba(255,212,0,.6);color:var(--pl-sim-sub)}
+.pl-chip.hunt{border-color:var(--pl-accent);color:var(--pl-accent)}
+section.file.pl-target{box-shadow:inset 4px 0 0 var(--pl-accent)}
+section.file.pl-flash{animation:pl-flash 1.2s ease-out 1}
+@keyframes pl-flash{0%{background:rgba(0,255,255,.18)}100%{background:transparent}}
+
+/* "About this build" fold (play.js wraps the build notes) */
+details.pl-about{margin:8px 0;border:1px solid var(--pl-line);border-radius:var(--pl-r);padding:0 12px;background:var(--pl-panel)}
+details.pl-about > summary{color:var(--pl-muted);font-size:13px;cursor:pointer;min-height:var(--pl-tap);display:flex;align-items:center}
+details.pl-about[open]{padding-bottom:6px}
+
+@media (max-width:600px){
+  .pl-hud .pl-label{display:none}            /* icons + counters only; full names stay as aria-label */
+  .pl-hud .pl-where{display:none}
+  .pl-hud :is(.pl-title,.pl-mode,.pl-btn){padding:0 11px;min-width:var(--pl-tap);justify-content:center}
+  .pl-panel{left:8px;right:8px;width:auto}
+}
+@media print{.pl-hud,.pl-panel,.pl-toast,.pl-live,.pl-chips{display:none!important}}
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}
+  ul.pl-cards > li:hover,ul.pl-cards > li:focus-within,.pl-live:hover{transform:none}
+}

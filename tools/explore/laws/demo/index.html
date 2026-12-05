@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Estate laws: the code base as physics (demo)</title>
+<meta name="description" content="Nine physical analogies measured on the Explore Code graph, each with a toggle that changes the drawing. Offline, no external files.">
+<style>
+:root{--bg:#05070d;--fg:#e8edf5;--dim:#8a94a6;--line:#1c2433;--ok:#4ade80;--part:#facc15;--no:#f87171;--acc:#38bdf8}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font:15px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+body{display:flex;flex-direction:column;min-height:100vh;min-height:100dvh}
+header{padding:10px 14px 6px}
+h1{font-size:17px;margin:0 0 2px}
+header p{margin:0;color:var(--dim);font-size:13px}
+#stage{position:relative;flex:1 1 auto;min-height:52vh}
+canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;display:block}
+#stamp{position:absolute;right:8px;top:6px;font-size:11px;color:var(--dim);text-align:right;pointer-events:none}
+#info{position:absolute;left:8px;bottom:8px;right:8px;max-width:520px;background:rgba(10,14,24,.92);border:1px solid var(--line);border-radius:10px;padding:8px 10px;font-size:13px;display:none}
+#info b{display:block;font-size:14px}
+#info code{font-size:11px;color:var(--dim);word-break:break-all}
+#info ul{margin:4px 0 0;padding-left:18px}
+#info button{position:absolute;right:6px;top:4px;background:none;border:0;color:var(--dim);font-size:18px;min-width:44px;min-height:44px;cursor:pointer}
+#panel{border-top:1px solid var(--line);padding:8px 10px calc(10px + env(safe-area-inset-bottom))}
+#toggles{display:flex;flex-wrap:wrap;gap:6px}
+.t{display:flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:999px;padding:0 12px;min-height:44px;font-size:14px;cursor:pointer;user-select:none;background:#0b101b}
+.t input{width:18px;height:18px;margin:0;accent-color:var(--acc)}
+.t .v{font-size:11px;font-weight:600;border-radius:6px;padding:1px 5px}
+.v.HOLDS{background:#14532d;color:var(--ok)} .v.PARTLY{background:#422006;color:var(--part)} .v.NO{background:#450a0a;color:var(--no)}
+#explain{margin:8px 2px 0;font-size:13px;color:var(--dim);min-height:2.8em}
+#explain b{color:var(--fg)}
+#actions{display:flex;gap:6px;margin-top:6px;flex-wrap:wrap}
+#actions button{min-height:44px;padding:0 14px;border-radius:8px;border:1px solid var(--line);background:#111827;color:var(--fg);font-size:14px;cursor:pointer}
+@media (min-width:900px){
+  body{flex-direction:row;flex-wrap:wrap}
+  header{width:100%}
+  #stage{flex:1 1 60%;min-height:calc(100vh - 60px)}
+  #panel{flex:0 0 360px;border-top:0;border-left:1px solid var(--line);overflow:auto;max-height:calc(100vh - 60px)}
+  #toggles{flex-direction:column}
+}
+</style>
+</head>
+<body>
+<header>
+  <h1>If the code base obeyed physical laws</h1>
+  <p>Each toggle is one law, measured on the real estate. The badge says whether it holds. Tap a file to see it; tap a file with induction on to send a pulse.</p>
+</header>
+<div id="stage">
+  <canvas id="c" aria-label="Estate laws canvas: files as bodies" role="img"></canvas>
+  <div id="stamp"></div>
+  <div id="info" role="dialog" aria-live="polite"><button id="close" aria-label="Close">&times;</button><div id="infob"></div></div>
+</div>
+<div id="panel">
+  <div id="toggles"></div>
+  <div id="explain">Turn a law on to see how it changes the drawing.</div>
+  <div id="actions"><button id="distil" type="button">Distil copies</button><button id="shake" type="button">Shake</button><button id="reset" type="button">Reset</button></div>
+</div>
+<script src="data.js"></script>
+<script>
+(function(){
+'use strict';
+var D = window.LAWS_DATA;
+var cv = document.getElementById('c'), cx = cv.getContext('2d');
+var ORDER = ['G1','F1','C1','S1','I1','K9','FA','K1','L11'];
+var SHORT = {G1:'Gravity',F1:'Fields',C1:'Conservation',S1:'Entropy',I1:'Inertia',K9:'Kirchhoff',FA:'Induction',K1:'Keys',L11:'Light'};
+var on = {G1:true,F1:false,C1:true,S1:false,I1:false,K9:false,FA:true,K1:false,L11:true};
+var N = D.nodes.length, W = 0, H = 0, dpr = 1, scale = 1;
+var users = [], uses = [];
+for (var i = 0; i < N; i++) { users.push([]); uses.push([]); }
+D.edges.forEach(function(e){ uses[e[0]].push(e[1]); users[e[1]].push(e[0]); });
+// key position: Kuiper wafer law on the permanent rank k (r = sqrt(k), golden turn)
+var KMAX = 0; D.nodes.forEach(function(n){ if (n.k > KMAX) KMAX = n.k; });
+function keyPos(n){
+  var r = Math.sqrt(n.k + 0.5) / Math.sqrt(KMAX + 1);
+  var th = 2 * Math.PI * (((n.k * 2654435769) >>> 0) / 4294967296);
+  return [r * Math.cos(th), r * Math.sin(th)];
+}
+var P = D.nodes.map(function(n){ var k = keyPos(n); return {x:k[0], y:k[1], vx:0, vy:0, kx:k[0], ky:k[1], flash:0}; });
+var hue = function(r){ return (r * 137.508) % 360; };
+var distil = 0, distilTarget = 0, sel = -1, pulses = [], t0 = 0;
+
+function verdictCls(v){ return v === 'HOLDS' ? 'HOLDS' : (v === 'PARTLY' ? 'PARTLY' : 'NO'); }
+function verdictTxt(v){ return v === 'HOLDS' ? 'holds' : (v === 'PARTLY' ? 'partly' : 'does not hold'); }
+var tg = document.getElementById('toggles'), ex = document.getElementById('explain');
+ORDER.forEach(function(id){
+  var L = D.laws[id];
+  var lab = document.createElement('label'); lab.className = 't';
+  var cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = on[id]; cb.id = 'law-' + id;
+  cb.addEventListener('change', function(){ on[id] = cb.checked; explain(id); });
+  var s = document.createElement('span'); s.textContent = SHORT[id];
+  var v = document.createElement('span'); v.className = 'v ' + verdictCls(L.verdict); v.textContent = verdictTxt(L.verdict);
+  lab.appendChild(cb); lab.appendChild(s); lab.appendChild(v); tg.appendChild(lab);
+});
+function explain(id){
+  var L = D.laws[id];
+  ex.textContent = '';
+  var b = document.createElement('b'); b.textContent = L.name + ' (' + verdictTxt(L.verdict) + '): ';
+  ex.appendChild(b); ex.appendChild(document.createTextNode(L.law + ' Drawing: ' + D.visual[id]));
+}
+var st = document.getElementById('stamp');
+st.textContent = 'graph as of ' + D.cut;
+
+function resize(){
+  var r = cv.getBoundingClientRect(); dpr = Math.min(window.devicePixelRatio || 1, 2);
+  W = Math.max(1, r.width); H = Math.max(1, r.height);
+  cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+  scale = Math.min(W, H) * 0.44;
+}
+window.addEventListener('resize', resize);
+function sx(p){ return W / 2 + p.x * scale; }
+function sy(p){ return H / 2 + p.y * scale; }
+function rad(n){ return on.G1 ? 1.6 + 2.2 * Math.log(1 + n.m) : 2.6; }
+
+function step(){
+  var i, n, p;
+  for (i = 0; i < N; i++) { P[i].fx = 0; P[i].fy = 0; }
+  if (on.G1) {
+    D.edges.forEach(function(e){
+      var a = P[e[0]], b = P[e[1]], m = D.nodes[e[1]].m;
+      var dx = b.x - a.x, dy = b.y - a.y, d = Math.sqrt(dx*dx + dy*dy) + 1e-6;
+      var k = 0.0009 * Math.log(1 + m) * (d - 0.04);
+      a.fx += k * dx / d; a.fy += k * dy / d;
+      b.fx -= 0.25 * k * dx / d; b.fy -= 0.25 * k * dy / d;
+    });
+  }
+  if (on.C1) {
+    for (i = 0; i < N; i++) { p = P[i]; p.fx += 0.012 * (p.kx - p.x); p.fy += 0.012 * (p.ky - p.y); }
+  } else {
+    for (i = 0; i < N; i++) { p = P[i]; p.fx += 0.002 * (0 - p.x); p.fy += 0.002 * (0 - p.y); }
+  }
+  // soft repulsion between near neighbours (cheap grid-free O(N^2) for N ~ 240)
+  for (i = 0; i < N; i++) for (var j = i + 1; j < N; j++) {
+    var a = P[i], b = P[j], dx = a.x - b.x, dy = a.y - b.y, d2 = dx*dx + dy*dy;
+    if (d2 < 0.0025 && d2 > 1e-9) { var f = 0.00004 / d2; a.fx += f*dx; a.fy += f*dy; b.fx -= f*dx; b.fy -= f*dy; }
+  }
+  for (i = 0; i < N; i++) {
+    n = D.nodes[i]; p = P[i];
+    var inv = on.I1 ? 1 / (1 + n.m) : 1;
+    p.vx = (p.vx + p.fx * inv) * 0.86; p.vy = (p.vy + p.fy * inv) * 0.86;
+    p.x += p.vx; p.y += p.vy;
+  }
+  distil += (distilTarget - distil) * 0.05;
+}
+
+function draw(ts){
+  var i, n, p;
+  cx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  cx.fillStyle = '#05070d'; cx.fillRect(0, 0, W, H);
+  var oldDim = 1;
+  if (on.L11) { var age = 0; for (var k in D.ages) if (D.ages[k] > age) age = D.ages[k]; oldDim = Math.max(0.45, 1 - age / 240); }
+  // use edges
+  cx.lineWidth = 0.6;
+  cx.strokeStyle = 'rgba(120,140,170,0.22)';
+  cx.beginPath();
+  D.edges.forEach(function(e){ var a = P[e[0]], b = P[e[1]]; cx.moveTo(sx(a), sy(a)); cx.lineTo(sx(b), sy(b)); });
+  cx.stroke();
+  // field lines (named data files: writers -> readers)
+  if (on.F1) {
+    cx.setLineDash([3, 4]); cx.lineWidth = 1;
+    D.fields.forEach(function(f, fi){
+      cx.strokeStyle = 'hsla(' + ((fi * 61 + 200) % 360) + ',90%,65%,0.55)';
+      f.w.forEach(function(w){ f.c.forEach(function(c){
+        if (w === c) return;
+        var a = P[w], b = P[c], mx = (sx(a) + sx(b)) / 2, my = (sy(a) + sy(b)) / 2;
+        var nx = -(sy(b) - sy(a)) * 0.25, ny = (sx(b) - sx(a)) * 0.25;
+        cx.beginPath(); cx.moveTo(sx(a), sy(a)); cx.quadraticCurveTo(mx + nx, my + ny, sx(b), sy(b)); cx.stroke();
+      }); });
+    });
+    cx.setLineDash([]);
+  }
+  // entropy dust: near copies jitter around the file they copy
+  var tt = ts / 1000;
+  for (i = 0; i < N; i++) {
+    n = D.nodes[i]; p = P[i];
+    var x = sx(p), y = sy(p), r = rad(n);
+    var dust = on.S1 && n.of != null;
+    if (dust) {
+      var q = P[n.of];
+      x += (sx(q) - x) * distil; y += (sy(q) - y) * distil;
+      var j = (1 - distil) * 3;
+      x += Math.sin(tt * 2.1 + i) * j; y += Math.cos(tt * 1.7 + i * 1.3) * j;
+    }
+    var alpha = dust ? 0.45 * (1 - distil) + 0.05 : 1;
+    if (on.L11 && (dust || (on.K9 && n.leak))) alpha *= oldDim;  // identity/clean layers are older than the graph
+    var light = on.G1 ? 45 + Math.min(30, 6 * Math.log(1 + n.m)) : 55;
+    var col = 'hsla(' + hue(n.r) + ',70%,' + light + '%,' + alpha + ')';
+    cx.beginPath(); cx.arc(x, y, r, 0, 2 * Math.PI);
+    if (on.K1 && n.cand) { cx.strokeStyle = col; cx.lineWidth = 1.2; cx.stroke(); }
+    else { cx.fillStyle = col; cx.fill(); }
+    if (on.K9) {
+      cx.lineWidth = 2;
+      cx.strokeStyle = n.in ? 'rgba(56,189,248,0.9)' : 'rgba(60,70,90,0.6)';
+      cx.beginPath(); cx.arc(x, y, r + 2.5, Math.PI / 2, 3 * Math.PI / 2); cx.stroke();
+      cx.strokeStyle = n.out ? 'rgba(74,222,128,0.9)' : 'rgba(60,70,90,0.6)';
+      cx.beginPath(); cx.arc(x, y, r + 2.5, -Math.PI / 2, Math.PI / 2); cx.stroke();
+      if (n.leak) { cx.strokeStyle = 'rgba(248,113,113,' + (0.5 + 0.4 * Math.sin(tt * 4)) * (on.L11 ? oldDim : 1) + ')'; cx.lineWidth = 1.5; cx.beginPath(); cx.arc(x, y, r + 6, 0, 2 * Math.PI); cx.stroke(); }
+    }
+    if (p.flash > 0) {
+      cx.strokeStyle = 'rgba(255,255,255,' + p.flash + ')'; cx.lineWidth = 2;
+      cx.beginPath(); cx.arc(x, y, r + 4 + 8 * (1 - p.flash), 0, 2 * Math.PI); cx.stroke();
+      p.flash = Math.max(0, p.flash - 0.02);
+    }
+    if (i === sel) { cx.strokeStyle = '#fff'; cx.lineWidth = 1.5; cx.beginPath(); cx.arc(x, y, r + 3, 0, 2 * Math.PI); cx.stroke(); }
+  }
+  // induction pulses travelling along use edges, user <- used
+  pulses = pulses.filter(function(q){
+    q.t += 0.03;
+    var a = P[q.from], b = P[q.to];
+    var x = sx(a) + (sx(b) - sx(a)) * Math.min(1, q.t), y = sy(a) + (sy(b) - sy(a)) * Math.min(1, q.t);
+    cx.fillStyle = 'rgba(253,224,71,0.95)'; cx.beginPath(); cx.arc(x, y, 2.4, 0, 2 * Math.PI); cx.fill();
+    if (q.t >= 1) {
+      if (q.hit) { P[q.to].flash = 1; if (q.depth < 2) induce(q.to, q.depth + 1); }
+      return false;
+    }
+    return true;
+  });
+}
+
+// deterministic per-click pseudo-random (no Math.random: same tap, same result)
+var seed = 20261205;
+function rnd(){ seed = (seed * 1103515245 + 12345) >>> 0; return seed / 4294967296; }
+function induce(i, depth){
+  users[i].forEach(function(u){ pulses.push({from:i, to:u, t:0, depth:depth, hit: rnd() < D.p_induce}); });
+}
+
+function pick(px, py){
+  var best = -1, bd = 1e9;
+  for (var i = 0; i < N; i++) {
+    var dx = sx(P[i]) - px, dy = sy(P[i]) - py, d = dx*dx + dy*dy;
+    if (d < bd) { bd = d; best = i; }
+  }
+  return bd < 22 * 22 ? best : -1;
+}
+var info = document.getElementById('info'), infob = document.getElementById('infob');
+function show(i){
+  sel = i;
+  if (i < 0) { info.style.display = 'none'; return; }
+  var n = D.nodes[i];
+  infob.textContent = '';
+  var b = document.createElement('b'); b.textContent = n.t || n.p; infob.appendChild(b);
+  var c = document.createElement('code'); c.textContent = n.key; infob.appendChild(c);
+  var ul = document.createElement('ul');
+  function li(s){ var x = document.createElement('li'); x.textContent = s; ul.appendChild(x); }
+  li(n.m > 0 ? 'Used by ' + n.m + ' file' + (n.m === 1 ? '' : 's') + ' (whole estate).' : 'Not used by any file in the graph.');
+  if (n.of != null) li('A near copy (' + Math.round(100 * n.sim) + '% of lines shared) of ' + (D.nodes[n.of].t || D.nodes[n.of].p) + '.');
+  if (n.leak) li('Takes something in, but no file in the graph uses its result and it records no named output: a possible dead end.');
+  if (n.cand) li('Described from its file name only (a candidate).');
+  if (on.FA && users[i].length) li('Induction pulse sent to ' + users[i].length + ' user(s) shown here; each lights with p = ' + D.p_induce + '.');
+  infob.appendChild(ul);
+  info.style.display = 'block';
+}
+document.getElementById('close').addEventListener('click', function(){ show(-1); });
+cv.addEventListener('pointerdown', function(ev){
+  var r = cv.getBoundingClientRect(), i = pick(ev.clientX - r.left, ev.clientY - r.top);
+  show(i);
+  if (i >= 0 && on.FA) { P[i].flash = 1; induce(i, 0); }
+});
+document.getElementById('distil').addEventListener('click', function(){
+  if (!on.S1) { on.S1 = true; document.getElementById('law-S1').checked = true; }
+  distilTarget = distilTarget > 0.5 ? 0 : 1; explain('S1');
+});
+document.getElementById('shake').addEventListener('click', function(){
+  for (var i = 0; i < N; i++) { P[i].vx += (rnd() - 0.5) * 0.06; P[i].vy += (rnd() - 0.5) * 0.06; }
+});
+document.getElementById('reset').addEventListener('click', function(){
+  for (var i = 0; i < N; i++) { P[i].x = P[i].kx; P[i].y = P[i].ky; P[i].vx = P[i].vy = 0; P[i].flash = 0; }
+  pulses = []; distil = distilTarget = 0; seed = 20261205; show(-1);
+});
+resize();
+for (var w = 0; w < 120; w++) step();
+function frame(ts){ step(); draw(ts); requestAnimationFrame(frame); }
+requestAnimationFrame(frame);
+window.__lawsReady = true;
+})();
+</script>
+</body>
+</html>

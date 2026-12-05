@@ -1,0 +1,51 @@
+/* repokuiper: black sky, cyan accents, links #66ccff, text #fff, muted #a6adbb. Phone first. */
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:#000;color:#fff;overflow:hidden;
+  font:13px/1.35 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;-webkit-text-size-adjust:100%}
+a{color:#66ccff}
+code{color:#00ffff}
+#sky{position:fixed;inset:0;width:100vw;height:100vh;height:100dvh;display:block;touch-action:none;cursor:crosshair}
+#hud{position:fixed;left:0;right:0;top:0;padding:6px 8px calc(4px) 8px;padding-top:max(6px,env(safe-area-inset-top));
+  background:linear-gradient(#000e,#0008 75%,#0000);pointer-events:none}
+#hud *{pointer-events:auto}
+#line1{color:#a6adbb;font-size:11px}
+#line1 b{color:#fff}
+#line2{color:#00ffff;font-size:11px;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#crumb a{color:#00ffff;text-decoration:none;cursor:pointer}
+#tools{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}
+#tools button,#tools a,#card button,#help button{font:inherit;font-size:12px;color:#fff;background:#000a;border:1px solid #00ffff55;
+  border-radius:3px;padding:5px 8px;min-height:30px;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center}
+#tools button.on{border-color:#00ffff;color:#00ffff}
+#tools a{color:#66ccff;border-color:#66ccff55}
+#card{position:fixed;left:0;right:0;bottom:0;max-height:46vh;overflow:auto;background:#000e;border-top:1px solid #00ffff;
+  padding:10px 12px calc(12px + env(safe-area-inset-bottom));-webkit-overflow-scrolling:touch}
+#card h2{margin:0 26px 4px 0;font-size:15px;color:#fff}
+#card .syn{color:#fff;margin:4px 0}
+#card .key{color:#00ffff;word-break:break-all;margin:6px 0;font-size:12px}
+#card .m{color:#a6adbb;font-size:12px}
+#card .chip{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px;vertical-align:middle}
+#card .links{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+#card .links a{padding:5px 0}
+#card .x{position:absolute;right:8px;top:6px;min-height:28px}
+#card ul{margin:4px 0;padding-left:18px;color:#a6adbb;font-size:12px}
+#find{position:fixed;left:8px;right:8px;top:118px;bottom:8px;max-width:520px;background:#000e;border:1px solid #00ffff55;
+  padding:8px;display:flex;flex-direction:column}
+#find[hidden]{display:none}
+#q{font:inherit;font-size:16px;background:#000;color:#fff;border:1px solid #00ffff;padding:6px;width:100%}
+#list{overflow:auto;margin:6px 0 0;padding-left:0;list-style:none;flex:1}
+#list li{padding:6px 2px;border-bottom:1px solid #222;cursor:pointer;color:#fff}
+#list li span{color:#a6adbb}
+#help{position:fixed;left:8px;right:8px;top:118px;max-width:560px;background:#000e;border:1px solid #00ffff;padding:10px 12px;
+  max-height:70vh;overflow:auto}
+#help p{margin:6px 0}
+#help .m,.ns p{color:#a6adbb;font-size:11px;word-break:break-word}
+#err{position:fixed;left:8px;right:8px;top:45%;text-align:center;color:#ff6666}
+.ns{position:fixed;inset:0;overflow:auto;padding:12px;background:#000}
+.ns h2{font-size:13px;color:#00ffff;margin:12px 0 2px}
+.ns li{color:#a6adbb}
+@media (max-width:759px){#tools button,#tools a{padding:3px 7px;min-height:28px;font-size:12px}}
+@media (min-width:760px){
+  #line1,#line2{font-size:12px}
+  #card{left:auto;top:110px;bottom:12px;right:12px;width:380px;max-height:none;border:1px solid #00ffff;border-radius:4px}
+  #find,#help{top:110px}
+}

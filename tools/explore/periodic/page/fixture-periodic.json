@@ -1,0 +1,695 @@
+{
+ "schema": "explore-periodic-fixture-v1",
+ "fixture": true,
+ "source": "star-maker/PERIODIC-TABLE.md + exact basename match in build_graph.json",
+ "elements": [
+  {
+   "symbol": "Ek",
+   "number": 2,
+   "name": "EARTH_KM",
+   "family": "physics",
+   "state": "unsettled",
+   "values": [
+    "6371.0088",
+    "6378.137"
+   ],
+   "note": "2 values in the wild; Claude + VIK-AI must settle which is true",
+   "evidence": [
+    "star-maker@f65c2f381d91 PERIODIC-TABLE.md:9"
+   ],
+   "files": []
+  },
+  {
+   "symbol": "Hr",
+   "number": 3,
+   "name": "HIT_RADIUS_EDGE_PX",
+   "family": "physics",
+   "state": "unsettled",
+   "values": [
+    "22",
+    "16"
+   ],
+   "note": "2 values in the wild; Claude + VIK-AI must settle which is true",
+   "evidence": [
+    "star-maker@f65c2f381d91 PERIODIC-TABLE.md:10"
+   ],
+   "files": []
+  },
+  {
+   "symbol": "Hi",
+   "number": 4,
+   "name": "HIT_RADIUS_VERTEX_PX",
+   "family": "physics",
+   "state": "unsettled",
+   "values": [
+    "18",
+    "22"
+   ],
+   "note": "2 values in the wild; Claude + VIK-AI must settle which is true",
+   "evidence": [
+    "star-maker@f65c2f381d91 PERIODIC-TABLE.md:11"
+   ],
+   "files": []
+  },
+  {
+   "symbol": "L",
+   "number": 5,
+   "name": "LIMIT",
+   "family": "physics",
+   "state": "unsettled",
+   "values": [
+    "Screening only: not solv",
+    "100"
+   ],
+   "note": "2 values in the wild; Claude + VIK-AI must settle which is true",
+   "evidence": [
+    "star-maker@f65c2f381d91 PERIODIC-TABLE.md:12"
+   ],
+   "files": []
+  },
+  {
+   "symbol": "Mr",
+   "number": 6,
+   "name": "MAX_RESOURCES",
+   "family": "physics",
+   "state": "unsettled",
+   "values": [
+    "1500",
+    "400"
+   ],
+   "note": "2 values in the wild; Claude + VIK-AI must settle which is true",
+   "evidence": [
+    "star-maker@f65c2f381d91 PERIODIC-TABLE.md:13"
+   ],
+   "files": []
+  },
+  {
+   "symbol": "Mt",
+   "number": 7,
+   "name": "MAX_TRIES",
+   "family": "physics",
+   "state": "unsettled",
+   "values": [
+    "160",
+    "80"
+   ],
+   "note": "2 values in the wild; Claude + VIK-AI must settle which is true",
+   "evidence": [
+    "star-maker@f65c2f381d91 PERIODIC-TABLE.md:14"
+   ],
+   "files": []
+  },
+  {
+   "symbol": "Rp",
+   "number": 9,
+   "name": "REPD_PAGE",
+   "family": "physics",
+   "state": "unsettled",
+   "values": [
+    "https://www.gov.uk/gover",
+    "https://www.gov.uk/gover"
+   ],
+   "note": "2 values in the wild; Claude + VIK-AI must settle which is true",
+   "evidence": [
+    "star-maker@f65c2f381d91 PERIODIC-TABLE.md:15"
+   ],
+   "files": []
+  },
+  {
+   "symbol": "Sm",
+   "number": 10,
+   "name": "SOLAR_MIN_EXCLUSIVE",
+   "family": "physics",
+   "state": "unsettled",
+   "values": [
+    "49.0",
+    "1.0"
+   ],
+   "note": "2 values in the wild; Claude + VIK-AI must settle which is true",
+   "evidence": [
+    "star-maker@f65c2f381d91 PERIODIC-TABLE.md:16"
+   ],
+   "files": []
+  },
+  {
+   "symbol": "At",
+   "number": 1,
+   "name": "ALLOWED_TECHNOLOGIES",
+   "family": "vocabulary",
+   "state": "unsettled",
+   "values": [
+    "set[\"bess\",\"solar\",\"wind",
+    "set[\"all\",\"bess\",\"solar\"",
+    "set[\"all\",\"bess\",\"interc"
+   ],
+   "note": "3 values in the wild; Claude + VIK-AI must settle which is true",
+   "evidence": [
+    "star-maker@f65c2f381d91 PERIODIC-TABLE.md:22"
+   ],
+   "files": []
+  },
+  {
+   "symbol": "Ri",
+   "number": 8,
+   "name": "REPD_IDS",
+   "family": "vocabulary",
+   "state": "unsettled",
+   "values": [
+    "list[\"act\",\"bess\",\"bess_",
+    "list[\"act\",\"bess\",\"bioma"
+   ],
+   "note": "2 values in the wild; Claude + VIK-AI must settle which is true",
+   "evidence": [
+    "star-maker@f65c2f381d91 PERIODIC-TABLE.md:23"
+   ],
+   "files": []
+  },
+  {
+   "symbol": "S",
+   "number": 11,
+   "name": "STATUSES",
+   "family": "vocabulary",
+   "state": "unsettled",
+   "values": [
+    "set[\"All\",\"Application S",
+    "list[\"All\",\"Application "
+   ],
+   "note": "2 values in the wild; Claude + VIK-AI must settle which is true",
+   "evidence": [
+    "star-maker@f65c2f381d91 PERIODIC-TABLE.md:24"
+   ],
+   "files": []
+  },
+  {
+   "symbol": "T",
+   "number": 12,
+   "name": "TECHNOLOGIES",
+   "family": "vocabulary",
+   "state": "unsettled",
+   "values": [
+    "set[\"all\",\"bess\",\"solar\"",
+    "list[\"bess\",\"solar\",\"win",
+    "list[\"all\",\"bess\",\"solar",
+    "set[\"bess\",\"solar\",\"wind"
+   ],
+   "note": "4 values in the wild; Claude + VIK-AI must settle which is true",
+   "evidence": [
+    "star-maker@f65c2f381d91 PERIODIC-TABLE.md:25"
+   ],
+   "files": []
+  },
+  {
+   "symbol": "Gc",
+   "number": 13,
+   "name": "geo-core.js",
+   "family": "engine",
+   "state": "settled",
+   "values": [],
+   "note": "the one haversine + R_ATLAS/R_UK/R_MEAN, (lon,lat) order",
+   "evidence": [
+    "star-maker@f65c2f381d91 PERIODIC-TABLE.md:31"
+   ],
+   "files": [
+    1722
+   ]
+  },
+  {
+   "symbol": "Ga",
+   "number": 14,
+   "name": "geo-area.js",
+   "family": "engine",
+   "state": "settled",
+   "values": [],
+   "note": "polygonAreaKm2, polylinePerimeterKm, circleCapAreaKm2",
+   "evidence": [
+    "star-maker@f65c2f381d91 PERIODIC-TABLE.md:32"
+   ],
+   "files": [
+    1721
+   ]
+  },
+  {
+   "symbol": "Gs",
+   "number": 15,
+   "name": "geo-shapes.js",
+   "family": "engine",
+   "state": "settled",
+   "values": [],
+   "note": "destinationCirclePoints, the deduplicated circle generator",
+   "evidence": [
+    "star-maker@f65c2f381d91 PERIODIC-TABLE.md:33"
+   ],
+   "files": [
+    1724
+   ]
+  },
+  {
+   "symbol": "Gg",
+   "number": 16,
+   "name": "geo-geojson.js",
+   "family": "engine",
+   "state": "settled",
+   "values": [],
+   "note": "circleFeatureCollection, GeoJSON shaping kept out of the maths",
+   "evidence": [
+    "star-maker@f65c2f381d91 PERIODIC-TABLE.md:34"
+   ],
+   "files": [
+    1723
+   ]
+  },
+  {
+   "symbol": "Vg",
+   "number": 17,
+   "name": "v9-geodesy.js",
+   "family": "engine",
+   "state": "settled",
+   "values": [],
+   "note": "distanceKm, destinationPoint, initialBearingDeg, voltagesKv, representativePoint",
+   "evidence": [
+    "star-maker@f65c2f381d91 PERIODIC-TABLE.md:35"
+   ],
+   "files": [
+    1726
+   ]
+  },
+  {
+   "symbol": "Vn",
+   "number": 18,
+   "name": "v9-nearest-search.js",
+   "family": "engine",
+   "state": "settled",
+   "values": [],
+   "note": "normalise + index, exhaustive scan, proven free of the ring-search bug",
+   "evidence": [
+    "star-maker@f65c2f381d91 PERIODIC-TABLE.md:36"
+   ],
+   "files": [
+    786
+   ]
+  },
+  {
+   "symbol": "Nt",
+   "number": 19,
+   "name": "network-topology.js",
+   "family": "engine",
+   "state": "settled",
+   "values": [],
+   "note": "PROMOTED this session: index/at/graph over one site’s published nodes/branches",
+   "evidence": [
+    "star-maker@f65c2f381d91 PERIODIC-TABLE.md:37"
+   ],
+   "files": [
+    947
+   ]
+  },
+  {
+   "symbol": "Ed",
+   "number": 20,
+   "name": "electrical-distance.js",
+   "family": "engine",
+   "state": "settled",
+   "values": [],
+   "note": "PROMOTED this session: between/within, BFS hop-count over network-topology.graph()",
+   "evidence": [
+    "star-maker@f65c2f381d91 PERIODIC-TABLE.md:38"
+   ],
+   "files": [
+    5357
+   ]
+  },
+  {
+   "symbol": "Re",
+   "number": 21,
+   "name": "rating-envelope.js",
+   "family": "engine",
+   "state": "settled",
+   "values": [],
+   "note": "PROMOTED this session: at(), per-season lowest/highest range, never summed",
+   "evidence": [
+    "star-maker@f65c2f381d91 PERIODIC-TABLE.md:39"
+   ],
+   "files": [
+    5363
+   ]
+  },
+  {
+   "symbol": "Ce",
+   "number": 22,
+   "name": "corridor-estimate.js",
+   "family": "engine",
+   "state": "settled",
+   "values": [],
+   "note": "PROMOTED this session: forCable(), calibrated straight-line-to-corridor multiplier",
+   "evidence": [
+    "star-maker@f65c2f381d91 PERIODIC-TABLE.md:40"
+   ],
+   "files": [
+    5354
+   ]
+  },
+  {
+   "symbol": "Pf",
+   "number": 23,
+   "name": "published-fault-level.js",
+   "family": "engine",
+   "state": "settled",
+   "values": [],
+   "note": "AUTHORED 2026-09-05: record() and quote() for a fault figure that is published, dated and",
+   "evidence": [
+    "star-maker@f65c2f381d91 PERIODIC-TABLE.md:41"
+   ],
+   "files": [
+    5362
+   ]
+  },
+  {
+   "symbol": "El",
+   "number": 24,
+   "name": "electrification-demand.js",
+   "family": "engine",
+   "state": "settled",
+   "values": [],
+   "note": "AUTHORED 2026-09-06: the arithmetic of the electrification paper made exact — average powe",
+   "evidence": [
+    "star-maker@f65c2f381d91 PERIODIC-TABLE.md:42"
+   ],
+   "files": [
+    5358
+   ]
+  },
+  {
+   "symbol": "Fc",
+   "number": 25,
+   "name": "firm-capacity.js",
+   "family": "engine",
+   "state": "settled",
+   "values": [],
+   "note": "AUTHORED 2026-09-06: N-1 firm capacity, apparent power from a stated power factor, and uti",
+   "evidence": [
+    "star-maker@f65c2f381d91 PERIODIC-TABLE.md:43"
+   ],
+   "files": [
+    5360
+   ]
+  },
+  {
+   "symbol": "Dd",
+   "number": 26,
+   "name": "diversified-demand.js",
+   "family": "engine",
+   "state": "settled",
+   "values": [],
+   "note": "AUTHORED 2026-09-06: After Diversity Maximum Demand, coincidence measured from a group pea",
+   "evidence": [
+    "star-maker@f65c2f381d91 PERIODIC-TABLE.md:44"
+   ],
+   "files": [
+    5356
+   ]
+  },
+  {
+   "symbol": "Cc",
+   "number": 27,
+   "name": "connection-capacity.js",
+   "family": "engine",
+   "state": "settled",
+   "values": [],
+   "note": "AUTHORED 2026-09-06: sizing against a STATED connection cap for developers, EPCs and heavy",
+   "evidence": [
+    "star-maker@f65c2f381d91 PERIODIC-TABLE.md:45"
+   ],
+   "files": [
+    5353
+   ]
+  },
+  {
+   "symbol": "Ro",
+   "number": 28,
+   "name": "route-obstacles.js",
+   "family": "engine",
+   "state": "settled",
+   "values": [],
+   "note": "AUTHORED 2026-09-06: the check a scalar corridor function could not make. corridor-estimat",
+   "evidence": [
+    "star-maker@f65c2f381d91 PERIODIC-TABLE.md:46"
+   ],
+   "files": [
+    1725
+   ]
+  },
+  {
+   "symbol": "Ie",
+   "number": 29,
+   "name": "interconnector-economics.js",
+   "family": "engine",
+   "state": "settled",
+   "values": [],
+   "note": "AUTHORED 2026-09-06: an interconnector as an edge between two systems, priced. Direction f",
+   "evidence": [
+    "star-maker@f65c2f381d91 PERIODIC-TABLE.md:47"
+   ],
+   "files": [
+    946
+   ]
+  },
+  {
+   "symbol": "Po",
+   "number": 30,
+   "name": "power-factor.js",
+   "family": "engine",
+   "state": "settled",
+   "values": [],
+   "note": "AUTHORED 2026-09-06: the cheapest capacity anybody buys. 1,000 kW at 0.85 draws 1,176 kVA;",
+   "evidence": [
+    "star-maker@f65c2f381d91 PERIODIC-TABLE.md:48"
+   ],
+   "files": [
+    5361
+   ]
+  },
+  {
+   "symbol": "Vd",
+   "number": 31,
+   "name": "voltage-drop.js",
+   "family": "engine",
+   "state": "settled",
+   "values": [],
+   "note": "AUTHORED 2026-09-06: volts and watts along a run, which decides cable size on a long colle",
+   "evidence": [
+    "star-maker@f65c2f381d91 PERIODIC-TABLE.md:49"
+   ],
+   "files": [
+    948
+   ]
+  },
+  {
+   "symbol": "Sp",
+   "number": 32,
+   "name": "streaming-parquet-bridge",
+   "family": "cartridge",
+   "state": "settled",
+   "values": [],
+   "note": "replaces 202608292311-maplibre-worker-bridge.js",
+   "evidence": [
+    "star-maker@f65c2f381d91 PERIODIC-TABLE.md:55"
+   ],
+   "files": []
+  },
+  {
+   "symbol": "Ug",
+   "number": 33,
+   "name": "uk-gazetteer-flyto",
+   "family": "cartridge",
+   "state": "settled",
+   "values": [],
+   "note": "replaces 202608291818-place-postcode-search.js",
+   "evidence": [
+    "star-maker@f65c2f381d91 PERIODIC-TABLE.md:56"
+   ],
+   "files": []
+  },
+  {
+   "symbol": "Ss",
+   "number": 34,
+   "name": "sld-sandbox",
+   "family": "cartridge",
+   "state": "settled",
+   "values": [],
+   "note": "replaces 202608292126-pre-snapped-config-adapter.js",
+   "evidence": [
+    "star-maker@f65c2f381d91 PERIODIC-TABLE.md:57"
+   ],
+   "files": []
+  },
+  {
+   "symbol": "Si",
+   "number": 35,
+   "name": "substation-intelligence",
+   "family": "cartridge",
+   "state": "settled",
+   "values": [],
+   "note": "replaces ventus-corev8engine.js",
+   "evidence": [
+    "star-maker@f65c2f381d91 PERIODIC-TABLE.md:58"
+   ],
+   "files": []
+  },
+  {
+   "symbol": "A",
+   "number": 36,
+   "name": "airports",
+   "family": "data-layer",
+   "state": "settled",
+   "values": [],
+   "note": "atlas layer airports.geojson",
+   "evidence": [
+    "star-maker@f65c2f381d91 PERIODIC-TABLE.md:64"
+   ],
+   "files": []
+  },
+  {
+   "symbol": "D",
+   "number": 37,
+   "name": "datacentres",
+   "family": "data-layer",
+   "state": "settled",
+   "values": [],
+   "note": "atlas layer datacentres.geojson",
+   "evidence": [
+    "star-maker@f65c2f381d91 PERIODIC-TABLE.md:65"
+   ],
+   "files": []
+  },
+  {
+   "symbol": "G1",
+   "number": 38,
+   "name": "grid_132kv",
+   "family": "data-layer",
+   "state": "settled",
+   "values": [],
+   "note": "atlas layer grid_132kv.geojson",
+   "evidence": [
+    "star-maker@f65c2f381d91 PERIODIC-TABLE.md:66"
+   ],
+   "files": []
+  },
+  {
+   "symbol": "G2",
+   "number": 39,
+   "name": "grid_220kv",
+   "family": "data-layer",
+   "state": "settled",
+   "values": [],
+   "note": "atlas layer grid_220kv.geojson",
+   "evidence": [
+    "star-maker@f65c2f381d91 PERIODIC-TABLE.md:67"
+   ],
+   "files": []
+  },
+  {
+   "symbol": "Gr",
+   "number": 40,
+   "name": "grid_275kv",
+   "family": "data-layer",
+   "state": "settled",
+   "values": [],
+   "note": "atlas layer grid_275kv.geojson",
+   "evidence": [
+    "star-maker@f65c2f381d91 PERIODIC-TABLE.md:68"
+   ],
+   "files": []
+  },
+  {
+   "symbol": "G4",
+   "number": 41,
+   "name": "grid_400kv",
+   "family": "data-layer",
+   "state": "settled",
+   "values": [],
+   "note": "atlas layer grid_400kv.geojson",
+   "evidence": [
+    "star-maker@f65c2f381d91 PERIODIC-TABLE.md:69"
+   ],
+   "files": []
+  },
+  {
+   "symbol": "G6",
+   "number": 42,
+   "name": "grid_66kv",
+   "family": "data-layer",
+   "state": "settled",
+   "values": [],
+   "note": "atlas layer grid_66kv.geojson",
+   "evidence": [
+    "star-maker@f65c2f381d91 PERIODIC-TABLE.md:70"
+   ],
+   "files": []
+  },
+  {
+   "symbol": "Gri",
+   "number": 43,
+   "name": "grid_substations",
+   "family": "data-layer",
+   "state": "settled",
+   "values": [],
+   "note": "atlas layer grid_substations.geojson",
+   "evidence": [
+    "star-maker@f65c2f381d91 PERIODIC-TABLE.md:71"
+   ],
+   "files": []
+  },
+  {
+   "symbol": "Io",
+   "number": 44,
+   "name": "industrial_offtakers",
+   "family": "data-layer",
+   "state": "settled",
+   "values": [],
+   "note": "atlas layer industrial_offtakers.geojson",
+   "evidence": [
+    "star-maker@f65c2f381d91 PERIODIC-TABLE.md:72"
+   ],
+   "files": []
+  },
+  {
+   "symbol": "Pp",
+   "number": 45,
+   "name": "power_plants",
+   "family": "data-layer",
+   "state": "settled",
+   "values": [],
+   "note": "atlas layer power_plants.geojson",
+   "evidence": [
+    "star-maker@f65c2f381d91 PERIODIC-TABLE.md:73"
+   ],
+   "files": []
+  },
+  {
+   "symbol": "R",
+   "number": 46,
+   "name": "railways",
+   "family": "data-layer",
+   "state": "settled",
+   "values": [],
+   "note": "atlas layer railways.geojson",
+   "evidence": [
+    "star-maker@f65c2f381d91 PERIODIC-TABLE.md:74"
+   ],
+   "files": []
+  },
+  {
+   "symbol": "Dt",
+   "number": 47,
+   "name": "deeplink (the MAP button)",
+   "family": "contract",
+   "state": "settled",
+   "values": [],
+   "note": "identity = repd_ref; technology is a BUCKET, not a layer id",
+   "evidence": [
+    "star-maker@f65c2f381d91 PERIODIC-TABLE.md:80"
+   ],
+   "files": []
+  }
+ ]
+}

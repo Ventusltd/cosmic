@@ -1,0 +1,78 @@
+/* Periodic table page (feed.py, LATTICE-62). Site palette: #000 #0b0e14 #2f343d #fff #a6adbb #66ccff #00ffff. */
+html,body.pt{overflow-x:hidden}
+body.pt main{max-width:1100px;margin:0 auto;padding:0 18px 24px}
+body.pt header{overflow-wrap:anywhere}
+.pt-lead{color:#a6adbb;max-width:62ch}
+.pt-tap{display:inline-flex;align-items:center;min-height:44px;min-width:44px;padding:0 4px;box-sizing:border-box}
+.crumbs .pt-tap{padding:0 2px}
+a:focus-visible,button:focus-visible,select:focus-visible,.pt-frame:focus-visible{outline:2px solid #00ffff;outline-offset:2px}
+.pt-bar{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;margin:12px 0 8px}
+.pt-seg{display:inline-flex;border:1px solid #2f343d;border-radius:6px;overflow:hidden}
+.pt-btn{min-height:44px;min-width:44px;padding:0 14px;background:#0b0e14;color:#fff;border:1px solid #2f343d;border-radius:6px;
+  font:inherit;font-size:14px;cursor:pointer;box-sizing:border-box;display:inline-flex;align-items:center;text-decoration:none}
+.pt-seg .pt-btn{border:0;border-radius:0}
+.pt-seg .pt-btn+.pt-btn{border-left:1px solid #2f343d}
+.pt-btn[aria-pressed=true]{background:#00ffff;color:#000}
+.pt-btn:disabled{color:#a6adbb;cursor:not-allowed}
+.pt-link{color:#66ccff}
+.pt-lab{display:inline-flex;align-items:center;gap:8px;font-size:14px;color:#a6adbb}
+.pt-sel:disabled{opacity:.5}
+.pt-sel{min-height:44px;background:#0b0e14;color:#fff;border:1px solid #2f343d;border-radius:6px;font:inherit;font-size:14px;padding:0 8px;max-width:60vw}
+.pt-legend{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12px;color:#a6adbb;min-height:20px;margin:4px 0 8px}
+.pt-legend i{display:inline-block;width:12px;height:12px;border-radius:2px;margin-right:5px;vertical-align:-1px;background:var(--c)}
+.pt-fix{border-left:2px solid #ffd24a;padding-left:8px}
+/* the table frame scrolls on its own; the page never scrolls sideways */
+.pt-frame{max-width:100%;overflow:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;border:1px solid #2f343d;
+  border-radius:6px;background:#000;max-height:72vh;padding:8px;box-sizing:border-box}
+.pt-grid{display:grid;--ph:92px;grid-auto-rows:auto;gap:6px;width:max-content;align-items:start}
+.pt-grid[hidden]{display:none}
+.pt-corner{grid-row:1;grid-column:1;position:sticky;top:0;left:0;z-index:3;background:#000;align-self:stretch}
+.pt-head{grid-row:1;margin:0;position:sticky;top:0;z-index:2;background:#000;font-size:11px;line-height:1.25;color:var(--c);
+  border-bottom:2px solid var(--c);padding:2px 2px 4px;align-self:stretch;display:flex;align-items:flex-end;overflow-wrap:anywhere}
+.pt-head .k{margin-left:4px;white-space:nowrap}
+.pt-per{grid-column:1;margin:0;position:sticky;left:0;z-index:1;background:#000;font-size:10px;line-height:1.25;color:#a6adbb;
+  border-right:1px solid #2f343d;padding:2px 6px 2px 0;align-self:stretch;overflow-wrap:anywhere}
+.pt-per b{display:block;color:#fff;font-size:14px}
+.pt-cellg{display:flex;flex-wrap:wrap;gap:4px;align-content:flex-start;padding:4px;border:1px solid #1a1f27;border-radius:4px;background:#05070b}
+.pt-el{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;width:48px;height:48px;
+  min-width:44px;min-height:44px;flex:0 0 48px;border:1px solid var(--c);border-radius:4px;text-decoration:none;color:#fff;
+  box-sizing:border-box;padding:2px;overflow:hidden;font:inherit;
+  background:color-mix(in srgb,var(--fill,var(--c)) 24%,#0b0e14);cursor:pointer}
+.pt-el.pt-solid{background:var(--fill);color:var(--ink,#000)}
+.pt-el b{font-size:15px;line-height:1.1;white-space:nowrap}
+.pt-el .pt-n{position:absolute;top:1px;left:3px;font-size:9px;opacity:.8}
+.pt-el .pt-cnt{font-size:8px;opacity:.85}
+.pt-el.pt-un::after{content:"";position:absolute;top:3px;right:3px;width:7px;height:7px;border-radius:50%;background:#ffd24a;box-shadow:0 0 0 1px #000}
+.pt-el.pt-cand{border-style:dashed}
+.pt-el:hover,.pt-el.pt-hit{outline:2px solid #00ffff;outline-offset:1px}
+.pt-chem{grid-template-columns:repeat(18,52px);grid-template-rows:repeat(7,52px) 20px repeat(2,52px)}
+.pt-chem .pt-el{width:52px;height:52px;flex:none}
+.pt-chem .pt-empty{border-color:#1a1f27;color:#4c5a65;background:#05070b;cursor:default}
+.pt-chemnote{grid-row:8;grid-column:1/-1;margin:0;font-size:11px;align-self:center;white-space:normal}
+@media (max-width:600px){.pt-chemnote{grid-row:11}}
+.pt-cardtiles{margin:8px 0}
+body.pt-modal{overflow:hidden}
+/* card */
+.pt-card{position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.72);display:flex;align-items:flex-end;justify-content:center}
+.pt-card[hidden]{display:none}
+.pt-card-in{background:#0b0e14;border:1px solid #2f343d;border-radius:10px 10px 0 0;width:100%;max-width:760px;max-height:88vh;
+  overflow:auto;padding:12px 16px 20px;box-sizing:border-box;overscroll-behavior:contain}
+@media (min-width:760px){.pt-card{align-items:center}.pt-card-in{border-radius:10px}}
+.pt-x{float:right;margin-left:12px}
+.pt-big.pt-cand{border-style:dashed}
+.pt-big{display:inline-flex;align-items:center;justify-content:center;min-width:56px;height:56px;border:2px solid var(--c);
+  border-radius:6px;color:var(--c);font-size:28px;margin-right:8px;padding:0 6px;box-sizing:border-box;vertical-align:middle}
+.pt-card h2,body.pt main h2{font-size:15px;margin:18px 0 6px}
+.pt-vals{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}
+.pt-val{background:#000;border:1px solid #2f343d;border-top:3px solid #ffd24a;border-radius:4px;padding:6px 8px;min-width:0}
+.pt-val p{margin:2px 0}.pt-v code{overflow-wrap:anywhere;color:#fff}
+.pt-ev{list-style:none;padding:0;margin:4px 0;font-size:12px}.pt-ev li{overflow-wrap:anywhere;color:#a6adbb}
+.pt-files{list-style:none;padding:0;margin:4px 0}
+.pt-file{display:flex;flex-direction:column;justify-content:center;min-height:44px;padding:4px 8px;border:1px solid #2f343d;
+  border-radius:4px;margin:4px 0;text-decoration:none;overflow-wrap:anywhere;box-sizing:border-box}
+.pt-file .k{display:block}
+.pt-list{padding-left:18px}
+.pt-nav{display:flex;flex-wrap:wrap;gap:8px 16px;border:0;padding:12px 0;margin-top:16px;border-top:1px solid #2f343d}
+body.pt dl.v{grid-template-columns:minmax(90px,max-content) minmax(0,1fr)}
+body.pt table{table-layout:fixed}body.pt td,body.pt th{overflow-wrap:anywhere}
+body.pt footer{max-width:1100px;margin:0 auto;padding:0 18px 24px}

@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Code chess — Explore Code — GlobalGrid2050</title>
+<meta name="author" content="Ventus Ltd — GlobalGrid2050">
+<meta name="description" content="A playful chess board where each piece is a community of code files in the GlobalGrid2050 estate. Replay games between ten players and tap a piece to read its code.">
+<meta name="theme-color" content="#000000">
+<style>
+{{CSS}}
+</style>
+</head>
+<body data-theme="bw">
+<div class="stars" aria-hidden="true"></div>
+<header id="bar">
+  <a class="brand" href="../index.html">EXPLORE CODE</a><span class="crumb">/ chess</span>
+  <button id="theme" class="switch" role="switch" aria-checked="false" aria-label="Red and black theme" title="Flip theme">
+    <span class="knob" aria-hidden="true"></span><span class="lbl">black &amp; white</span>
+  </button>
+</header>
+<main id="app">
+  <section id="intro">
+    <h1>Code chess</h1>
+    <p class="lead">Each piece is a community of code files. A playful map of how they relate, not a judgement. Tap a piece, or pick a game and press play.</p>
+    {{FIXTURE}}
+    <details id="how">
+      <summary>How to read this</summary>
+      <ul>
+        <li>This is a playful map of how communities of code relate. It is <b>not a judgement</b> of any code or anyone who wrote it.</li>
+        <li>Each piece is a <b>community</b>: a group of files that import or mention each other. Its colour is the community's main job (its role), and its label comes from words the files share.</li>
+        <li>The most central community on each side is its king, the largest its queen; the rest follow in order.</li>
+        <li>Pick a game and press play. Each move has a short note about what it means for the communities, using only facts from the board.</li>
+        <li>Tap any piece to see its files, how much of it is reachable and unique, and links to read the code.</li>
+      </ul>
+      <p class="m">Cut {{CUT}}. <span id="sides"></span></p>
+    </details>
+  </section>
+  <section id="play" aria-label="Board and replay">
+    <div id="gamehead" class="m" aria-live="polite"></div>
+    <div id="boardbox"><div id="board" role="grid" aria-label="Chess board; each piece is a code community"></div></div>
+    <div id="note" aria-live="polite"></div>
+    <div id="controls" role="toolbar" aria-label="Replay controls">
+      <button id="first" aria-label="Back to start" title="Start">&laquo;</button>
+      <button id="prev" aria-label="Step back" title="Step back">&lsaquo;</button>
+      <button id="playbtn" class="big" aria-label="Play">&#x25B6;&#xFE0E;</button>
+      <button id="next" aria-label="Step forward" title="Step forward">&rsaquo;</button>
+      <button id="last" aria-label="Go to end" title="End">&raquo;</button>
+      <input id="scrub" type="range" min="0" max="0" value="0" aria-label="Move scrubber">
+      <span id="plyout" class="m"></span>
+    </div>
+  </section>
+  <section id="side">
+    <h2>Players</h2>
+    <p class="m">Five players take white, five take black. Pick one to see their games.</p>
+    <div id="players"></div>
+    <h2>Games</h2>
+    <div id="games" role="list"></div>
+    <h2>Results</h2>
+    <div class="tw"><table id="table"><thead><tr><th>player</th><th>P</th><th>W</th><th>D</th><th>L</th><th>pts</th></tr></thead><tbody></tbody></table></div>
+    <h2>Pieces</h2>
+    <p class="m">Every community on the board. Tap one for its card.</p>
+    <div id="pieces"></div>
+    <h2>Colours</h2>
+    <ul id="legend"></ul>
+  </section>
+</main>
+<div id="scrim" hidden></div>
+<aside id="card" role="dialog" aria-modal="true" aria-labelledby="cardtitle" hidden>
+  <button id="cardx" class="x" aria-label="Close card">&#x2715;&#xFE0E;</button>
+  <div id="cardbody"></div>
+</aside>
+{{NOSCRIPT}}
+<script type="application/json" id="data">{{DATA}}</script>
+<script>
+{{JS}}
+</script>
+</body>
+</html>
