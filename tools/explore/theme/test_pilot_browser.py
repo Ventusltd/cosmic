@@ -1,0 +1,168 @@
+"""Browser tests for the Pilot / Drone View page with every shipped module (Pilot-200, W10 CAPSTAN-41).
+
+Builds pilot/ exactly as inject.py publishes it (copy_assets + sync_pilot) into a temp site, serves it locally and
+drives it with Playwright at 390x844 (primary, touch) and 1366x768. Runs with ?offline=1 so no external host is
+contacted; modules must degrade quietly offline (CONTRACT.md section 9). Skips without Playwright/Chromium.
+Screenshots: $PILOT_SHOTS (default /tmp/vk/pilot200/shots).
+Run: python3 -m pytest -q tools/explore/theme/test_pilot_browser.py
+"""
+from __future__ import annotations
+
+import functools, http.server, importlib.util, os, shutil, socketserver, tempfile, threading
+from pathlib import Path
+
+import pytest
+
+HERE = Path(__file__).resolve().parent
+SHOTS = Path(os.environ.get('PILOT_SHOTS', '/tmp/vk/pilot200/shots'))
+MOD_NAMES = sorted(p.stem[6:] for p in HERE.glob('pilot-*.js'))
+CONTRACT_MEMBERS = ('cam', 'camLL', 'flyTo', 'stop', 'onFrame', 'on', 'off', 'emit', 'ready', 'module', 'modules',
+                    'addLayer', 'removeLayer', 'layer', 'layers', 'setLayerVisible', 'registerMode', 'setMode', 'mode',
+                    'hud', 'panel', 'openPanel', 'closePanel', 'card', 'note', 'esc', 'credit', 'toLatLon', 'fromLatLon',
+                    'dist', 'bearing', 'ground', 'setFast', 'fast', 'hash', 'debug', 'data')
+
+
+def _chromium():
+    try:
+        from playwright.sync_api import sync_playwright  # noqa: F401
+    except Exception:
+        return None
+    for c in sorted(Path('/opt/pw-browsers').glob('chromium-*/chrome-linux64/chrome')):
+        return str(c)
+    return ''
+
+
+CH = _chromium()
+pytestmark = pytest.mark.skipif(CH is None, reason='Playwright unavailable')
+
+
+@pytest.fixture(scope='module')
+def served():
+    spec = importlib.util.spec_from_file_location('inject', HERE / 'inject.py')
+    inj = importlib.util.module_from_spec(spec); spec.loader.exec_module(inj)
+    tmp = Path(tempfile.mkdtemp(prefix='pilot-test-'))
+    vers = inj.copy_assets(tmp)
+    inj.sync_pilot(tmp, vers)
+    (tmp / 'index.html').write_text('<!doctype html><title>Explore Code</title><p>hub</p>')
+    (tmp / 'favicon.ico').write_bytes(b'')
+    (tmp / 'theme' / 'play-index.json').write_text('{}')
+    handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(tmp))
+    handler.log_message = lambda *a, **k: None
+    srv = socketserver.ThreadingTCPServer(('127.0.0.1', 0), handler)
+    srv.daemon_threads = True
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    yield f'http://127.0.0.1:{srv.server_address[1]}/pilot/index.html'
+    srv.shutdown(); shutil.rmtree(tmp, ignore_errors=True)
+
+
+@pytest.fixture(scope='module')
+def browser():
+    from playwright.sync_api import sync_playwright
+    with sync_playwright() as p:
+        b = p.chromium.launch(**({'executable_path': CH} if CH else {}))
+        yield b
+        b.close()
+
+
+def _open(browser, url, w, h, reduced=False):
+    ctx = browser.new_context(viewport={'width': w, 'height': h}, has_touch=w < 900, is_mobile=w < 900,
+                              reduced_motion='reduce' if reduced else 'no-preference')
+    pg = ctx.new_page(); errs, ext = [], []
+    pg.on('console', lambda m: errs.append(m.text) if m.type == 'error' else None)
+    pg.on('pageerror', lambda e: errs.append(str(e)))
+    pg.on('request', lambda r: ext.append(r.url) if not r.url.startswith(('http://127.0.0.1', 'data:', 'blob:')) else None)
+    pg.goto(url + '?offline=1', wait_until='load')
+    pg.wait_for_timeout(1200)
+    return ctx, pg, errs, ext
+
+
+def _has_pilot(pg):
+    return pg.evaluate('!!(window.PILOT && window.PILOT.version)')
+
+
+@pytest.mark.parametrize('w,h', [(390, 844), (1366, 768)])
+def test_loads_clean_no_sideways_scroll_and_taps(served, browser, w, h):
+    ctx, pg, errs, ext = _open(browser, served, w, h)
+    SHOTS.mkdir(parents=True, exist_ok=True)
+    pg.screenshot(path=str(SHOTS / f'pilot-{w}x{h}.png'))
+    assert not errs, errs
+    assert not ext, f'offline=1 must not contact external hosts: {ext[:5]}'
+    sw, iw = pg.evaluate('[document.documentElement.scrollWidth, innerWidth]')
+    assert sw <= iw, f'sideways scroll at {w}: {sw} > {iw}'
+    assert pg.evaluate('(() => { const c = document.getElementById("pv"); return c && c.width > 0 && c.height > 0; })()')
+    if w < 900:
+        small = pg.evaluate('''[...document.querySelectorAll('button, a.pbtn, [role=button], input[type=range], select')]
+            .filter(e => { const s = getComputedStyle(e), r = e.getBoundingClientRect();
+                           return s.visibility !== 'hidden' && s.display !== 'none' && r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < innerHeight; })
+            .filter(e => { const r = e.getBoundingClientRect(); return Math.min(r.width, r.height) < 43.5; })
+            .map(e => (e.id || e.className || e.tagName) + ':' + Math.round(e.getBoundingClientRect().width) + 'x' + Math.round(e.getBoundingClientRect().height))''')
+        assert not small, f'tap targets under 44 px at {w}: {small}'
+    ctx.close()
+
+
+def test_contract_surface_and_modules_registered(served, browser):
+    ctx, pg, errs, _ = _open(browser, served, 390, 844)
+    if not _has_pilot(pg):
+        ctx.close(); pytest.skip('core pilot.js does not expose window.PILOT yet (W01)')
+    assert pg.evaluate('window.PILOT.version') == '1'
+    assert pg.evaluate('!!window.__pilot'), 'window.__pilot back-compat'
+    missing = pg.evaluate(f'{list(CONTRACT_MEMBERS)!r}.filter(k => !(k in window.PILOT))')
+    assert not missing, f'PILOT is missing contract members: {missing}'
+    assert pg.evaluate('typeof PILOT.data.fetchJSON') == 'function'
+    assert pg.evaluate('PILOT.offline') is True
+    got = pg.evaluate('PILOT.modules().map(m => m.name)')
+    assert sorted(got) == MOD_NAMES, f'registered {got}, shipped {MOD_NAMES}'
+    d = pg.evaluate('PILOT.debug()')
+    assert {'fps', 'layers', 'origin', 'fast', 'mode'} <= set(d)
+    assert not errs, errs
+    ctx.close()
+
+
+def test_flyto_instant_and_reduced_motion(served, browser):
+    ctx, pg, errs, _ = _open(browser, served, 390, 844, reduced=True)
+    if not _has_pilot(pg):
+        ctx.close(); pytest.skip('core pilot.js does not expose window.PILOT yet (W01)')
+    # Durham (54.7761, -1.5733) -> must arrive without a long animation under reduced motion
+    t = pg.evaluate('''(async () => { const t0 = performance.now();
+        await Promise.race([PILOT.flyTo(54.7761, -1.5733, {dist: 0, alt: 300}), new Promise((_, j) => setTimeout(() => j('timeout'), 4000))]);
+        const c = PILOT.camLL(); return [performance.now() - t0, c.lat, c.lon]; })()''')
+    assert t[0] < 2500, f'reduced motion flyTo took {t[0]:.0f} ms'
+    assert pg.evaluate(f'PILOT.dist({t[1]}, {t[2]}, 54.7761, -1.5733)') < 1500
+    assert not errs, errs
+    ctx.close()
+
+
+def test_long_flight_fast_arc_reaches_target(served, browser):
+    ctx, pg, errs, _ = _open(browser, served, 1366, 768)
+    if not _has_pilot(pg):
+        ctx.close(); pytest.skip('core pilot.js does not expose window.PILOT yet (W01)')
+    pg.evaluate('PILOT.flyTo(51.5072, -0.1276, {instant: true, dist: 0})')
+    r = pg.evaluate('''(async () => { if ('_timeScale' in PILOT) PILOT._timeScale = 8;
+        const t0 = performance.now();
+        await Promise.race([PILOT.flyTo(52.2053, 0.1218, {dist: 0}), new Promise((_, j) => setTimeout(() => j('timeout'), 30000))]);
+        const c = PILOT.camLL(); return [performance.now() - t0, PILOT.dist(c.lat, c.lon, 52.2053, 0.1218)]; })()''')
+    assert r[1] < 1500, f'arrived {r[1]:.0f} m from Cambridge'
+    assert not errs, errs
+    ctx.close()
+
+
+@pytest.mark.parametrize('name', MOD_NAMES)
+def test_module_smoke(served, browser, name):
+    """Each shipped module registers, adds its UI/layers without errors, and survives a flight offline."""
+    ctx, pg, errs, ext = _open(browser, served, 390, 844)
+    if not _has_pilot(pg):
+        ctx.close(); pytest.skip('core pilot.js does not expose window.PILOT yet (W01)')
+    assert name in pg.evaluate('PILOT.modules().map(m => m.name)')
+    pg.evaluate('PILOT.flyTo(53.4808, -2.2426, {instant: true})')
+    pg.wait_for_timeout(500)
+    if name == 'goto':
+        assert pg.evaluate('!!(PILOT.goto && typeof PILOT.goto === "object") || !!document.querySelector("[class*=p-goto-], [id^=p-goto-]")')
+    if name == 'modes':
+        for m in pg.evaluate('(PILOT.modes ? Object.keys(PILOT.modes) : [])') or []:
+            pg.evaluate(f'PILOT.setMode({m!r})')
+        pg.evaluate('PILOT.setMode("sat"); PILOT.setMode("map")')
+    sw, iw = pg.evaluate('[document.documentElement.scrollWidth, innerWidth]')
+    assert sw <= iw
+    assert not errs, errs
+    assert not ext, ext[:5]
+    ctx.close()

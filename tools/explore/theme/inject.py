@@ -31,6 +31,11 @@ IDE_GLOB = re.compile(r'^s/[^/]+\.html$')  # pages that also get the IDE layer (
 # The Pilot page (owned by bonus agent B, HOTBAR-36): byte copies when the sources exist.
 PILOT_FILES = (('pilot.css', 'pilot/pilot.css'), ('pilot.js', 'pilot/pilot.js'), ('pilot-places.json', 'pilot/places.json'))
 PILOT_PAGE = ('pilot.html', 'pilot/index.html')
+# Pilot-200 modules (W10 CAPSTAN-41): every theme/pilot-<name>.js / .css is copied to pilot/ and tagged into the page
+# at the markers below, in contract order (CONTRACT.md section 1: plain tags, no defer). Absent modules get no tag.
+PILOT_MODULE_ORDER = ('goto', 'modes', 'ukpn', 'grid', 'repd', 'vicinity', 'lightning', 'nav')
+PILOT_MODULE_RE = re.compile(r'^pilot-([a-z0-9]+)\.(js|css)$')
+PILOT_CSS_MARK, PILOT_JS_MARK = '<!--pilot-module-css-->', '<!--pilot-module-js-->'
 DRONE_ALIAS = ('drone/index.html', '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Drone View</title>'
                '<meta http-equiv="refresh" content="0; url=../pilot/index.html"><link rel="canonical" href="../pilot/index.html"></head>'
                '<body><p><a href="../pilot/index.html">Open Drone View</a></p><script>location.replace("../pilot/index.html"+location.search+location.hash)</script></body></html>')
@@ -55,12 +60,37 @@ def copy_assets(site: Path, ide: bool = True) -> dict[str, str]:
     return vers
 
 
+def pilot_modules(here: Path = HERE) -> list[tuple[str, str]]:
+    """[(name, ext)] of shipped Pilot modules, contract order first, then any others by name."""
+    found = {}
+    for f in here.iterdir():
+        m = PILOT_MODULE_RE.match(f.name)
+        if m and f.is_file():
+            found.setdefault(m.group(1), set()).add(m.group(2))
+    rank = {n: i for i, n in enumerate(PILOT_MODULE_ORDER)}
+    names = sorted(found, key=lambda n: (rank.get(n, len(rank)), n))
+    return [(n, e) for n in names for e in ('css', 'js') if e in found[n]]
+
+
+def pilot_module_html(page: str, here: Path = HERE) -> str:
+    """Fill the module markers with tags (cache-busted by content hash); also version pilot.css / pilot.js."""
+    mods = pilot_modules(here)
+    css = ''.join(f'<link rel="stylesheet" href="pilot-{n}.css?v={_ver(here / f"pilot-{n}.css")}">' for n, e in mods if e == 'css')
+    js = ''.join(f'<script src="pilot-{n}.js?v={_ver(here / f"pilot-{n}.js")}"></script>' for n, e in mods if e == 'js')
+    page = page.replace(PILOT_CSS_MARK, PILOT_CSS_MARK + css, 1).replace(PILOT_JS_MARK, PILOT_JS_MARK + js, 1)
+    for core in ('pilot.css', 'pilot.js'):
+        if (here / core).is_file():
+            page = re.sub(r'((?:href|src)=")' + re.escape(core) + '"', r'\g<1>' + core + '?v=' + _ver(here / core) + '"', page, count=1)
+    return page
+
+
 def sync_pilot(site: Path, vers: dict[str, str]) -> None:
     """Copy the Pilot page files; the page itself gets the same play tags as every other page."""
     src_page = HERE / PILOT_PAGE[0]
     if not src_page.is_file():
         return
-    for src_name, dst_rel in PILOT_FILES:
+    files = list(PILOT_FILES) + [(f'pilot-{n}.{e}', f'pilot/pilot-{n}.{e}') for n, e in pilot_modules(HERE)]
+    for src_name, dst_rel in files:
         src = HERE / src_name
         if src.is_file():
             dst = site / dst_rel
@@ -69,7 +99,7 @@ def sync_pilot(site: Path, vers: dict[str, str]) -> None:
                 shutil.copyfile(src, dst)
     dst = site / PILOT_PAGE[1]
     dst.parent.mkdir(parents=True, exist_ok=True)
-    new = inject_html(src_page.read_text(encoding='utf-8'), page_tags(PILOT_PAGE[1], '../', vers))
+    new = inject_html(pilot_module_html(src_page.read_text(encoding='utf-8'), HERE), page_tags(PILOT_PAGE[1], '../', vers))
     if not dst.exists() or dst.read_text(encoding='utf-8') != new:
         dst.write_text(new, encoding='utf-8')
 
