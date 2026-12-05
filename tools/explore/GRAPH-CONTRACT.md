@@ -56,8 +56,8 @@ Each file also carries:
   (e.g. `distanceKm`), or, where available, a fingerprint/Modular Star family id; '' if unique.
 - `entry`: true if the file is an entry point (an HTML page, a GitHub workflow, a Python file with `if __name__ ==
   "__main__"` or a CLI shebang, a package `main`/module referenced from an HTML `<script src>`).
-- `reachable`: true if reachable from any entry point by following resolved `imports` (and `<script src>` edges);
-  false otherwise. This is a candidate signal for future dead-code rules, never a deletion.
+- `reachable`: true if reachable from any entry point by following resolved `imports` (every edge kind, see
+  "Edges" below); false otherwise. This is a candidate signal for future dead-code rules, never a deletion.
 
 Top level also carries `roles`: [{"id": "geodesy", "title": "Geodesy and coordinates", "colour": "#xxxxxx"}] — the
 single palette both the generator (colour stripes on section pages) and the visualiser use.
@@ -99,5 +99,61 @@ Extra per-file fields (additive; readers must ignore fields they do not use):
 - `name_words`: lower-case words of the folder and file names (timestamps/extension dropped, spelling corrected).
 - `synopsis`: one or two sentences built deterministically from evidence (kind + subject, verb, data sources,
   layers/labels, domain nouns, where it is published); also the section page meta description.
+- Since describe.py (2026-12-05): `synopsis` no longer repeats the title or ends with "Part of <repository>"; `achieves`
+  may be '' when no purpose evidence exists (pages then say so).
 - `achieves_provenance`: where `achieves` came from: `comment` | `code` (a VEDIC meaning matched by function
   name) | `readme` (file name + a README sentence naming it) | `name` (file name alone).
+
+## Edges (owner request 2026-12-05: evidence-complete "what uses it")
+
+`imports` / `dependents` keep their meaning (file ids, deduplicated) but now hold every resolved reference, of any
+kind and across repositories. Added, all additive:
+
+- per file `edge_kinds`: list of strings parallel to `imports` (`edge_kinds[k]` is the kind of the first evidence
+  found for `imports[k]`).
+- top level `edges`: `[[from_id, to_id, kind, via], ...]`, one row per distinct (from, to, kind); a pair may appear
+  under several kinds.
+- per file `mentions` / `mentioned_by`: file ids linked only by `comment-url` edges (an estate URL found only inside
+  comments or docstrings). A mention is not a load: it is never in `imports`/`dependents`, never followed by
+  reachability and never counted in "why it matters"; pages show "mentioned in <file> (comment link)".
+- top level `edge_kinds`: `[{"id", "verb", "label", "evidence"}]` in this order (verb and label feed the "Used by"
+  line on section pages, e.g. "loaded by <page> (script src)").
+
+| kind | evidence |
+|---|---|
+| `import` | JS/TS static `import`/`export … from`; Python `import x`, `from x import y` (sibling folder, then repository root) |
+| `python-relative` | `from . import x`, `from .x import y` |
+| `sys-path` | Python import found only via a folder added by `sys.path.insert/append` (followable expressions only) |
+| `require` | `require('./x')` |
+| `dynamic-import` | `import('./x')` |
+| `url-import-meta` | `new URL('./x', import.meta.url)` |
+| `worker` | `new Worker`, `new SharedWorker`, `importScripts`, `serviceWorker.register` |
+| `script-src` | `<script src>`, `el.src = "x.js"` |
+| `stylesheet` | `<link rel=stylesheet href>`, CSS `@import` |
+| `modulepreload` | `<link rel=modulepreload|preload|prefetch href>` |
+| `import-map` | targets in `<script type=importmap>` |
+| `iframe` | `<iframe src>`, `<frame src>` |
+| `link` | `<a href>`, meta refresh, `location.href =`, `window.open(` to an estate page |
+| `fetch` | `fetch('…')` of an estate file |
+| `estate-url` | any other absolute URL into the estate (see below) |
+| `comment-url` | an estate URL found only inside comments/docstrings (any language); in `edges` and `mentions` only, excluded from reachability |
+| `script-call` | `python/node/bash x` in shell scripts; Python `subprocess`/`sys.executable`; `child_process`; script paths named in strings by a process-starting file |
+| `workflow-run` | GitHub workflow `run:` lines (`python x.py`, `node x.mjs`, `bash x.sh`, `./x.sh`, `python -m mod`, globs, `"$VAR"` set to a script path), local `uses: ./…`, and test runners by their documented discovery rules (pytest, `python -m unittest [discover]`, `node --test`, `py_compile`) |
+
+`via` says how the target was found: `''` the path as written; `url` an absolute estate URL; `index` a directory URL
+resolved to `folder/index.html`; `pages-root` resolved against the repository's Pages root instead of the file's
+folder; `family` the path names an older timestamped version and maps to the kept newest member; `duplicate` the
+path holds a blob kept once elsewhere; `root` a script path from the repository root; `discover` collected by a test
+runner; `glob` matched by a shell glob; `shell-dir` a `$HERE/x` path where HERE is the script's folder; `string` a
+script path named in a string by a process-starting file. Several join with `+` (e.g. `url+family`).
+
+Estate URLs map by repository + path: `https://ventusltd.github.io/<repo>/<path>`, a repository's CNAME host
+(`https://globalgrid2050.com/<path>` -> `globalgrid2050`), `https://raw.githubusercontent.com/Ventusltd/<repo>/<ref>/<path>`
+(also `refs/heads/<ref>`), `https://cdn.jsdelivr.net/gh/Ventusltd/<repo>@<ref>/<path>`,
+`https://github.com/Ventusltd/<repo>/blob|raw/<ref>/<path>`. On github.io project sites a root-absolute `/<repo>/<path>`
+names that repository. URLs containing template placeholders (`${…}`) are never guessed.
+
+Entry points add: files a page loads (script, stylesheet, modulepreload, import map, worker), files a workflow
+runs, files the Pages root index references, and npm `scripts` targets. Reachability is a breadth-first walk over
+every edge kind. Unreached means no resolvable reference was found; blind spots are paths built at run time,
+manifest-driven loading (JSON), shell loops over file lists and prose mentions.

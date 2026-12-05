@@ -33,7 +33,8 @@ ALPHA = {
     'LICENSE': MIT,
     'README.md': '# Alpha\n\n[![ci](https://img.shields.io/x.svg)](https://example.org)\n\n'
                  'Alpha maps the 132kV overhead line network for grid engineers and planners.\n\n## More\n\n- a\n- b\n',
-    '132kV/README.md': '# 132kV\n\nThis folder holds the coordinates of the 132kV overhead lines used by route checks.\n',
+    '132kV/README.md': ('# 132kV\n\nThis folder holds the coordinates of the 132kV overhead lines used by route checks.\n'
+                        '\nThe file ohl_coordinates.py returns the coordinates of each overhead line as pairs.\n'),
     '132kV/ohl_coordinates.py': 'def coords_of(line):\n    return [(p[0], p[1]) for p in line]\n',
     '132kV/route_check.py': ('from ohl_coordinates import coords_of\n\n\ndef check(line):\n    return len(coords_of(line))\n\n\n'
                              'if __name__ == "__main__":\n    print(check([]))\n'),
@@ -57,6 +58,97 @@ BETA = {
     'lib/util.js': "export function addOne(x) {\n  return x + 1;\n}\n",
     'main.js': "import { addOne } from './lib/util.js';\nconsole.log(addOne(1));\n",
 }
+# --- Edge fixtures: one small estate with every edge kind (EdgeTest)
+GG = {  # stands for globalgrid2050 (CNAME globalgrid2050.com)
+    'CNAME': 'globalgrid2050.com\n',
+    'index.html': ('<!doctype html><html><head><title>Home</title>\n'
+                   '<script type="importmap">{"imports": {"lib": "./js/lib/mapped.js"}}</script>\n'
+                   '<script src="js/app.js"></script>\n<script src="js/dupe.js"></script>\n'
+                   '<link rel="stylesheet" href="css/site.css">\n<link rel="modulepreload" href="js/pre.mjs">\n'
+                   '</head><body><iframe src="embed/frame.html"></iframe>\n'
+                   '<a href="tools/">Tools</a> <a href="about.html">About</a>\n'
+                   "<script>const w = new Worker('js/worker.js'); fetch('./partials/menu.html');</script>\n"
+                   '</body></html>\n'),
+    'about.html': '<!doctype html><html><body><p>About</p></body></html>\n',
+    'tools/index.html': '<!doctype html><html><body><p>Tools</p></body></html>\n',
+    'embed/frame.html': '<!doctype html><html><body><p>Frame</p></body></html>\n',
+    'partials/menu.html': '<nav>menu</nav>\n',
+    'js/app.js': ("const lazy = () => import('./lazy.js');\n"
+                  "const glue = new URL('./wasm-glue.js', import.meta.url);\n"
+                  "const c = require('./cjs.js');\n"),
+    'js/lazy.js': 'export function lazyThing() {\n  return 1;\n}\n',
+    'js/wasm-glue.js': 'export function glueThing() {\n  return 2;\n}\n',
+    'js/cjs.js': 'module.exports = function cjsThing() { return 3; };\n',
+    'js/pre.mjs': 'export const preThing = 4;\n',
+    'js/lib/mapped.js': 'export const mappedThing = 5;\n',
+    'js/worker.js': 'self.onmessage = (e) => postMessage(e.data);\n',
+    'js/shared.js': 'export function sharedThing() {\n  return 6;\n}\n',
+    'js/cdn_target.js': 'export const cdnThing = 7;\n',
+    'js/blob_target.js': 'export const blobThing = 8;\n',
+    'js/dupe.js': 'export const dupeThing = 99; // same blob as delta/vendorish/dupe.js\n',
+    'py/raw_target.py': 'def raw_thing():\n    return 9\n',
+    'py/doc_only.py': 'def doc_only():\n    return 10\n',
+    'js/only_mentioned.js': 'export function onlyMentioned() {\n  return 11;\n}\n',
+    'js/both.js': 'export const bothThing = 12;\n',
+    'css/site.css': '@import "base.css";\nbody { color: #fff; }\n',
+    'css/base.css': 'html { margin: 0; }\n',
+    'pkg/__init__.py': '',
+    'pkg/core.py': 'from . import helpers\nfrom .model import Thing\n\n\ndef core():\n    return helpers.h(), Thing\n',
+    'pkg/helpers.py': 'def h():\n    return 1\n',
+    'pkg/model.py': 'class Thing:\n    pass\n',
+    'pkg/cli.py': 'from .core import core\n\n\ndef main():\n    return core()\n',
+    'lib_py/sibling_lib.py': 'def sib():\n    return 1\n',
+    'tools/run.py': ('import os\nimport sys\n\nHERE = os.path.dirname(os.path.abspath(__file__))\n'
+                     "sys.path.insert(0, os.path.join(HERE, '..', 'lib_py'))\nimport sibling_lib  # noqa: E402\n\n"
+                     'sibling_lib.sib()\n'),
+    'tools/node_task.mjs': 'console.log("task");\n',
+    'scripts/build.sh': 'set -e\npython3 scripts/gen.py --out x\n',
+    'scripts/gen.py': 'def gen():\n    return 1\n',
+    'releases/202601010000-widget.js': 'function widgetOld() {\n  return 1;\n}\n',
+    'releases/202602010000-widget.js': 'function widgetNew() {\n  return 2;\n}\n',
+    '.github/workflows/ci.yml': ('name: CI\non: push\njobs:\n  t:\n    runs-on: ubuntu-latest\n    steps:\n'
+                                 '      - run: python tools/run.py\n      - run: bash scripts/build.sh\n'
+                                 '      - run: |\n          node tools/node_task.mjs\n          python -m pkg.cli\n'
+                                 '      - run: pip install pytest\n      - run: python -m pytest -q checks/\n'
+                                 '      - run: node --test web/\n      - run: node cartridges/*/proof.mjs\n'
+                                 '      - env:\n          VERIFIER: tools/verify.mjs\n        run: node "$VERIFIER"\n'
+                                 '      - run: python -m py_compile tools/compiled_only.py\n'
+                                 '      - run: bash scripts/suite/run.sh\n'),
+    'checks/test_unit.py': 'def test_unit():\n    assert True\n',
+    'checks/helper_tools.py': 'def helper():\n    return 1\n',
+    'web/thing.test.mjs': 'import test from "node:test";\ntest("x", () => {});\n',
+    'web/thing.mjs': 'export const thing = 1;\n',
+    'cartridges/a/proof.mjs': 'console.log("a");\n',
+    'cartridges/b/proof.mjs': 'console.log("b");\n',
+    'tools/verify.mjs': 'console.log("verify");\n',
+    'tools/compiled_only.py': 'X = 1\n',
+    'scripts/suite/run.sh': 'HERE="$(cd "$(dirname "$0")" && pwd)"\nnode "$HERE/check.mjs"\n',
+    'scripts/suite/check.mjs': ("import { spawnSync } from 'node:child_process';\n"
+                                "const STEPS = [['one', 'scripts/suite/step_one.py']];\n"
+                                "for (const [n, p] of STEPS) spawnSync('python3', [p]);\n"),
+    'scripts/suite/step_one.py': 'print(1)\n',
+    'dead.js': 'function nobodyCallsMe() {\n  return 0;\n}\n',
+    'dead.py': 'def nobody_calls_me():\n    return 0\n',
+}
+DELTA = {
+    'page.html': ('<!doctype html><html><head><script src="https://globalgrid2050.com/js/shared.js"></script>'
+                  '<script src="loader.js"></script><script src="notes.js"></script></head><body><p>Delta</p></body></html>\n'),
+    'loader.js': ("const A = 'https://raw.githubusercontent.com/Ventusltd/globalgrid2050/main/py/raw_target.py';\n"
+                  "const B = 'https://cdn.jsdelivr.net/gh/Ventusltd/globalgrid2050@main/js/cdn_target.js';\n"
+                  "const C = 'https://github.com/Ventusltd/globalgrid2050/blob/main/js/blob_target.js';\n"
+                  "const D = 'https://ventusltd.github.io/delta/sub/';\n"
+                  "const E = 'https://globalgrid2050.com/releases/202601010000-widget.js';\n"
+                  "const F = 'https://ventusltd.github.io/delta/${name}.js';\n"),
+    'sub/index.html': '<!doctype html><html><body><p>Sub</p></body></html>\n',
+    'notes.js': ("// Source: https://github.com/Ventusltd/globalgrid2050/blob/main/js/only_mentioned.js#L1-L3\n"
+                 "/* also https://globalgrid2050.com/js/both.js */\n"
+                 "const both = 'https://globalgrid2050.com/js/both.js';\n"),
+    'notes.py': ('"""Ported from https://raw.githubusercontent.com/Ventusltd/globalgrid2050/main/py/doc_only.py"""\n'
+                 '# see https://globalgrid2050.com/py/doc_only.py\n'
+                 'def notes():\n    return 1\n'),
+    'vendorish/dupe.js': 'export const dupeThing = 99; // same blob as delta/vendorish/dupe.js\n',
+}
+
 ESSAY = '---\ntitle: Why the 132kV lines matter\n---\n# Heading in essay\n\nPeople wrote this about **132kV** lines.\n\n- one\n- two\n'
 
 
@@ -196,14 +288,17 @@ class BuildTest(unittest.TestCase):
 
     def test_achieves_from_name(self):
         si = self.f('alpha', 'apps/substation-finder/Si/202609060537-substation-intelligence.js')
-        self.assertTrue(si['achieves'].startswith('Script for Substation Intelligence: defines dockLayers, restoreLayers'), si['achieves'])
+        self.assertEqual(si['achieves'], 'Defines `dockLayers` and `restoreLayers`.')
         self.assertEqual(si['achieves_provenance'], 'name')
         self.assertNotIn('Not stated in the file', self.section_html('alpha', si['path']))
 
     def test_achieves_from_readme(self):
         f = self.f('alpha', '132kV/ohl_coordinates.py')
         self.assertEqual(f['achieves_provenance'], 'readme')
-        self.assertIn('coordinates of the 132kV overhead lines', f['achieves'])
+        self.assertIn('returns the coordinates of each overhead line', f['achieves'])  # a README line naming the file
+        page = self.f('alpha', 'map/index.html')
+        self.assertEqual(page['achieves'], '')  # no purpose evidence: nothing restated
+        self.assertIn('No statement of purpose was found', self.section_html('alpha', 'map/index.html'))
 
     # --- context tiers
     def test_readme_context(self):
@@ -242,10 +337,11 @@ class BuildTest(unittest.TestCase):
     # --- synopsis
     def test_synopsis(self):
         s = self.f('alpha', 'map/app.js')['synopsis']
-        for want in ('maps', '132kV overhead lines', 'A roads', 'UK Power Networks open data', 'Part of Alpha'):
+        for want in ('maps', '132kV overhead lines', 'A roads', 'UK Power Networks open data'):
             self.assertIn(want, s)
-        self.assertTrue(self.f('alpha', '132kV/route_check.py')['synopsis'].startswith('Python tool for 132kV Route Check'))
-        self.assertTrue(self.f('alpha', 'map/index.html')['synopsis'].startswith('Page for'))
+        self.assertNotIn('Part of', s)
+        self.assertTrue(self.f('alpha', '132kV/route_check.py')['synopsis'].startswith('A Python command-line tool'))
+        self.assertTrue(self.f('alpha', 'map/index.html')['synopsis'].startswith('A web page'))
         self.assertIn('<p class="syn">%s' % self.f('alpha', 'map/app.js')['synopsis'][:20],
                       self.section_html('alpha', 'map/app.js'))
 
@@ -296,7 +392,7 @@ class BuildTest(unittest.TestCase):
         self.assertTrue(coords['pure'])
         self.assertEqual(coords['stage'], 'transform')
         self.assertTrue(coords['reachable'])
-        self.assertIn('Used by 1 file', coords['why'])
+        self.assertEqual(coords['why'], 'Imported by 132kV Route Check.')
         orphan = self.f('alpha', 'orphan.js')
         self.assertFalse(orphan['entry'])
         self.assertFalse(orphan['reachable'])
@@ -378,6 +474,182 @@ class BuildTest(unittest.TestCase):
         self.assertIn('<ol><li>a</li><li>b</li></ol>', h)
         self.assertIn('&lt;x&gt;', h)
         self.assertNotIn('<a href="javascript', build.md_html('[x](javascript:alert(1))'))
+
+
+class EdgeTest(unittest.TestCase):
+    """Every edge kind, estate URLs across repositories, workflow -> script, and a truly unreferenced file."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        t = cls.tmp.name
+        src = os.path.join(t, 'src')
+        make_repo(src, 'globalgrid2050', GG)
+        make_repo(src, 'delta', DELTA)
+        cls.out = os.path.join(t, 'out', 'explore-code')
+        with contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
+            cls.stats = build.build(src, cls.out, 'https://example.org/explore-code/', 10, 40, os.path.join(t, 'nowhere'),
+                                    os.path.join(t, 'no-essays'))
+        with open(os.path.join(cls.out, 'build_graph.json'), encoding='utf-8') as fh:
+            cls.g = json.load(fh)
+        cls.byp = {(f['repo'], f['path']): f for f in cls.g['files']}
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.tmp.cleanup()
+
+    def f(self, repo, path):
+        return self.byp[(repo, path)]
+
+    def edge(self, a, b):
+        """[(kind, via)] of edges from file a to file b ((repo, path) pairs)."""
+        ia, ib = self.f(*a)['id'], self.f(*b)['id']
+        return [(k, v) for x, y, k, v in self.g['edges'] if x == ia and y == ib]
+
+    def assertEdge(self, a, b, kind, via=None):
+        got = self.edge(a, b)
+        self.assertIn(kind, [k for k, v in got], '%s -> %s: %s' % (a, b, got))
+        if via is not None:
+            self.assertIn((kind, via), got)
+
+    def test_html_edges(self):
+        idx = ('globalgrid2050', 'index.html')
+        g = lambda p: ('globalgrid2050', p)
+        self.assertEdge(idx, g('js/app.js'), 'script-src', '')
+        self.assertEdge(idx, g('css/site.css'), 'stylesheet')
+        self.assertEdge(idx, g('js/pre.mjs'), 'modulepreload')
+        self.assertEdge(idx, g('embed/frame.html'), 'iframe')
+        self.assertEdge(idx, g('about.html'), 'link')
+        self.assertEdge(idx, g('tools/index.html'), 'link', 'index')  # directory URL -> folder/index.html
+        self.assertEdge(idx, g('js/lib/mapped.js'), 'import-map')
+        self.assertEdge(idx, g('js/worker.js'), 'worker')
+        self.assertEdge(idx, g('partials/menu.html'), 'fetch')
+        self.assertEdge(g('css/site.css'), g('css/base.css'), 'stylesheet')
+
+    def test_js_edges(self):
+        g = lambda p: ('globalgrid2050', p)
+        self.assertEdge(g('js/app.js'), g('js/lazy.js'), 'dynamic-import')
+        self.assertEdge(g('js/app.js'), g('js/wasm-glue.js'), 'url-import-meta')
+        self.assertEdge(g('js/app.js'), g('js/cjs.js'), 'require')
+        for p in ('js/lazy.js', 'js/wasm-glue.js', 'js/cjs.js', 'js/lib/mapped.js', 'js/worker.js', 'css/base.css'):
+            self.assertTrue(self.f(*g(p))['reachable'], p)
+
+    def test_python_edges(self):
+        g = lambda p: ('globalgrid2050', p)
+        self.assertEdge(g('pkg/core.py'), g('pkg/helpers.py'), 'python-relative')
+        self.assertEdge(g('pkg/core.py'), g('pkg/model.py'), 'python-relative')
+        self.assertEdge(g('pkg/cli.py'), g('pkg/core.py'), 'python-relative')
+        self.assertEdge(g('tools/run.py'), g('lib_py/sibling_lib.py'), 'sys-path')
+        self.assertEqual(build.py_path_expr('str(Path(__file__).resolve().parents[1] / "scripts")', {}, 'a/b/c.py'),
+                         ('path', 'a/scripts'))
+        self.assertEqual(build.python_syspath_dirs('t/x.py', ['HERE = os.path.dirname(os.path.abspath(__file__))',
+                                                              'sys.path.insert(0, HERE)']), ['t'])
+
+    def test_workflow_and_script_edges(self):
+        g = lambda p: ('globalgrid2050', p)
+        wf = g('.github/workflows/ci.yml')
+        self.assertEdge(wf, g('tools/run.py'), 'workflow-run', 'root')
+        self.assertEdge(wf, g('scripts/build.sh'), 'workflow-run')
+        self.assertEdge(wf, g('tools/node_task.mjs'), 'workflow-run')
+        self.assertEdge(wf, g('pkg/cli.py'), 'workflow-run')  # python -m pkg.cli
+        self.assertEdge(g('scripts/build.sh'), g('scripts/gen.py'), 'script-call')
+        for p in ('tools/run.py', 'scripts/build.sh', 'tools/node_task.mjs', 'pkg/cli.py'):
+            self.assertTrue(self.f(*g(p))['entry'], p)  # called by a workflow
+        self.assertTrue(self.f(*g('tools/run.py'))['why'].startswith('Run by '), self.f(*g('tools/run.py'))['why'])
+        for p in ('scripts/gen.py', 'lib_py/sibling_lib.py', 'pkg/helpers.py', 'pkg/model.py'):
+            self.assertTrue(self.f(*g(p))['reachable'], p)
+
+    def test_test_runners_globs_and_variables(self):
+        g = lambda p: ('globalgrid2050', p)
+        wf = g('.github/workflows/ci.yml')
+        self.assertEdge(wf, g('checks/test_unit.py'), 'workflow-run', 'discover')  # pytest default rules
+        self.assertEqual(self.edge(wf, g('checks/helper_tools.py')), [])
+        self.assertEqual(self.edge(wf, g('pkg/helpers.py')), [])  # "pip install pytest" collects nothing
+        self.assertEdge(wf, g('web/thing.test.mjs'), 'workflow-run', 'discover')  # node --test default rules
+        self.assertEqual(self.edge(wf, g('web/thing.mjs')), [])
+        self.assertEdge(wf, g('cartridges/a/proof.mjs'), 'workflow-run', 'glob')
+        self.assertEdge(wf, g('cartridges/b/proof.mjs'), 'workflow-run', 'glob')
+        self.assertEdge(wf, g('tools/verify.mjs'), 'workflow-run')  # node "$VERIFIER"
+        self.assertEdge(wf, g('tools/compiled_only.py'), 'workflow-run', 'discover')  # py_compile
+        self.assertEdge(g('scripts/suite/run.sh'), g('scripts/suite/check.mjs'), 'script-call', 'shell-dir')
+        self.assertEdge(g('scripts/suite/check.mjs'), g('scripts/suite/step_one.py'), 'script-call', 'root+string')
+        self.assertTrue(self.f(*g('scripts/suite/step_one.py'))['reachable'])
+        self.assertFalse(self.f(*g('checks/helper_tools.py'))['reachable'])
+
+    def test_estate_urls_cross_repo(self):
+        d = lambda p: ('delta', p)
+        g = lambda p: ('globalgrid2050', p)
+        self.assertEdge(d('page.html'), g('js/shared.js'), 'script-src', 'url')  # CNAME host
+        self.assertEdge(d('loader.js'), g('py/raw_target.py'), 'estate-url', 'url')  # raw.githubusercontent.com
+        self.assertEdge(d('loader.js'), g('js/cdn_target.js'), 'estate-url', 'url')  # jsDelivr
+        self.assertEdge(d('loader.js'), g('js/blob_target.js'), 'estate-url', 'url')  # GitHub blob
+        self.assertEdge(d('loader.js'), d('sub/index.html'), 'estate-url', 'url+index')  # Pages directory URL
+        # an older timestamped version maps to the kept newest member, and says so
+        self.assertNotIn(('globalgrid2050', 'releases/202601010000-widget.js'), self.byp)
+        self.assertEdge(d('loader.js'), g('releases/202602010000-widget.js'), 'estate-url', 'url+family')
+        # a template URL is not guessed
+        self.assertEqual(len([1 for x, y, k, v in self.g['edges'] if x == self.f(*d('loader.js'))['id']]), 5)
+        for p in ('py/raw_target.py', 'js/cdn_target.js', 'js/blob_target.js', 'js/shared.js'):
+            self.assertTrue(self.f(*g(p))['reachable'], p)
+
+    def test_comment_links_are_mentions_not_loads(self):
+        d = lambda p: ('delta', p)
+        g = lambda p: ('globalgrid2050', p)
+        self.assertEdge(d('notes.js'), g('js/only_mentioned.js'), 'comment-url', 'url')
+        self.assertEdge(d('notes.py'), g('py/doc_only.py'), 'comment-url', 'url')  # docstring and # comment
+        self.assertEdge(d('notes.js'), g('js/both.js'), 'estate-url', 'url')  # also in code: a real reference
+        self.assertEqual([k for k, v in self.edge(d('notes.js'), g('js/both.js'))], ['estate-url'])
+        self.assertTrue(self.f(*d('notes.js'))['reachable'])  # the mentioning file is itself reached
+        for p in ('js/only_mentioned.js', 'py/doc_only.py'):
+            f = self.f(*g(p))
+            self.assertEqual(f['dependents'], [], p)
+            self.assertFalse(f['reachable'], p)
+            self.assertEqual(f['why'], '', p)
+            self.assertTrue(f['mentioned_by'], p)
+        om = self.f(*g('js/only_mentioned.js'))
+        with open(os.path.join(self.out, 's', '%04d.html' % om['section']), encoding='utf-8') as fh:
+            page = fh.read()
+        self.assertRegex(page, r'mentioned in <a href="[^"]+">[^<]+</a> \(comment link\)')
+        self.assertIn('Not reached from any entry point (candidate for review)', page)
+
+    def test_duplicate_blob(self):
+        # delta is read first, so its copy is kept; globalgrid2050's own path follows it
+        self.assertNotIn(('globalgrid2050', 'js/dupe.js'), self.byp)
+        self.assertEdge(('globalgrid2050', 'index.html'), ('delta', 'vendorish/dupe.js'), 'script-src', 'duplicate')
+
+    def test_unreferenced_stays_unreached(self):
+        for p in ('dead.js', 'dead.py'):
+            f = self.f('globalgrid2050', p)
+            self.assertFalse(f['entry'], p)
+            self.assertFalse(f['reachable'], p)
+            self.assertEqual(f['dependents'], [], p)
+
+    def test_contract_and_used_by(self):
+        g = self.g
+        kinds = [k['id'] for k in g['edge_kinds']]
+        self.assertEqual(kinds, [k for k, v, l, d in build.EDGE_KINDS])
+        files = g['files']
+        for f in files:
+            self.assertEqual(len(f['edge_kinds']), len(f['imports']))
+            for j, k in zip(f['imports'], f['edge_kinds']):
+                self.assertIn(k, kinds)
+                self.assertIn(f['id'], files[j]['dependents'])
+        for a, b, k, v in g['edges']:
+            self.assertIn(b, files[a]['mentions'] if k == 'comment-url' else files[a]['imports'])
+            self.assertIn(k, kinds)
+            self.assertIsInstance(v, str)
+        used = set(k for a, b, k, v in g['edges'])
+        for k in kinds:
+            if k != 'import':  # plain imports are covered by BuildTest
+                self.assertIn(k, used, k)
+        app = self.f('globalgrid2050', 'js/app.js')
+        with open(os.path.join(self.out, 's', '%04d.html' % app['section']), encoding='utf-8') as fh:
+            page = fh.read()
+        self.assertRegex(page, r'loaded by <a href="[^"]+">[^<]+</a> \(script src\)')
+        self.assertIn('(dynamic import)', page)
+        n, bad = check_links(self.out)
+        self.assertEqual([b for b in bad if not b[1].startswith('visual/')], [])
+        self.assertIn('estate-url', self.stats['edges'])
 
 
 if __name__ == '__main__':

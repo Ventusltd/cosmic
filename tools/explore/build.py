@@ -67,16 +67,50 @@ Role rule (one of ROLES, first match wins, in this order of precedence):
   9 other
 Pattern: the most specific defined-name family (name minus trailing version digits, >= 5 characters,
 not a generic name) shared by 2..100 files; fewest files wins, then longest name; '' if none.
-Entry points: HTML pages, GitHub workflows, Python with `if __name__ == "__main__"`, shebang scripts,
-package.json main/bin/exports targets, and files referenced by an HTML <script src>. "Reachable" is a
-breadth-first walk from entry points over resolved imports (incl. <script src>, stylesheet links and
-workers). It is a candidate signal for review, never a reason to delete.
+Edges ("what it uses" / "what uses it"; refs_of finds references, Resolver maps them to estate files, any
+repository). Each edge is one of EDGE_KINDS, read over the whole file:
+  import            JS/TS static import / export-from; Python import and from-import (sibling, then repository root)
+  python-relative   from . import x, from .x import y (package-relative; names tried as submodules)
+  sys-path          a Python import found only through a folder added by sys.path.insert/append, where the
+                    expression can be followed (HERE, Path(__file__).resolve().parents[1] / "x", os.path.join(...))
+  require / dynamic-import / url-import-meta   require('./x'), import('./x'), new URL('./x', import.meta.url)
+  worker            new Worker / SharedWorker, importScripts, serviceWorker.register
+  script-src        <script src>, el.src = "x.js"
+  stylesheet        <link rel=stylesheet href>, CSS @import
+  modulepreload     <link rel=modulepreload|preload|prefetch href>
+  import-map        targets in <script type=importmap>
+  iframe            <iframe src>, <frame src>
+  link              <a href>, meta refresh, location.href = / window.open( (same-site pages only resolve)
+  fetch             fetch('...') of an estate file (relative path or estate URL)
+  estate-url        any other absolute URL into the estate: https://ventusltd.github.io/<repo>/<path>, a CNAME host
+                    (https://globalgrid2050.com/<path> -> globalgrid2050), raw.githubusercontent.com/Ventusltd/<repo>/<ref>/
+                    <path>, cdn.jsdelivr.net/gh/Ventusltd/<repo>@<ref>/<path>, github.com/Ventusltd/<repo>/blob|raw/<ref>/<path>
+  script-call       python/node/bash x in shell scripts, Python subprocess, child_process, sys.executable; in a file that
+                    starts processes, a string literal naming a repository script; package.json scripts (entry points)
+  workflow-run      GitHub workflow lines: python x.py, node x.mjs, bash x.sh, ./x.sh, python -m pkg.mod, globs
+                    (node tools/*/proof.mjs), "$VAR" set to a script path, local uses: ./action, and test runners by
+                    their documented discovery rules (pytest: test_*.py, *_test.py, conftest.py; python -m unittest
+                    [discover -s DIR -p PAT]; node --test: *.test.js, test-*.js, test/ folders; py_compile files)
+Resolution, in order: the path as written (relative to the file; for pages also root-absolute, where /<repo>/ on a
+github.io project site names that repository); a directory URL (folder/ -> folder/index.html, via "index"); for
+document-relative kinds, the repository's Pages root (repo root, or docs/ when only docs/index.html exists; via
+"pages-root"); an older timestamped version maps to the kept newest member of its family (via "family"); a path whose
+blob was kept once elsewhere maps to that copy (via "duplicate"). Script paths are tried from the repository root,
+then cd / working-directory folders, then the file's folder. Each edge records via; build_graph.json carries
+per-file "edge_kinds" (parallel to "imports") and a top-level "edges" list (GRAPH-CONTRACT.md, "Edges").
+Entry points: HTML pages, GitHub workflows, Python with `if __name__ == "__main__"`, shebang scripts, package.json
+main/bin/exports targets and npm script targets, files a page loads (<script src>, stylesheet, modulepreload,
+import map, worker), files a workflow runs, and files the Pages root index references. "Reachable" is a
+breadth-first walk from entry points over every edge kind. Unreached means no resolvable reference was found; it is
+a candidate signal for review, never a reason to delete. Known blind spots: paths built at run time (string
+concatenation, template literals, manifests in JSON), loops over file lists in shell, and prose mentions.
 
 Usage: python tools/explore/build.py --src CLONES --out _site/explore-code --base https://.../explore-code/
 """
 import argparse
 import collections
 import datetime
+import fnmatch
 import html
 import json
 import os
@@ -85,6 +119,9 @@ import re
 import subprocess
 import sys
 import urllib.parse
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import describe  # noqa: E402  natural descriptions (DESCRIBE-REVIEW.md)
 
 E = html.escape
 EXT = re.compile(r'\.(py|js|mjs|cjs|ts|tsx|jsx|html|htm|css|sh|ps1|bat|yml|yaml|sql|rs|go|c|cc|cpp|h|hpp|'
@@ -157,11 +194,6 @@ PY_DEF = [(re.compile(r'^\s*(?:async\s+)?def\s+([A-Za-z_]\w*)'), 'function'),
           (re.compile(r'^\s*class\s+([A-Za-z_]\w*)'), 'class')]
 SH_DEF = [(re.compile(r'^\s*(?:function\s+)?([A-Za-z_][\w-]*)\s*\(\)\s*\{'), 'function')]
 YML_DEF = [(re.compile(r'^name:\s*["\']?([^"\'#\n]{2,80})'), 'workflow')]
-JS_IMPORT = re.compile(r'''(?:^|\s)(?:import\s[^'"]*?from\s*|import\s*\(?\s*|require\(\s*)['"]([^'"]+)['"]''')
-JS_WORKER = re.compile(r'''(?:new\s+(?:Shared)?Worker\(\s*|importScripts\(\s*)['"]([^'"]+)['"]''')
-HTML_SRC = re.compile(r'''<script[^>]+src=["']([^"']+)["']''', re.I)
-HTML_CSS = re.compile(r'''<link[^>]+rel=["']?stylesheet["']?[^>]*href=["']([^"']+)["']|<link[^>]+href=["']([^"']+\.css)["']''', re.I)
-PY_IMPORT = re.compile(r'^\s*(?:from\s+([\w.]+)\s+import|import\s+([\w.]+))')
 JS_EXPORT = re.compile(r'^\s*export\s+(?:default\s+)?(?:async\s+)?(?:function\s*\*?|class|const|let|var)\s+([A-Za-z_$][\w$]*)')
 
 
@@ -467,26 +499,6 @@ def readme_summary(text):
     return trim(out, 400)
 
 
-def readme_sentences(text, cap=300):
-    """Plain sentences of a README (paragraphs and list items; code, tables and headings skipped)."""
-    _, text = front_matter(re.sub(r'<!--.*?-->', '', text, flags=re.S))
-    out, fence = [], False
-    for line in text.split('\n'):
-        s = line.strip()
-        if s.startswith(('```', '~~~')):
-            fence = not fence
-            continue
-        if fence or not s or s.startswith(('#', '|')) or line.startswith(('    ', '\t')):
-            continue
-        s = md_strip(re.sub(r'^([-*+]|\d+[.)])\s+', '', s.lstrip('>').strip()))
-        for sent in re.split(r'(?<=[.!?])\s+(?=[A-Z0-9`"(])', s):
-            if 30 <= len(sent) <= 240 and len(sent.split()) >= 5:
-                out.append(sent)
-                if len(out) >= cap:
-                    return out
-    return out
-
-
 LICENCE_RULES = [
     ('AGPL-3.0', r'GNU AFFERO GENERAL PUBLIC LICENSE'),
     ('LGPL-2.1', r'GNU LESSER GENERAL PUBLIC LICENSE[\s\S]{0,200}Version 2\.1'),
@@ -626,7 +638,7 @@ def essay_html(es):
 # ---------------------------------------------------------------- reading
 def scan(src, leaks):
     files, left = [], collections.Counter()
-    seen = set()
+    seen = {}
     metas = {}
     for repo_dir in sorted(os.listdir(src), key=str.lower):
         d = os.path.join(src, repo_dir)
@@ -697,7 +709,7 @@ def scan(src, leaks):
                 if s and leaks(s):
                     s = ''
                 meta['readmes'][folder] = (path, s)
-                meta.setdefault('readme_sentences', {})[folder] = readme_sentences(text)
+                meta.setdefault('readme_sentences', {})[folder] = describe.readme_sentences(text)
             elif kind == 'cname':
                 cn = text.strip().split('\n')[0].strip()
                 if re.match(r'^[a-z0-9.-]+\.[a-z]{2,}$', cn, re.I):
@@ -717,9 +729,12 @@ def scan(src, leaks):
                 left['not fetched'] += 1
                 continue
             n = len(data)
-            if sha in seen or b'\0' in data[:8000]:
+            if sha in seen:
+                meta.setdefault('dups', {})[path] = seen[sha]  # same blob kept once elsewhere; edges follow it
                 continue
-            seen.add(sha)
+            if b'\0' in data[:8000]:
+                continue
+            seen[sha] = (repo, path)
             lines = data.decode('utf-8', 'replace').split('\n')
             if lines and lines[-1] == '':
                 lines.pop()
@@ -815,28 +830,6 @@ def capability_of(path, lines):
     return clean_comment(' '.join(cm)) if cm else ''
 
 
-def imports_of(path, lines):
-    e = ext(path)
-    out = []
-    text = '\n'.join(lines[:400])
-    if e in JSX:
-        out += JS_IMPORT.findall(text) + JS_WORKER.findall(text)
-        if e in ('html', 'htm'):
-            out += HTML_SRC.findall(text)
-            out += [a or b for a, b in HTML_CSS.findall(text)]
-    elif e == 'py':
-        for line in lines[:200]:
-            m = PY_IMPORT.match(line)
-            if m:
-                out.append(m.group(1) or m.group(2))
-    seen, res = set(), []
-    for x in out:
-        if x not in seen and len(x) < 200:
-            seen.add(x)
-            res.append(x)
-    return res
-
-
 def exports_of(path, lines, defs):
     e = ext(path)
     if e in JSX:
@@ -886,35 +879,707 @@ def topic_of(f):
     return 'web-apps'
 
 
-def resolve_import(f, spec, by_path):
-    """An import resolved to another file in the same repository, or None."""
-    if f['path'].endswith('.py'):
+# ---------------------------------------------------------------- references (edges), evidence only
+# Every edge is (from file, to file, kind, via). Kinds, each found by its own expression below:
+EDGE_KINDS = [
+    # kind              used-by verb        label                     where it is read
+    ('import',          'imported by',      'import',                 'JS/TS static import/export-from; Python import / from-import'),
+    ('python-relative', 'imported by',      'relative import',        'Python from . import x / from .x import y'),
+    ('sys-path',        'imported by',      'sys.path import',        'Python import found through a sys.path.insert/append dir'),
+    ('require',         'required by',      'require',                "JS require('./x')"),
+    ('dynamic-import',  'imported by',      'dynamic import',         "JS import('./x')"),
+    ('url-import-meta', 'referenced by',    'new URL import.meta.url', "JS new URL('./x', import.meta.url)"),
+    ('worker',          'started by',       'worker',                 'new Worker / SharedWorker / importScripts / serviceWorker.register'),
+    ('script-src',      'loaded by',        'script src',             '<script src>, el.src = "x.js"'),
+    ('stylesheet',      'loaded by',        'stylesheet',             '<link rel=stylesheet href>, CSS @import'),
+    ('modulepreload',   'preloaded by',     'modulepreload',          '<link rel=modulepreload|preload|prefetch href>'),
+    ('import-map',      'mapped by',        'import map',             '<script type=importmap> imports/scopes targets'),
+    ('iframe',          'embedded by',      'iframe',                 '<iframe src>, <frame src>'),
+    ('link',            'linked from',      'link',                   '<a href>, meta refresh, location.href = / window.open( to a same-site page'),
+    ('fetch',           'fetched by',       'fetch',                  "fetch('x.js|.mjs|.json|.html'), relative or estate URL"),
+    ('estate-url',      'named by URL in',  'estate URL',             'any other absolute URL into the estate (Pages, CNAME host, raw, jsDelivr, GitHub blob)'),
+    ('comment-url',     'mentioned in',     'comment link',           'an estate URL found only inside comments or docstrings (a mention, not a load: '
+                                                                          'kept in "edges", never in imports/dependents or reachability)'),
+    ('script-call',     'run by',           'script call',            'python/node/bash x in shell, Python subprocess, child_process, package.json scripts'),
+    ('workflow-run',    'run by',           'workflow run',           'GitHub workflow run: lines (python x.py, node x.mjs, bash x.sh, ./x.sh) and local uses:'),
+]
+EDGE_VERB = {k: v for k, v, l, d in EDGE_KINDS}
+EDGE_LABEL = {k: l for k, v, l, d in EDGE_KINDS}
+# via: how the target was found. '' = the path as written; 'url' = an absolute estate URL; 'index' = a
+# directory URL resolved to folder/index.html; 'family' = the path names an older timestamped version, mapped
+# to the kept newest member; 'duplicate' = the path holds a blob kept once elsewhere; 'pages-root' = resolved
+# against the repository's Pages root, not the file's folder; 'root' = a script path resolved from the
+# repository root. Joined with '+' when more than one applies.
+EXT_KINDS = ('import', 'python-relative', 'require', 'dynamic-import', 'worker', 'script-src', 'stylesheet',
+             'modulepreload', 'import-map')  # unresolved specs of these kinds are listed as external uses
+Q = r'''['"`]'''
+JS_STATIC = re.compile(r'''(?m)^[ \t]*(?:import|export)\s+(?:[^'"`;()]*?\sfrom\s*)?['"]([^'"\n]+)['"]''')
+JS_DYN = re.compile(r'''(?<![\w.$])import\(\s*['"`]([^'"`\n$]+)['"`]\s*[,)]''')
+JS_REQ = re.compile(r'''(?<![\w.$])require\(\s*['"]([^'"\n]+)['"]\s*\)''')
+JS_URL = re.compile(r'''new\s+URL\(\s*['"`]([^'"`\n$]+)['"`]\s*,\s*import\.meta\.url''')
+JS_WORK = re.compile(r'''(?:new\s+(?:Shared)?Worker\(\s*|importScripts\(\s*|serviceWorker\.register\(\s*)['"`]([^'"`\n$]+)['"`]''')
+JS_SRCSET = re.compile(r'''\.src\s*=\s*['"`]([^'"`\n$]+\.m?js(?:\?[^'"`]*)?)['"`]''')
+JS_FETCH = re.compile(r'''(?<![\w.$])fetch\(\s*['"`]([^'"`\n$]+)['"`]''')
+JS_NAV = re.compile(r'''(?:location(?:\.href)?\s*=|location\.(?:assign|replace)\(|window\.open\()\s*['"`]([^'"`\n$]+)['"`]''')
+HTML_TAG = re.compile(r'''<(script|link|iframe|frame|a|area)\b([^>]*)>''', re.I)
+HTML_ATTR = re.compile(r'''([\w:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))''')
+HTML_IMAPS = re.compile(r'''<script[^>]*type=["']?importmap["']?[^>]*>(.*?)</script>''', re.I | re.S)
+HTML_REFRESH = re.compile(r'''<meta[^>]+http-equiv=["']?refresh["']?[^>]*content=["'][^"']*url=([^"'>\s]+)''', re.I)
+CSS_IMPORT = re.compile(r'''@import\s+(?:url\(\s*)?['"]?([^'")\s;]+)''')
+PY_FROM = re.compile(r'^\s*from\s+(\.*)([\w.]*)\s+import\s+(.+)$')
+PY_IMP = re.compile(r'^\s*import\s+([\w.]+(?:\s+as\s+\w+)?(?:\s*,\s*[\w.]+(?:\s+as\s+\w+)?)*)\s*(?:#.*)?$')
+PY_SYSPATH = re.compile(r'sys\.path\.(?:insert\(\s*-?\d+\s*,|append\()\s*(.+?)\)\s*(?:#.*)?$')
+PY_ASSIGN = re.compile(r'^([A-Za-z_]\w*)\s*=\s*(.+?)\s*(?:#.*)?$')
+SCRIPT_EXT = r'(?:py|m?js|cjs|ts|sh|ps1|bat|R|rb)'
+CMD = re.compile(r'''(?:^|[\s;&|('"`\[=]|run:\s*)(?:python3?(?:\.\d+)?|py|node|deno\s+run|bash|sh|zsh|pwsh|powershell'''
+                 r'''(?:\s+-File)?|Rscript|ruby|tsx|ts-node|npx\s+(?:tsx|ts-node))\s+(?:-[\w-]+(?:=\S+)?\s+)*['"]?'''
+                 r'''([\w./$*{][\w./{}$*-]*?\.''' + SCRIPT_EXT + r''')(?![\w.])''')
+# Test runners that discover files by their documented default rules: pytest (test_*.py, *_test.py, conftest.py),
+# python -m unittest [discover -s DIR -p PATTERN] (test*.py), node --test (*.test.js, test-*.js, test/ folders, ...).
+TEST_RUN = re.compile(r'''(?:^|[\s;&|('"`]|run:\s*)(?:python3?(?:\.\d+)?\s+-m\s+)?(pytest|unittest|py_compile|node\s+--test)(?![\w=<>.-])([^;&|\n#]*)''')
+CMD_MOD = re.compile(r'''(?:^|[\s;&|('"`])python3?(?:\.\d+)?\s+-m\s+([A-Za-z_][\w.]*)''')
+CMD_EXEC = re.compile(r'''(?:^|[\s;&|('"`]|run:\s*)(\.{1,2}/[\w./-]+\.(?:sh|py|mjs|js|ps1))\b''')
+PY_SUB = re.compile(r'''(?:['"](?:python3?|node|bash|sh)['"]|sys\.executable)\s*,\s*(?:['"]-[\w-]+['"]\s*,\s*)*'''
+                    r'''(?:str\()?[^,\]\n]*?['"]([\w./-]+\.(?:py|m?js|sh))['"]''')
+SH_HERE = re.compile(r'''^\s*(?:export\s+|local\s+|readonly\s+)?([A-Za-z_]\w*)=["']?\$\((?:cd\s+)?["']?\$\(dirname\s''', re.M)
+SH_ENV = re.compile(r'''^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*[:=]\s*['"]?([\w./-]+\.''' + SCRIPT_EXT + r''')['"]?\s*$''', re.M)
+CMD_VAR = re.compile(r'''(?:python3?|node|bash|sh|pwsh)\s+(?:-[\w-]+\s+)*["']?\$(?:\{\{\s*env\.(\w+)\s*\}\}|\{?(\w+)\}?)["']?(?:\s|$)''')
+STR_PATH = re.compile(r'''['"`]((?:\.{1,2}/)?[\w.-]+(?:/[\w.-]+)*\.''' + SCRIPT_EXT + r''')['"`]''')
+WF_USES = re.compile(r'''^\s*-?\s*uses:\s*['"]?(\./[\w./-]+)''', re.M)
+WF_WD = re.compile(r'''working-directory:\s*['"]?([\w./-]+)''')
+CD_RX = re.compile(r'''(?:^|[;&|]\s*|\s)cd\s+['"]?([\w./-]+)['"]?\s*(?:&&|;)''')
+
+
+def _attrs(s):
+    return {m.group(1).lower(): next(g for g in m.groups()[1:] if g is not None) for m in HTML_ATTR.finditer(s)}
+
+
+def _python_refs(lines):
+    out = []
+    i, n = 0, len(lines)
+    while i < n:
+        line = lines[i]
+        i += 1
+        if 'import' not in line or len(line) > 400:
+            continue
+        m = PY_FROM.match(line)
+        if m:
+            names = m.group(3)
+            if names.strip().startswith('(') and ')' not in names:
+                while i < n and ')' not in names:
+                    names += ' ' + lines[i]
+                    i += 1
+            names = [w.split(' as ')[0].strip() for w in re.sub(r'#[^\n]*', '', names).strip('() \\').split(',')]
+            names = tuple(w for w in names if re.match(r'^[A-Za-z_]\w*$', w))
+            dots, mod = m.group(1), m.group(2)
+            out.append(('python-relative' if dots else 'import', dots + mod, names))
+            continue
+        m = PY_IMP.match(line)
+        if m:
+            for part in m.group(1).split(','):
+                out.append(('import', part.split(' as ')[0].strip(), ()))
+    return out
+
+
+def _split_top(s, sep):
+    parts, depth, cur, q = [], 0, '', None
+    i = 0
+    while i < len(s):
+        c = s[i]
+        if q:
+            cur += c
+            if c == q:
+                q = None
+        elif c in '\'"':
+            q = c
+            cur += c
+        elif c in '([{':
+            depth += 1
+            cur += c
+        elif c in ')]}':
+            depth -= 1
+            cur += c
+        elif depth == 0 and s.startswith(sep, i):
+            parts.append(cur)
+            cur = ''
+            i += len(sep)
+            continue
+        else:
+            cur += c
+        i += 1
+    parts.append(cur)
+    return [p.strip() for p in parts]
+
+
+def py_path_expr(expr, env, fpath, depth=0):
+    """A repository-relative path for a simple Python path expression (Path(__file__).resolve().parents[1] / "x",
+    os.path.join(os.path.dirname(__file__), '..', 'src'), HERE, str(ROOT / "scripts")), or None."""
+    if depth > 12:
+        return None
+    e = re.sub(r'\.(?:resolve|absolute|expanduser)\(\)', '', expr.strip())
+    m = re.match(r'^[rbuf]?([\'"])(.*)\1$', e)
+    if m:
+        return ('lit', m.group(2))
+    if e == '__file__':
+        return ('path', fpath)
+    if re.match(r'^[A-Za-z_]\w*$', e):
+        return env.get(e)
+    parts = _split_top(e, '/')
+    if len(parts) > 1:
+        base = py_path_expr(parts[0], env, fpath, depth + 1)
+        if not base or base[0] != 'path':
+            return None
+        p = base[1]
+        for x in parts[1:]:
+            v = py_path_expr(x, env, fpath, depth + 1)
+            if not v:
+                return None
+            p = posixpath.join(p, v[1])
+        return ('path', posixpath.normpath(p))
+    m = re.match(r'^(.*)\.parent$', e)
+    if m:
+        v = py_path_expr(m.group(1), env, fpath, depth + 1)
+        return ('path', posixpath.dirname(v[1])) if v and v[0] == 'path' else None
+    m = re.match(r'^(.*)\.parents\[(\d+)\]$', e)
+    if m:
+        v = py_path_expr(m.group(1), env, fpath, depth + 1)
+        if not v or v[0] != 'path':
+            return None
+        p = v[1]
+        for _ in range(int(m.group(2)) + 1):
+            p = posixpath.dirname(p)
+        return ('path', p)
+    m = re.match(r'^([\w.]+)\((.*)\)$', e, re.S)
+    if m:
+        fn, args = m.group(1), _split_top(m.group(2), ',')
+        if fn in ('str', 'Path', 'pathlib.Path', 'os.path.abspath', 'os.path.realpath', 'os.fspath', 'os.path.normpath') and len(args) == 1:
+            return py_path_expr(args[0], env, fpath, depth + 1)
+        if fn == 'os.path.dirname' and len(args) == 1:
+            v = py_path_expr(args[0], env, fpath, depth + 1)
+            return ('path', posixpath.dirname(v[1])) if v and v[0] == 'path' else None
+        if fn in ('os.path.join', 'Path', 'pathlib.Path') and len(args) > 1:
+            vs = [py_path_expr(a, env, fpath, depth + 1) for a in args]
+            if not all(vs) or vs[0][0] != 'path':
+                return None
+            return ('path', posixpath.normpath(posixpath.join(*[v[1] for v in vs])))
+    return None
+
+
+def python_syspath_dirs(path, lines):
+    """Repository-relative folders added to sys.path by this file (only those the expression evaluator can follow)."""
+    env, dirs = {}, []
+    text_has = any('sys.path' in l for l in lines)
+    if not text_has:
+        return dirs
+    for line in lines:
+        if len(line) > 300:
+            continue
+        m = PY_ASSIGN.match(line)
+        if m and m.group(1) != 'sys':
+            v = py_path_expr(m.group(2), env, path)
+            if v:
+                env[m.group(1)] = v
+            continue
+        m = PY_SYSPATH.search(line)
+        if m:
+            v = py_path_expr(m.group(1), env, path)
+            if v and v[0] == 'path':
+                d = posixpath.normpath(v[1]) if v[1] else ''
+                d = '' if d == '.' else d
+                if not d.startswith('..') and not d.startswith('/') and d not in dirs:
+                    dirs.append(d)
+    return dirs
+
+
+def refs_of(path, lines):
+    """Every reference this file makes, as (kind, spec, extra). Read over the whole file."""
+    e = ext(path)
+    out = []
+    text = '\n'.join(lines)
+    low = text.lower()
+    if e == 'py':
+        out += _python_refs(lines)
+        if 'subprocess' in low or 'sys.executable' in low or 'os.system' in low or 'python' in low:
+            out += [('script-call', s, ()) for s in PY_SUB.findall(text)]
+            out += [('script-call', s, ()) for s in CMD.findall(text)]
+    if (e == 'py' and ('subprocess' in low or 'os.system' in low)) or \
+            (e in JSX and ('child_process' in low or 'spawnsync' in low or 'execfile' in low)):
+        # a file that starts processes and names a script path in a string: that script is run by it
+        out += [('script-call', 'string:' + s, ()) for s in STR_PATH.findall(text)
+                if ('/' in s or e == 'py') and (e != 'py' or s.endswith(('.py', '.sh')))]  # Python runs .py/.sh
+    if e in JSX:
+        if 'import' in low or 'export' in low:
+            out += [('import', s, ()) for s in JS_STATIC.findall(text)]
+            out += [('dynamic-import', s, ()) for s in JS_DYN.findall(text)]
+        if 'require(' in low:
+            out += [('require', s, ()) for s in JS_REQ.findall(text)]
+            if 'child_process' in low or 'exec' in low or 'spawn' in low:
+                out += [('script-call', s, ()) for s in CMD.findall(text)]
+        if 'import.meta' in low:
+            out += [('url-import-meta', s, ()) for s in JS_URL.findall(text)]
+        if 'worker' in low or 'importscripts' in low:
+            out += [('worker', s, ()) for s in JS_WORK.findall(text)]
+        if '.src' in low:
+            out += [('script-src', s, ()) for s in JS_SRCSET.findall(text)]
+        if 'fetch(' in low:
+            out += [('fetch', s, ()) for s in JS_FETCH.findall(text)]
+        if 'location' in low or 'window.open' in low:
+            out += [('link', s, ()) for s in JS_NAV.findall(text)]
+    if e in ('html', 'htm', 'vue', 'svelte'):
+        for m in HTML_TAG.finditer(text):
+            tag, a = m.group(1).lower(), _attrs(m.group(2))
+            if tag == 'script' and a.get('src'):
+                out.append(('script-src', a['src'], ()))
+            elif tag == 'link' and a.get('href'):
+                rel = (a.get('rel') or '').lower()
+                if 'stylesheet' in rel or a['href'].split('?')[0].lower().endswith('.css'):
+                    out.append(('stylesheet', a['href'], ()))
+                elif any(r in rel for r in ('modulepreload', 'preload', 'prefetch')):
+                    out.append(('modulepreload', a['href'], ()))
+            elif tag in ('iframe', 'frame') and a.get('src'):
+                out.append(('iframe', a['src'], ()))
+            elif tag in ('a', 'area') and a.get('href'):
+                out.append(('link', a['href'], ()))
+        for m in HTML_IMAPS.finditer(text):
+            try:
+                im = json.loads(m.group(1))
+            except ValueError:
+                continue
+            vals = list((im.get('imports') or {}).values())
+            for sc in (im.get('scopes') or {}).values():
+                if isinstance(sc, dict):
+                    vals += list(sc.values())
+            out += [('import-map', v, ()) for v in vals if isinstance(v, str)]
+        out += [('link', s, ()) for s in HTML_REFRESH.findall(text)]
+    if e in ('css', 'html', 'htm') and '@import' in low:
+        out += [('stylesheet', s, ()) for s in CSS_IMPORT.findall(text)]
+    workflow = path.startswith('.github/workflows/') and e in ('yml', 'yaml')
+    if workflow or e in ('sh', 'ps1', 'bat') or (e in ('yml', 'yaml') and path.startswith('.github/')):
+        kind = 'workflow-run' if path.startswith('.github/') else 'script-call'
+        wds = WF_WD.findall(text) if workflow else []
+        # Variables: HERE=$(dirname "$0") style folders mean the script's own folder; NAME: path.mjs / NAME=path.py
+        # values are substituted where a command runs "$NAME".
+        here_vars = set(SH_HERE.findall(text))
+        env = dict(SH_ENV.findall(text))
+        for line in lines:
+            if len(line) > 600:
+                continue
+            cds = CD_RX.findall(line)
+            specs = CMD.findall(line) + CMD_EXEC.findall(line)
+            specs += [env[a or b] for a, b in CMD_VAR.findall(line) if (a or b) in env]
+            for s in specs:
+                m = re.match(r'^\$\{?(\w+)\}?/(.+)$', s) or re.match(r'^\$\(dirname\s+"?\$(?:0|\{?BASH_SOURCE(?:\[0\])?\}?)"?\)/(.+)$', s)
+                if m and (m.lastindex == 1 or m.group(1) in here_vars):
+                    s = 'filedir:' + m.group(m.lastindex)
+                out.append((kind, s, tuple(cds + wds)))
+            for s in CMD_MOD.findall(line):
+                if s not in ('pytest', 'unittest', 'py_compile'):
+                    out.append((kind, 'python-module:' + s, tuple(cds + wds)))
+            for m in TEST_RUN.finditer(line):
+                if not re.search(r'\b(?:install|uninstall)\b', line[:m.start()]):  # pip install pytest is not a run
+                    out.append((kind, 'discover:%s:%s' % (m.group(1).split()[0], m.group(2).strip()), tuple(cds + wds)))
+        if kind == 'workflow-run':
+            out += [(kind, s, ()) for s in WF_USES.findall(text)]
+    seen, res = set(), []
+    for r in out:
+        if r[:2] not in seen and 0 < len(r[1]) < 300:
+            seen.add(r[:2])
+            res.append(r)
+    return res
+
+
+COMMENT_RX = {
+    'c': re.compile(r'/\*[\s\S]*?\*/|(?<![:\w\'"`\\/])//[^\n]*'),
+    'html': re.compile(r'<!--[\s\S]*?-->'),
+    'py': re.compile(r'(?:^|(?<=\s))#[^\n]*|"""[\s\S]*?"""|\'\'\'[\s\S]*?\'\'\''),
+    'hash': re.compile(r'(?:^|(?<=\s))#[^\n]*'),
+}
+
+
+def comment_spans(path, text):
+    """Sorted (start, end) character spans of comments (and Python docstrings / triple-quoted strings)."""
+    e = ext(path)
+    rxs = []
+    if e in JSX or e == 'css':
+        rxs.append(COMMENT_RX['c'])
+    if e in ('html', 'htm', 'vue', 'svelte'):
+        rxs.append(COMMENT_RX['html'])
+    if e == 'py':
+        rxs.append(COMMENT_RX['py'])
+    if e in ('sh', 'yml', 'yaml', 'toml', 'r', 'rb', 'ps1'):
+        rxs.append(COMMENT_RX['hash'])
+    spans = []
+    for rx in rxs:
+        spans += [m.span() for m in rx.finditer(text)]
+    return sorted(spans)
+
+
+def in_spans(spans, pos):
+    import bisect
+    k = bisect.bisect_right(spans, (pos, float('inf'))) - 1
+    return k >= 0 and spans[k][0] <= pos < spans[k][1]
+
+
+class Resolver:
+    """Resolves references to estate files (any repository) by path, estate URL, directory index, timestamp
+    family (older version -> kept newest member) and duplicate blob (path -> the copy kept elsewhere)."""
+
+    def __init__(self, files, metas):
+        self.files = files
+        self.by_path = {(f['repo'], f['path']): i for i, f in enumerate(files)}
+        self.fam = {}
+        for i, f in enumerate(files):
+            if STAMP.search(f['path']):
+                self.fam[(f['repo'], STAMP.sub('#', f['path']))] = i
+        self.dups = {}
+        for r, m in metas.items():
+            for p, tgt in (m.get('dups') or {}).items():
+                self.dups[(r, p)] = tgt
+        self.listing = collections.defaultdict(list)
+        for i, f in enumerate(files):
+            self.listing[f['repo']].append((f['path'], i))
+        self.repos = {r.lower(): r for r in metas}
+        self.hosts = {'globalgrid2050.com': 'globalgrid2050', 'www.globalgrid2050.com': 'globalgrid2050'}
+        for r, m in metas.items():
+            if m.get('cname'):
+                self.hosts[m['cname'].lower()] = r
+                self.hosts['www.' + m['cname'].lower()] = r
+        self.hosts = {h: r for h, r in self.hosts.items() if r in metas}
+        self.pages_root = {}
+        for r in metas:
+            self.pages_root[r] = 'docs' if (r, 'index.html') not in self.by_path and (r, 'docs/index.html') in self.by_path else ''
+        hosts = '|'.join(re.escape(h) for h in sorted(self.hosts, key=len, reverse=True))
+        self.url_rx = re.compile(r'''https?://(?:ventusltd\.github\.io/|raw\.githubusercontent\.com/ventusltd/|'''
+                                 r'''cdn\.jsdelivr\.net/gh/ventusltd/|github\.com/ventusltd/''' +
+                                 ((r'|(?:%s)(?=[/\'"`\s)<]|$)' % hosts) if hosts else '') +
+                                 r''')[^\s'"`)<>\]\\{}$|*]*''', re.I)
+
+    def lookup(self, repo, p, depth=0):
+        """(index, via) for repository path p (no leading slash; '' or a trailing slash means a folder)."""
+        folder = p == '' or p.endswith('/')
+        p = posixpath.normpath(p) if p not in ('', '/') else ''
+        p = '' if p == '.' else p
+        if p.startswith('..') or p.startswith('/'):
+            return None
+        cands = [] if folder else [p, p + '.js', p + '.mjs', p + '.ts', p + '/index.js']
+        for c in cands:
+            if (repo, c) in self.by_path:
+                return self.by_path[(repo, c)], ''
+        for c in ([p + '/index.html', p + '/index.htm'] if p else ['index.html', 'index.htm']):
+            if (repo, c) in self.by_path:
+                return self.by_path[(repo, c)], 'index'
+        for c in cands[:3]:
+            if STAMP.search(c) and (repo, STAMP.sub('#', c)) in self.fam:
+                return self.fam[(repo, STAMP.sub('#', c))], 'family'
+        if depth < 3:
+            for c in cands[:1]:
+                if (repo, c) in self.dups:
+                    r2, p2 = self.dups[(repo, c)]
+                    hit = self.lookup(r2, p2, depth + 1)
+                    if hit:
+                        return hit[0], '+'.join(x for x in ('duplicate', hit[1]) if x)
+        return None
+
+    def url(self, u):
+        """(repo, path) for an absolute URL into the estate, or None."""
+        try:
+            s = urllib.parse.urlsplit(u.strip())
+        except ValueError:
+            return None
+        host = (s.hostname or '').lower()
+        parts = [urllib.parse.unquote(x) for x in s.path.split('/')]
+        trail = s.path.endswith('/')
+        parts = [x for x in parts if x]
+        repo, rest = None, None
+        if host == 'ventusltd.github.io' and parts:
+            repo, rest = self.repos.get(parts[0].lower()), parts[1:]
+        elif host in self.hosts:
+            repo, rest = self.hosts[host], parts
+        elif host == 'raw.githubusercontent.com' and len(parts) >= 3 and parts[0].lower() == 'ventusltd':
+            repo = self.repos.get(parts[1].lower())
+            rest = parts[5:] if parts[2] == 'refs' and len(parts) > 4 and parts[3] in ('heads', 'tags') else parts[3:]
+        elif host == 'cdn.jsdelivr.net' and len(parts) >= 3 and parts[0] == 'gh' and parts[1].lower() == 'ventusltd':
+            repo, rest = self.repos.get(parts[2].split('@')[0].lower()), parts[3:]
+        elif host in ('github.com', 'www.github.com') and len(parts) >= 5 and parts[0].lower() == 'ventusltd' \
+                and parts[2] in ('blob', 'raw'):
+            repo, rest = self.repos.get(parts[1].lower()), parts[4:]
+            trail = False
+            if not rest:
+                return None
+        if not repo:
+            return None
+        return repo, '/'.join(rest) + ('/' if trail and rest else '')
+
+    def resolve_url(self, u):
+        t = self.url(u)
+        if not t:
+            return None
+        repo, p = t
+        hit = self.lookup(repo, p)
+        if not hit and self.pages_root.get(repo):
+            hit = self.lookup(repo, posixpath.join(self.pages_root[repo], p) + ('/' if p.endswith('/') else ''))
+        if hit:
+            return hit[0], '+'.join(x for x in ('url', hit[1]) if x)
+        return None
+
+    def resolve_path(self, f, spec, kind):
+        """A path or URL written in file f -> (index, via) or None."""
+        spec = spec.strip()
+        if not spec or spec.startswith(('#', 'data:', 'mailto:', 'javascript:', 'tel:')):
+            return None
+        if re.match(r'^(?:https?:)?//', spec, re.I):
+            return self.resolve_url('https:' + spec if spec.startswith('//') else spec)
+        if re.match(r'^[a-z][a-z0-9+.-]*:', spec, re.I) or '${' in spec or '{{' in spec:
+            return None
+        path_part = urllib.parse.unquote(spec.split('#')[0].split('?')[0])
+        if not path_part:
+            return None
+        repo = f['repo']
+        if path_part.startswith('/'):
+            segs = path_part.lstrip('/').split('/', 1)
+            if repo in self.hosts.values():
+                cands = [(repo, path_part.lstrip('/'))]
+            elif segs[0].lower() == repo.lower():
+                cands = [(repo, segs[1] if len(segs) > 1 else '')]
+            elif segs[0].lower() in self.repos:
+                cands = [(self.repos[segs[0].lower()], segs[1] if len(segs) > 1 else '')]
+            else:
+                cands = [(repo, path_part.lstrip('/'))]
+            for r, p in cands:
+                hit = self.lookup(r, p + ('/' if path_part.endswith('/') and p else ''))
+                if hit:
+                    return hit
+            return None
+        if not path_part.startswith('.'):
+            bare_is_package = kind in ('import', 'require', 'dynamic-import') and ext(f['path']) not in ('html', 'htm')
+            if bare_is_package:
+                return None
+        base = posixpath.dirname(f['path'])
+        trail = '/' if path_part.endswith('/') else ''
+        hit = self.lookup(repo, posixpath.join(base, path_part) + trail)
+        if hit:
+            return hit
+        doc_relative = kind in ('script-src', 'stylesheet', 'modulepreload', 'iframe', 'link', 'fetch', 'worker', 'import-map')
+        root = self.pages_root.get(repo, '')
+        if doc_relative and base != root:
+            hit = self.lookup(repo, posixpath.join(root, path_part) + trail)
+            if hit:
+                return hit[0], '+'.join(x for x in ('pages-root', hit[1]) if x)
+        return None
+
+    def resolve_python(self, f, spec, names, syspath):
+        """Python module spec (dots + dotted name) and imported names -> list of (index, via, kind)."""
+        out = []
         dots = len(spec) - len(spec.lstrip('.'))
-        cand = spec.lstrip('.').replace('.', '/')
+        mod = spec.lstrip('.').replace('.', '/')
+        repo = f['repo']
         base = posixpath.dirname(f['path'])
         for _ in range(max(0, dots - 1)):
             base = posixpath.dirname(base)
-        cands = [posixpath.join(base, cand + '.py'), posixpath.join(base, cand, '__init__.py')] if cand else \
-            [posixpath.join(base, '__init__.py')]
-        if not dots:
-            cands += [cand + '.py', posixpath.join(cand, '__init__.py')]
-        for c in cands:
-            if (f['repo'], c) in by_path:
-                return by_path[(f['repo'], c)]
-        return None
-    spec = spec.split('?')[0].split('#')[0]
-    if not spec or spec.startswith('//') or re.match(r'^[a-z][a-z0-9+.-]*:', spec, re.I):
-        return None
-    if not spec.startswith(('.', '/')):
-        # In HTML a bare src/href is a relative path; in JS it names a package.
-        if ext(f['path']) not in ('html', 'htm'):
+
+        def mod_in(d, m):
+            for c in ([posixpath.join(d, m + '.py'), posixpath.join(d, m, '__init__.py')] if m else
+                      [posixpath.join(d, '__init__.py')]):
+                c = posixpath.normpath(c)
+                if (repo, c) in self.by_path:
+                    return self.by_path[(repo, c)]
+                if STAMP.search(c) and (repo, STAMP.sub('#', c)) in self.fam:
+                    return self.fam[(repo, STAMP.sub('#', c))]
             return None
-        spec = './' + spec
-    target = posixpath.normpath(posixpath.join(posixpath.dirname(f['path']), spec)) if spec.startswith('.') else spec.lstrip('/')
-    for c in (target, target + '.js', target + '.mjs', target + '.ts', target + '/index.js'):
-        if (f['repo'], c) in by_path:
-            return by_path[(f['repo'], c)]
-    return None
+        roots = [(base, '')] if dots else [(base, ''), ('', '')] + [(d, 'sys-path') for d in syspath]
+        kind = 'python-relative' if dots else 'import'
+        for d, how in roots:
+            found = []
+            pkg = posixpath.join(d, mod) if mod else d
+            for n in names:  # from pkg import submodule
+                j = mod_in(pkg, n)
+                if j is not None:
+                    found.append(j)
+            j = mod_in(d, mod) if mod else None
+            if j is not None:
+                found.append(j)
+            if not found and not mod and dots:
+                j = mod_in(d, '')
+                if j is not None:
+                    found.append(j)
+            if found:
+                return [(j, '', how or kind) for j in found]
+        return out
+
+    def discover(self, f, spec, bases):
+        """Files a test runner collects: [(index, via)]. Paths given on the command line narrow the search; with
+        none, the repository root (or the cd / working-directory folder) is searched."""
+        _, tool, args = spec.split(':', 2)
+        toks = args.split()
+        repo = f['repo']
+        if tool == 'unittest':
+            if 'discover' in toks:
+                d, pat = '.', 'test*.py'
+                for k, v in zip(toks, toks[1:]):
+                    if k in ('-s', '--start-directory'):
+                        d = v
+                    elif k in ('-p', '--pattern'):
+                        pat = v
+                rules, paths = [lambda n, pat=pat.strip('\'"'): fnmatch.fnmatch(n, pat)], [d]
+            else:
+                mods = [t for t in toks if not t.startswith('-')]
+                if not mods:
+                    rules, paths = [lambda n: fnmatch.fnmatch(n, 'test*.py')], ['.']
+                else:
+                    out = []
+                    for m in mods:
+                        p = m if m.endswith('.py') else m.replace('.', '/') + '.py'
+                        hit = self.resolve_script(f, p, bases)
+                        if hit:
+                            out.append((hit[0], 'discover'))
+                    return out
+        elif tool == 'py_compile':  # python -m py_compile a.py b.py: those files, checked by the workflow
+            out = []
+            for t in toks:
+                hit = self.resolve_script(f, t, bases) if t.endswith('.py') else None
+                if hit:
+                    out.append((hit[0], 'discover'))
+            return out
+        elif tool == 'pytest':
+            rules = [lambda n: fnmatch.fnmatch(n, 'test_*.py') or fnmatch.fnmatch(n, '*_test.py') or n == 'conftest.py']
+            skip = False
+            paths = []
+            for t in toks:
+                if skip:
+                    skip = False
+                    continue
+                if t in ('-k', '-m', '-p', '-c', '-o', '--rootdir', '--maxfail', '--tb', '--junitxml', '--cov', '-n'):
+                    skip = True
+                    continue
+                if not t.startswith('-') and '=' not in t and not t.startswith(('"', "'")):
+                    paths.append(t.split('::')[0])
+            paths = paths or ['.']
+        else:  # node --test
+            rules = [lambda n: re.match(r'^(?:test|.*[.\-_]test|test[\-_].*)\.[cm]?js$', n) is not None]
+            paths = [t.strip('\'"') for t in toks if not t.startswith('-')] or ['.']
+        out = []
+        for b in ([''] + list(bases)):
+            for p in paths:
+                p = posixpath.normpath(posixpath.join(b, p))
+                if p.startswith('..'):
+                    continue
+                p = '' if p == '.' else p
+                for path, i in self.listing[repo]:
+                    if path == p or (any(c in p for c in '*?[') and fnmatch.fnmatch(path, p)):
+                        out.append((i, 'discover'))
+                    elif (not p or path.startswith(p + '/')) and (
+                            any(r(path.rsplit('/', 1)[-1]) for r in rules) or
+                            (tool == 'node' and re.search(r'(?:^|/)test/[^/]*\.[cm]?js$', path[len(p):].lstrip('/')))):
+                        out.append((i, 'discover'))
+            if out:
+                break
+        return out
+
+    def resolve_script(self, f, spec, bases):
+        """A script path in a command line -> (index, via) or None. Repository root first (workflows and most
+        commands run there), then the folders named by cd / working-directory, then the file's own folder."""
+        repo = f['repo']
+        if spec.startswith('python-module:'):
+            m = spec.split(':', 1)[1].replace('.', '/')
+            for c in (m + '.py', m + '/__main__.py', m + '/__init__.py'):
+                if (repo, c) in self.by_path:
+                    return self.by_path[(repo, c)], 'root'
+            return None
+        if spec.startswith('filedir:'):
+            p = posixpath.normpath(posixpath.join(posixpath.dirname(f['path']), spec[8:]))
+            hit = self.lookup(repo, p) if not p.startswith('..') else None
+            return (hit[0], 'shell-dir') if hit and not hit[1] else None
+        string = spec.startswith('string:')
+        if string:
+            spec = spec[7:]
+        if '$' in spec or '{' in spec:
+            return None
+        spec = spec.strip('\'"')
+        if '*' in spec:  # a glob such as tools/*/proof.mjs: every estate file it matches (first hit returned here)
+            hits = self.glob(f, spec, bases)
+            return hits[0] if hits else None
+        if spec.startswith('/'):
+            return None
+        tries = [('', 'root')] + [(b, 'root') for b in bases] + [(posixpath.dirname(f['path']), '')]
+        if string:
+            tries = [(b, 'string' if not v else v + '+string') for b, v in tries]
+        for b, via in tries:
+            p = posixpath.normpath(posixpath.join(b, spec))
+            if p.startswith('..'):
+                continue
+            if (repo, p) in self.by_path:
+                return self.by_path[(repo, p)], via
+            if STAMP.search(p) and (repo, STAMP.sub('#', p)) in self.fam:
+                return self.fam[(repo, STAMP.sub('#', p))], '+'.join(x for x in (via, 'family') if x)
+        return None
+
+    def glob(self, f, spec, bases):
+        for b in [''] + list(bases) + [posixpath.dirname(f['path'])]:
+            pat = posixpath.normpath(posixpath.join(b, spec))
+            hits = [(i, 'glob') for path, i in self.listing[f['repo']] if fnmatch.fnmatchcase(path, pat)]
+            if hits:
+                return hits
+        return []
+
+    def edges_of(self, i):
+        """[(target, kind, via)] for file i, and its unresolved external specs."""
+        f = self.files[i]
+        out, ext_specs, used = [], [], set()
+        url_out = {}  # index in out -> the absolute URL it was written as
+        for kind, spec, extra in f['refs']:
+            if kind in ('import', 'python-relative') and f['path'].endswith('.py'):
+                hits = self.resolve_python(f, spec, extra, f.get('syspath', []))
+                for j, via, k in hits:
+                    out.append((j, k, via))
+                if not hits:
+                    ext_specs.append(spec)
+                continue
+            if kind in ('script-call', 'workflow-run') and spec.startswith('discover:'):
+                out += [(j, kind, via) for j, via in self.discover(f, spec, extra)]
+                continue
+            if kind in ('script-call', 'workflow-run') and '*' in spec and '$' not in spec:
+                out += [(j, kind, via) for j, via in self.glob(f, spec.strip('\'"'), extra)]
+                continue
+            if kind in ('script-call', 'workflow-run'):
+                if kind == 'workflow-run' and spec.startswith('./') and not re.search(r'\.\w+$', spec):
+                    hit = None
+                    for c in ('action.yml', 'action.yaml'):
+                        hit = hit or self.resolve_script(f, posixpath.join(spec, c), ())
+                else:
+                    hit = self.resolve_script(f, spec, extra)
+                if hit:
+                    out.append((hit[0], kind, hit[1]))
+                continue
+            hit = self.resolve_path(f, spec, kind)
+            if re.match(r'^(?:https?:)?//', spec, re.I):
+                used.add(spec.rstrip('.,;:'))
+            if hit:
+                if re.match(r'^https?://', spec, re.I):
+                    url_out[len(out)] = spec.rstrip('.,;:')
+                out.append((hit[0], kind, hit[1]))
+            elif kind in EXT_KINDS:
+                ext_specs.append(spec)
+        if 'http' in f['low']:
+            spans = None
+            in_code = {}  # url -> True if any occurrence lies outside comments
+            for m in self.url_rx.finditer(f['text']):
+                u = m.group(0).rstrip('.,;:')
+                if f['text'][m.end():m.end() + 1] in ('$', '{'):
+                    continue
+                if spans is None:
+                    spans = comment_spans(f['path'], f['text'])
+                in_code[u] = in_code.get(u, False) or not in_spans(spans, m.start())
+            # contextual references written as URLs that occur only in comments become mentions
+            for n, spec in url_out.items():
+                if in_code.get(spec) is False:
+                    out[n] = (out[n][0], 'comment-url', out[n][2])
+            for u, code in in_code.items():
+                if u in used:
+                    continue
+                hit = self.resolve_url(u)
+                if hit:
+                    out.append((hit[0], 'estate-url' if code else 'comment-url', hit[1]))
+        return [(j, k, v) for j, k, v in out if j != i], ext_specs
 
 
 # ---------------------------------------------------------------- function: effects, stage, role, pattern, entry
@@ -1078,7 +1743,7 @@ def assign_patterns(files, leaks):
 
 
 def package_entries(metas, by_path):
-    """Files named as main, bin or exports in any package.json."""
+    """Files named as main, bin or exports, or run by a script command, in any package.json."""
     out = set()
     for repo, meta in metas.items():
         for ppath, pkg in meta['packages'].items():
@@ -1097,6 +1762,11 @@ def package_entries(metas, by_path):
                         stack += list(x.values())
                     elif isinstance(x, list):
                         stack += x
+            scripts = pkg.get('scripts')
+            if isinstance(scripts, dict):  # npm scripts: "build": "node scripts/build.mjs"
+                for cmd in scripts.values():
+                    if isinstance(cmd, str):
+                        targets += [s for s in CMD.findall(cmd) + CMD_EXEC.findall(cmd) if '$' not in s]
             for t in targets:
                 p = posixpath.normpath(posixpath.join(base, t))
                 for c in (p, p + '.js', p + '/index.js'):
@@ -1422,26 +2092,46 @@ def build(src, out, base, lo, hi, kuiper_tools, essays_dir=None):
     for f in files:
         f['defs'] = definitions(f['path'], f['lines'])
         f['cap'] = capability_of(f['path'], f['lines'])
-        f['imports'] = imports_of(f['path'], f['lines'])
+        f['refs'] = refs_of(f['path'], f['lines'])
+        f['syspath'] = python_syspath_dirs(f['path'], f['lines']) if f['path'].endswith('.py') else []
         f['exports'] = exports_of(f['path'], f['lines'], f['defs'])
         f['vedic'] = vedic_matches(f, vedic)
         f['title'], f['subject'], f['qual'], f['kind'] = title_parts(f['repo'], f['path'], f['lines'])
+        f['title'] = describe.polish_title(f['title'])
         f['name_words'] = name_words(f['path'])
         f['version'] = stamp_note(f['path'])
         f['text'] = '\n'.join(f['lines'])
         f['low'] = f['text'].lower()
         effects_of(f)
+    # Edges: every reference resolved to an estate file, any repository (Resolver; kinds in EDGE_KINDS)
+    resolver = Resolver(files, metas)
     imported_by = collections.defaultdict(list)
+    mentioned_by = collections.defaultdict(list)  # comment-url only
+    used_kind = {}  # (from, to) -> first kind, for "Used by ... (kind)"
+    edges = []
     for i, f in enumerate(files):
-        f['links'], f['ext_imports'] = [], []
-        for spec in f['imports']:
-            j = resolve_import(f, spec, by_path)
-            if j is not None and j != i:
-                if j not in f['links']:
-                    f['links'].append(j)
-                    imported_by[j].append(i)
-            elif j is None:
-                f['ext_imports'].append(spec)
+        f['links'], f['link_kinds'], f['link_via'] = [], [], []
+        out_edges, f['ext_imports'] = resolver.edges_of(i)
+        seen_k = set()
+        f.setdefault('mentions', [])
+        code_targets = {j for j, kind, via in out_edges if kind != 'comment-url'}
+        for j, kind, via in out_edges:
+            if kind == 'comment-url':  # a mention, not a load: kept in edges, never in imports/reachability
+                if j not in code_targets and j not in f['mentions']:
+                    f['mentions'].append(j)
+                    mentioned_by[j].append(i)
+                    edges.append([i, j, kind, via])
+                continue
+            if (j, kind) not in seen_k:
+                seen_k.add((j, kind))
+                edges.append([i, j, kind, via])
+            if j not in f['links']:
+                f['links'].append(j)
+                f['link_kinds'].append(kind)
+                f['link_via'].append(via)
+                imported_by[j].append(i)
+                used_kind[(i, j)] = kind
+        f['ext_imports'] = list(dict.fromkeys(f['ext_imports']))
 
     # Pages evidence per repository, for "published at"
     for r, meta in metas.items():
@@ -1458,10 +2148,13 @@ def build(src, out, base, lo, hi, kuiper_tools, essays_dir=None):
 
     # Function: role, stage, pattern, entry points, reachability
     pkg_entries = package_entries(metas, by_path)
-    script_targets = set()
+    script_targets = set()  # loaded by a page's <script src>, or called from a workflow or the Pages root index
     for i, f in enumerate(files):
-        if ext(f['path']) in ('html', 'htm'):
-            script_targets.update(f['links'])
+        root_index = posixpath.join(resolver.pages_root.get(f['repo'], ''), 'index.html')
+        for j, k in zip(f['links'], f['link_kinds']):
+            if (ext(f['path']) in ('html', 'htm') and k in EXT_KINDS) or k == 'workflow-run' or \
+                    (f['path'] == root_index and k != 'estate-url'):
+                script_targets.add(j)
     for i, f in enumerate(files):
         f['role'] = role_of(f)
         f['stage'] = stage_of(f)
@@ -1504,64 +2197,16 @@ def build(src, out, base, lo, hi, kuiper_tools, essays_dir=None):
                 break
         f['essay_status'] = 'human' if (f['essay'] or f['repo_essay']) else 'readme_derived' if f['context'] else 'auto'
 
-    # Tier 3: what it achieves (provenance: comment | readme | name | code), why it matters; synopsis
-    STOPW = {'index', 'main', 'app', 'apps', 'page', 'pages', 'script', 'scripts', 'module', 'utils', 'util', 'core',
-             'data', 'file', 'files', 'test', 'tests', 'tools', 'tool', 'github', 'workflows', 'src', 'lib', 'html',
-             'style', 'styles', 'assets', 'docs', 'readme', 'version', 'final', 'copy', 'with', 'from', 'this', 'that'}
+    # Tier 3: synopsis, what it achieves, why it matters (describe.py; provenance comment | code | readme | name).
+    # Synopsis parts and published URLs for every file first: a file's why reads its dependents' "published".
+    titles_by_path = {(g['repo'], g['path']): g['title'] for g in files}
     for f in files:
-        meta = metas[f['repo']]
-        label = KIND_LABEL.get(f['kind'], f['kind'])
-        names = [n for n, k, i in f['defs'] if k != 'workflow' and not leaks(n)]
-        if f['qual'] and f['qual'].lower().endswith(' page'):
-            lead = '%s page for %s' % (f['qual'][:-5], f['subject'])
-        else:
-            lead = '%s for %s' % (label, f['subject'])
-        lead = lead[:1].upper() + lead[1:]
-        named = lead + (': defines %s%s' % (', '.join(names[:5]), ', …' if len(names) > 5 else '') if names else '') + '.'
-        if f['cap']:
-            f['achieves'], f['achieves_src'] = f['cap'], 'comment'
-        elif f['vedic']:
-            e = f['vedic'][0]
-            fn = (e.get('translation_ref') or '').split(':')[-1].strip()
-            f['achieves'] = '%s. Contains %s, which produces %s from %s (VEDIC meaning %s, %s).' % (
-                lead, fn, str(e.get('output') or 'a result').replace('_', ' '),
-                join_words([str(x).replace('_', ' ') for x in (e.get('inputs') or [])]) or 'its inputs',
-                e['word'], e.get('estate_group') or e.get('discipline') or 'curated')
-            f['achieves_src'] = 'code'
-        else:
-            stem_w = [w for w in name_words(f['path'].rsplit('/', 1)[-1]) if len(w) >= 4 and w not in STOPW]
-            fold_w = [w for w in name_words(posixpath.dirname(f['path'])).__reversed__() if len(w) >= 4 and w not in STOPW][:2]
-            found = ''
-            d = posixpath.dirname(f['path'])
-            while not found:
-                for sent in meta.get('readme_sentences', {}).get(d, []):
-                    lw = set(words_of(sent))
-                    hit = [w for w in stem_w if w in lw]
-                    if (len(hit) >= 2 or (hit and len(stem_w) == 1 and len(hit[0]) >= 5) or
-                            (hit and any(w in lw for w in fold_w))) and not leaks(sent):
-                        found = sent
-                        break
-                if not d:
-                    break
-                d = posixpath.dirname(d)
-            if found:
-                f['achieves'], f['achieves_src'] = '%s The nearest README says: "%s"' % (named, found), 'readme'
-            else:
-                f['achieves'], f['achieves_src'] = named, 'name'
+        synopsis_of(f, metas[f['repo']], has_index, repo_title(f['repo']))
     for i, f in enumerate(files):
-        deps = imported_by.get(i, [])
-        if deps:
-            feeds = []
-            for j in deps:
-                g = files[j]
-                if g['achieves_src'] in ('code', 'comment') and len(feeds) < 2:
-                    feeds.append(g['achieves'].rstrip('.')[:110])
-            f['why'] = 'Used by %d file%s in the estate, including %s%s.' % (
-                len(deps), '' if len(deps) == 1 else 's', join_words([files[j]['title'] for j in deps[:3]]),
-                ('; feeds: ' + '; '.join(feeds)) if feeds else '')
-        else:
-            f['why'] = ''
-        f['synopsis'] = synopsis_of(f, metas[f['repo']], has_index, repo_title(f['repo']))
+        d = describe.describe(describe.evidence_from_build(i, files, imported_by, metas, repo_title,
+                                                           titles_by_path, leaks))
+        f['synopsis'], f['achieves'], f['why'] = d['synopsis'], d['achieves'], d['why']
+        f['achieves_src'] = d['provenance']['achieves']
 
     sections = sectionise(files, lo, hi)
     width = max(4, len(str(len(sections))))
@@ -1668,9 +2313,19 @@ def build(src, out, base, lo, hi, kuiper_tools, essays_dir=None):
                                  (' · ' + E(e['discipline'])) if e.get('discipline') else '',
                                  E(', '.join(e.get('inputs') or [])), E(str(e.get('output') or '')))
                               for e in f['vedic'][:3])
-            uses = [flink(j, '../') for j in f['links'][:8]]
+            uses = ['%s (%s)' % (flink(j, '../'), EDGE_LABEL[k]) for j, k in zip(f['links'][:8], f['link_kinds'])]
+            if len(f['links']) > 8:
+                uses.append('and %d more' % (len(f['links']) - 8))
             ext_uses = [E(s) for s in f['ext_imports']][:8]
-            usedby = [flink(j, '../') for j in imported_by.get(fi, [])[:8]]
+            ub = imported_by.get(fi, [])
+            usedby = ['%s %s (%s)' % (EDGE_VERB[used_kind[(j, fi)]], flink(j, '../'), EDGE_LABEL[used_kind[(j, fi)]])
+                      for j in ub[:8]]
+            if len(ub) > 8:
+                usedby.append('and %d more' % (len(ub) - 8))
+            mb = mentioned_by.get(fi, [])
+            usedby += ['mentioned in %s (comment link)' % flink(j, '../') for j in mb[:4]]
+            if len(mb) > 4:
+                usedby.append('mentioned in %d more (comment links)' % (len(mb) - 4))
             defs_html = ', '.join('<a href="../words/%s.html#%s">%s</a>' % (word_page_of(n), slug(n), E(n))
                                   for n, k, i in local_defs[:30])
             folder = posixpath.dirname(f['path']) or '/'
@@ -1701,7 +2356,7 @@ def build(src, out, base, lo, hi, kuiper_tools, essays_dir=None):
                    badge(f['role']), E(f['repo']), E(f['path']), a, b, len(f['lines']),
                    (' · ' + E(f['version'])) if f['version'] else '', cont,
                    (' · ' + ' · '.join(flags)) if flags else '',
-                   E(f['achieves']), why,
+                   E(f['achieves']) or 'No statement of purpose was found in the file, a README line naming it, or its name.', why,
                    slug(f['repo']), E(f['repo']), E(folder), E(f['kind']), ved,
                    ', '.join(uses + ext_uses) or 'none found', ', '.join(usedby) or 'none found',
                    E(', '.join(f['exports'][:12])) or 'none declared', defs_html or 'none',
@@ -1947,8 +2602,13 @@ def build(src, out, base, lo, hi, kuiper_tools, essays_dir=None):
     lic_count = collections.Counter(metas[r]['license'] for r in pub)
     n_entry = sum(1 for f in files if f['entry'])
     n_reach = sum(1 for f in files if f['reachable'])
+    edge_count = collections.Counter(e[2] for e in edges)
     reach_line = 'Reachability: %d entry points, %d files reachable from them, %d files not reached (candidates for review, never deletion).' % (
-        n_entry, n_reach, len(files) - n_reach)
+        n_entry, n_reach, len(files) - n_reach) + (' Reached means: by a walk over %d resolved references of %d kinds '
+                                                   '(imports, page loads, links, estate URLs, workflow and script calls; '
+                                                   'comment links are shown as mentions, not followed).'
+                                                   % (sum(1 for e in edges if e[2] != 'comment-url'),
+                                                      len(edge_count) - ('comment-url' in edge_count)))
 
     # Index
     total = sum(len(f['lines']) for f in files)
@@ -2074,9 +2734,12 @@ document.getElementById('f').onsubmit=run;
             'synopsis': f['synopsis'], 'achieves': f['achieves'], 'achieves_provenance': f['achieves_src'], 'why': f['why'], 'context': f['context'],
             'essay_status': f['essay_status'], 'stage': f['stage'], 'role': f['role'], 'pattern': f['pattern'],
             'entry': f['entry'], 'reachable': f['reachable'], 'kind': f['kind'], 'name_words': f['name_words'],
-            'imports': f['links'], 'imports_external': f['ext_imports'], 'dependents': imported_by.get(i, []),
+            'imports': f['links'], 'edge_kinds': f['link_kinds'], 'imports_external': f['ext_imports'],
+            'dependents': imported_by.get(i, []), 'mentions': f['mentions'], 'mentioned_by': mentioned_by.get(i, []),
             'defines': [n for n, k, ln in f['defs'] if not leaks(n)][:30], 'pure': not f['effects'],
         } for i, f in enumerate(files)],
+        'edge_kinds': [{'id': k, 'verb': v, 'label': l, 'evidence': d} for k, v, l, d in EDGE_KINDS],
+        'edges': edges,
     }
     with open(os.path.join(out, 'build_graph.json'), 'w', encoding='utf-8') as fh:
         json.dump(graph, fh, ensure_ascii=False, separators=(',', ':'))
@@ -2123,7 +2786,9 @@ document.getElementById('f').onsubmit=run;
     print('Context: %d files with README context, %d with human essays; %d duplicate page titles'
           % (sum(1 for f in files if f['context']), sum(1 for f in files if f['essay_status'] == 'human'), dup))
     print(reach_line)
-    return {'files': len(files), 'sections': len(sections), 'readme_context': sum(1 for f in files if f['context']),
+    print('Edges: %d (%s); via: %s' % (len(edges), ', '.join('%s %d' % kv for kv in edge_count.most_common()),
+                                       ', '.join('%s %d' % kv for kv in collections.Counter(e[3] or 'path' for e in edges).most_common())))
+    return {'edges': dict(edge_count),'files': len(files), 'sections': len(sections), 'readme_context': sum(1 for f in files if f['context']),
             'licences': {r: metas[r]['license'] for r in pub}, 'entry': n_entry, 'reachable': n_reach,
             'duplicate_titles': dup}
 
