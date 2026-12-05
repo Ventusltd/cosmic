@@ -32,15 +32,18 @@ import html
 import json
 import math
 import os
+import re
 import shutil
 import subprocess
 import sys
 from collections import Counter, defaultdict
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-DEFAULT_GRAPH = "/tmp/site7/explore-code/build_graph.json"
-DEFAULT_SRC = "/home/claude/src"
-DEFAULT_OUT = "/tmp/vk/3/kuiper"
+# No host paths: extras.py passes --graph/--src/--out and sets EXPLORE_GRAPH / EXTRA_OUT; otherwise the current
+# folder. Without clones (--src '' or a folder without the repo) cards say the blob id is unavailable.
+DEFAULT_GRAPH = os.environ.get("EXPLORE_GRAPH") or "build_graph.json"
+DEFAULT_SRC = os.environ.get("EXPLORE_SRC", "")
+DEFAULT_OUT = os.environ.get("EXTRA_OUT") or "kuiper"
 GITHUB_OWNER = "Ventusltd"
 
 PHI_FRAC = 0.6180339887498949
@@ -50,6 +53,22 @@ CHILD_IN, CHILD_SPAN, CHILD_R = 0.44, 0.40, 0.24
 FILE_IN, FILE_SPAN = 0.04, 0.34
 MAX_SIGS = 80
 SIG_CHARS = 60
+
+
+# Photon rule (owner, 2026-12-05): reference code by key or link, never copy code text. A signature becomes its
+# function name (the page draws one moon per name) and a synopsis its first sentence; the section page has the rest.
+_SIG_PREFIX = re.compile(r"^(?:export\s+|async\s+|def\s+|function\s+|class\s+)+")
+
+
+def sig_name(sig) -> str:
+    return _SIG_PREFIX.sub("", str(sig)).split("(")[0].strip()[:48]
+
+
+def first_sentence(t: str, cap: int = 140) -> str:
+    t = (t or "").strip()
+    m = re.match(r"(.+?[.!?])(\s|$)", t)
+    t = m.group(1) if m else t
+    return t if len(t) <= cap else t[:cap - 1].rstrip() + "\u2026"
 
 
 # ---------------------------------------------------------------- the law (reference implementation)
@@ -136,13 +155,13 @@ def repo_data(g, repo, files, edges_by_src, sec_url, role_ix, kind_ix, blobs):
     for f in files:
         d, _, name = f["path"].rpartition("/")
         flags = (1 if f.get("reachable") else 0) | (2 if f.get("entry") else 0) | (4 if f.get("pure") else 0)
-        sigs = [s[:SIG_CHARS] for s in (f.get("signatures") or [])[:MAX_SIGS]]
+        sigs = [sig_name(s) for s in (f.get("signatures") or [])[:MAX_SIGS]]
         nsig += len(f.get("signatures") or [])
         reached = f.get("reached_from_entries")
         reached = len(reached) if isinstance(reached, list) else (reached or 0)
         out_files.append([
             name, dix[d], ordinal(f["path"]), int(f.get("lines") or 0), role_ix.get(f.get("role"), role_ix["other"]),
-            flags, sec_url.get(f.get("section"), ""), f.get("title") or name, f.get("synopsis") or "",
+            flags, sec_url.get(f.get("section"), ""), f.get("title") or name, first_sentence(f.get("synopsis") or ""),
             blobs.get(f["path"], ""), reached, sigs, f.get("lang") or "", f.get("canonical_status") or "",
         ])
     inner, cross_out, cross_in = [], 0, 0
@@ -175,7 +194,7 @@ def repo_data(g, repo, files, edges_by_src, sec_url, role_ix, kind_ix, blobs):
         "law": "k = sha256(path)[:32 bits]; u = k/2^32; theta = frac(k*0.6180339887498949)*2pi; "
                "folder d = Rp*(0.44+0.40*sqrt(u)), R = 0.24*Rp; file d = Rf*(0.04+0.34*sqrt(u)); R0 = 1000",
         "repo": repo, "commit": meta["commit"], "license": meta.get("license") or "",
-        "cut": g["cut"], "base": g["base"], "gh": f"https://github.com/{GITHUB_OWNER}/{repo}",
+        "cut": g.get("cut", ""), "base": g.get("base", ""), "gh": f"https://github.com/{GITHUB_OWNER}/{repo}",
         "repo_page": f"repos/{slug(repo)}.html",
         "summary": meta.get("readme_summary") or "",
         "fields": ["name", "folder", "key", "lines", "role", "flags(1 reachable,2 entry,4 pure)", "section",
@@ -200,7 +219,7 @@ def index_data(g, per_repo, role_ix):
               "lines": sum(d["counts"]["lines"] for d in per_repo.values()),
               "reachable": sum(d["counts"]["reachable"] for d in per_repo.values()),
               "functions": sum(d["counts"]["functions"] for d in per_repo.values())}
-    return {"schema": "repokuiper-index-v1", "repo": "", "commit": "", "cut": g["cut"], "base": g["base"],
+    return {"schema": "repokuiper-index-v1", "repo": "", "commit": "", "cut": g.get("cut", ""), "base": g.get("base", ""),
             "gh": f"https://github.com/{GITHUB_OWNER}", "law": "k = sha256(repository name)[:32 bits]; u = k/2^32; theta = frac(k*0.6180339887498949)*2pi; "
                    "d = R0*(0.08+0.86*sqrt(u)); R0 = 1000", "band": [0.08, 0.86],
             "folders": [["", -1, 0]], "files": files, "edges": [], "counts": counts}
@@ -334,7 +353,20 @@ def main(argv=None):
     ap.add_argument("--out", default=DEFAULT_OUT)
     ap.add_argument("--repo", action="append", help="only these repositories (repeatable)")
     a = ap.parse_args(argv)
-    per = build(a.graph, a.src, a.out, a.repo)
+    if not os.path.isfile(a.graph):
+        sys.exit(f"repokuiper: build_graph.json not found at {a.graph!r}; pass --graph or set EXPLORE_GRAPH")
+    try:
+        with open(a.graph, encoding="utf-8") as fh:
+            g = json.load(fh)
+    except ValueError as e:
+        sys.exit(f"repokuiper: {a.graph} is not valid JSON ({e})")
+    missing = [k for k in ("files", "edges", "repos", "roles", "sections") if not isinstance(g.get(k), list)]
+    if missing:
+        sys.exit(f"repokuiper: {a.graph} lacks {', '.join(missing)}; is it an explore-build-graph-v1 file?")
+    if a.src and not os.path.isdir(a.src):
+        print(f"repokuiper: warning: --src {a.src!r} is not a folder; blob ids left out", file=sys.stderr)
+        a.src = ""
+    per = build(a.graph, a.src, a.out, a.repo, graph=g)
     sizes = {r: os.path.getsize(os.path.join(a.out, slug(r) + ".json")) for r in per}
     big = max(sizes, key=sizes.get) if sizes else None
     print(f"wrote {len(per)} repository Kuipers + index to {a.out}"

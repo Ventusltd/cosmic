@@ -16,7 +16,10 @@ Sources (see README.md for exact-versus-approximate):
   Elements         family:<n>, block:<Sym>, surface:<url> keys from elements/catalogue + its pinned register
   Vedic            fingerprints/candidates.py cluster_units() re-run in memory over out/units.parquet
 
-Usage: python3 genome.py [--graph G] [--src S] [--out DIR] [--reuse-extract]
+Usage: python3 genome.py [--graph G] [--src S] [--out DIR] [--reuse-extract] [--lite]
+Defaults work on a clean CI machine: graph $EXPLORE_GRAPH or _site/explore-code/build_graph.json, src $EXPLORE_SRC or
+./clones, out $EXPLORE_WORK/7 or _work/7. Without node, acorn, a needed clone or the fingerprints parquet, it writes the
+keys-only lite identity (build_lite) instead of failing.
 """
 import argparse
 import collections
@@ -607,6 +610,128 @@ def build(args):
     return result
 
 
+# ----------------------------------------------------------------------------------------- lite (CI) mode
+def default_path(env, *cands):
+    """$env if set, else the first candidate that exists, else the first candidate (CI layout first)."""
+    if os.environ.get(env):
+        return os.environ[env]
+    return next((c for c in cands if os.path.exists(c)), cands[0])
+
+
+def work_dir(sub):
+    """Where intermediate outputs go: $EXPLORE_WORK/<sub>, else _work/<sub> under the current folder (never /tmp)."""
+    base = os.environ.get("EXPLORE_WORK") or "_work"
+    return os.path.join(base, sub)
+
+
+def full_prerequisites(src, fingerprints):
+    """Names of what the full build needs and this machine lacks ([] = full build possible)."""
+    miss = []
+    if not shutil.which("node"):
+        miss.append("node")
+    if not any(os.path.isdir(f"{p}/acorn") and os.path.isdir(f"{p}/acorn-walk")
+               for p in ("/opt/node-tools/node_modules", "/opt/npm-tools/node_modules")):
+        miss.append("acorn")
+    for rel in ("stars/modular-star/lib.mjs", "spiders/species/genome-spider/lib/markers.mjs",
+                "star-quantum-twin/data/electron.json", "elements/catalogue/functions.json"):
+        if not os.path.exists(os.path.join(src, rel)):
+            miss.append("clone:" + rel.split("/")[0])
+    for rel in ("candidates.py", "rules.json", "out/units.parquet", "out/candidates.parquet"):
+        if not os.path.exists(os.path.join(fingerprints, rel)):
+            miss.append("fingerprints:" + rel)
+    try:
+        import pyarrow  # noqa: F401
+    except ImportError:
+        miss.append("pyarrow")
+    return miss
+
+
+def file_keys(path):
+    """(sha256, git blob id) of a file's bytes, or (None, None) if the clone lacks it."""
+    try:
+        with open(path, "rb") as fh:
+            data = fh.read()
+    except OSError:
+        return None, None
+    return hashlib.sha256(data).hexdigest(), hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest()
+
+
+def build_lite(graph, src, missing=()):
+    """Keys-only identity from build_graph + clones (photon rule: ids and keys, never code text): file sha256 and git
+    blob, exact copy groups and line-Jaccard near copies, with the same preference order and thresholds as build()."""
+    files = graph["files"]
+    fid = {f["id"]: f for f in files}
+    commit = {r["repo"]: r["commit"] for r in graph["repos"]}
+    keys = {}
+    for f in files:
+        sha, blob = file_keys(os.path.join(src, f["repo"], f["path"]))
+        keys[f["id"]] = (sha, blob)
+
+    def key_of(f):
+        return f"{f['repo']}@{commit.get(f['repo'], '-')} {f['path']}:1-{max(1, f['lines'])} {keys[f['id']][1] or '-'}"
+    by_sha = collections.defaultdict(list)
+    for f in files:
+        if keys[f["id"]][0]:
+            by_sha[keys[f["id"]][0]].append(f["id"])
+    canon_of = {f["id"]: f["id"] for f in files}
+    for ids in by_sha.values():
+        best = min(ids, key=lambda i: preference(fid[i]))
+        for i in ids:
+            canon_of[i] = best
+    reps = sorted({canon_of[f["id"]] for f in files if keys[f["id"]][0]})
+    lines = {i: norm_lines(os.path.join(src, fid[i]["repo"], fid[i]["path"])) for i in reps}
+    inv = collections.defaultdict(list)
+    for i in reps:
+        for h in lines[i]:
+            inv[h].append(i)
+    shared = collections.Counter()
+    for ids in inv.values():
+        if 1 < len(ids) <= COMMON_LINE_FILES:
+            for a in range(len(ids)):
+                for b in range(a + 1, len(ids)):
+                    shared[(ids[a], ids[b])] += 1
+    near = collections.defaultdict(list)
+    for (a, b), c in shared.items():
+        la, lb = lines[a], lines[b]
+        if not la or not lb or c < NEAR_JACCARD * min(len(la), len(lb)) * 0.5:
+            continue
+        jac = len(la & lb) / len(la | lb)
+        if jac >= NEAR_JACCARD:
+            near[a].append((round(jac, 4), b))
+            near[b].append((round(jac, 4), a))
+    out_files, verdicts = {}, collections.Counter()
+    for f in files:
+        i = f["id"]
+        sha, blob = keys[i]
+        better = [(j, o) for j, o in near.get(i, []) if preference(fid[o]) < preference(fid[i])]
+        if sha is None:
+            verdict, of, sim, ev, reason = "unknown", None, None, [], "the clone does not hold this file"
+        elif canon_of[i] != i:
+            of = fid[canon_of[i]]
+            verdict, sim, ev, reason = "copy-of", 1.0, [f"sha256:{sha}", f"blob:{blob}", f"file:{of['id']}"], \
+                "byte-identical to the preferred copy"
+        elif better:
+            j, o = sorted(better, key=lambda t: (-t[0], preference(fid[t[1]])))[0]
+            of = fid[o]
+            verdict, sim = "near-copy-of", j
+            ev = [f"sha256:{sha}", f"sha256:{keys[o][0]}", f"line-jaccard:{j}", f"file:{o}"]
+            reason = f"{round(j * 100)}% of normalised lines shared with the preferred file"
+        else:
+            verdict, of, sim, ev, reason = "unique", None, None, [f"sha256:{sha}", f"blob:{blob}"], \
+                "no other file holds these bytes or these lines"
+        verdicts[verdict] += 1
+        out_files[str(i)] = {"id": i, "repo": f["repo"], "path": f["path"],
+                             "keys": {"sha256": sha, "git_blob": blob, "commit": commit.get(f["repo"]), "key": key_of(f)},
+                             "verdict": {"verdict": verdict, "of": key_of(of) if of else None,
+                                         "of_file": of["id"] if of else None, "similarity": sim, "evidence": ev,
+                                         "reason": reason}}
+    return {"schema": SCHEMA, "mode": "lite", "_mode": "lite", "graph_cut": graph.get("cut"),
+            "lite_reason": "missing: " + ", ".join(missing) if missing else "requested",
+            "counts": {"files": len(files), "verdicts": dict(sorted(verdicts.items()))},
+            "checks": {"files_without_clone": verdicts.get("unknown", 0)}, "files": out_files}
+
+
+
 _BP = {}
 
 
@@ -653,16 +778,47 @@ def write(result, out_dir):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--graph", default="/tmp/site7/explore-code/build_graph.json")
-    ap.add_argument("--src", default="/home/claude/src")
-    ap.add_argument("--fingerprints", default="/home/claude/vedic-/fingerprints")
-    ap.add_argument("--out", default="/tmp/vk/7")
+    ap.add_argument("--graph", default=default_path("EXPLORE_GRAPH", "_site/explore-code/build_graph.json",
+                                                    "/tmp/site8/explore-code/build_graph.json",
+                                                    "/tmp/site7/explore-code/build_graph.json"))
+    ap.add_argument("--src", default=default_path("EXPLORE_SRC", "clones", "/home/claude/src"))
+    ap.add_argument("--fingerprints", default="")
+    ap.add_argument("--out", default="")
     ap.add_argument("--reuse-extract", action="store_true", help="reuse OUT/extract.jsonl if present")
+    ap.add_argument("--lite", action="store_true", help="keys-only identity (no node, no Vedic, no estate data files)")
     args = ap.parse_args(argv)
-    result = build(args)
+    args.fingerprints = args.fingerprints or default_path("EXPLORE_FINGERPRINTS",
+                                                          os.path.join(args.src, "vedic-", "fingerprints"),
+                                                          "/home/claude/vedic-/fingerprints")
+    args.out = args.out or work_dir("7")
+    if not os.path.exists(args.graph):
+        print(f"genome.py: no build graph at {args.graph}; skipped", file=sys.stderr)
+        return 0
+    os.makedirs(args.out, exist_ok=True)
+    missing = [] if args.lite else full_prerequisites(args.src, args.fingerprints)
+    result = None
+    if not args.lite and not missing:
+        try:
+            result = build(args)
+        except (SystemExit, Exception) as e:  # one broken estate input must not stop the site build
+            missing = [f"full build failed: {e}"[:200]]
+    if result is None:
+        print("genome.py: lite mode (%s)" % (", ".join(missing) or "requested"), file=sys.stderr)
+        result = build_lite(load_json(args.graph), args.src, missing)
+        prev = os.path.join(args.out, "identity.json")
+        if os.path.exists(prev) and not os.environ.get("GENOME_LITE_OVERWRITE"):
+            try:
+                with open(prev, encoding="utf-8") as fh:
+                    head = fh.read(4096)
+            except OSError:
+                head = ""
+            if head and '"_mode":"lite"' not in head:
+                print(f"genome.py: {prev} is a full identity; lite output not written over it", file=sys.stderr)
+                return 0
     path = write(result, args.out)
-    print(json.dumps({"wrote": path, "counts": result["counts"], "checks": result["checks"]}, indent=1))
+    print(json.dumps({"wrote": path, "mode": result.get("mode", "full"), "counts": result["counts"]}, indent=1))
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

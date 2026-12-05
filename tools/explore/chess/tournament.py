@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Code chess tournament: every white player against every black player, fixed seeds -> games.json.
 
-  python tournament.py --board board.json --out /tmp/vk/5/games.json [--both-colours] [--ply-cap 160]
+  python tournament.py --board board.json --out games.json [--both-colours] [--ply-cap 160]
 
 Game k (white i, black j, 0-based) uses seed 1 + 5*i + j (with --both-colours the reversed games use
 seed 101 + 5*i + j, the black-roster player taking white). A game ends by rules.outcome() (checkmate,
@@ -24,16 +24,16 @@ import rules  # noqa: E402
 PLY_CAP = 160
 ADJUDICATE_MARGIN = 3
 PLAIN = (0, 1, 3, 3, 5, 9, 0)
-BOARD_CANDIDATES = (os.environ.get('CHESS_BOARD', ''), '/tmp/vk/4/board.json',
-                    os.path.join(os.path.dirname(os.path.abspath(__file__)), 'board.json'),
-                    '/tmp/vk/5/stub-board.json')
+BOARD_CANDIDATES = (os.environ.get('CHESS_BOARD', ''),
+                    os.path.join(os.environ.get('EXTRA_OUT') or '.', 'board.json'), 'board.json')
 
 
 def find_board():
     for p in BOARD_CANDIDATES:
         if p and os.path.exists(p):
             return p
-    raise SystemExit('no board.json found (tried %s)' % ', '.join(p for p in BOARD_CANDIDATES if p))
+    raise SystemExit('tournament.py: no board.json found (tried %s); run board.py first or pass --board'
+                     % ', '.join(p for p in BOARD_CANDIDATES if p))
 
 
 def adjudicate(bd):
@@ -124,11 +124,13 @@ def run(board_path, both=False, ply_cap=PLY_CAP, only=None, log=None):
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     ap.add_argument('--board', default=None)
-    ap.add_argument('--out', default='/tmp/vk/5/games.json')
+    ap.add_argument('--out', default=os.path.join(os.environ.get('EXTRA_OUT') or '.', 'games.json'))
     ap.add_argument('--both-colours', action='store_true')
     ap.add_argument('--ply-cap', type=int, default=PLY_CAP)
     ap.add_argument('--games', type=int, default=None, help='only the first N games (smoke runs)')
     a = ap.parse_args(argv)
+    if a.board and not os.path.isfile(a.board):
+        sys.exit('tournament.py: --board %r does not exist; run board.py first' % a.board)
     doc = run(a.board or find_board(), a.both_colours, a.ply_cap, a.games, log=sys.stderr)
     os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
     with open(a.out, 'w') as fh:

@@ -10,7 +10,7 @@ Rules (deterministic; no clocks, no randomness):
 
 1. Graph. Resolved edges of build_graph.json, excluding kind 'comment-url' (a mention, not a load),
    self-loops dropped, duplicates merged. Direction: importer -> imported file.
-2. Communities. If /tmp/lab-out/communities.json exists, is an explore-lab-overlay-v1 'communities'
+2. Communities. If --lab names a file that exists, is an explore-lab-overlay-v1 'communities'
    overlay and has the same cut and file count as build_graph.json, its Louvain column 'c' is used.
    Otherwise label propagation over the undirected graph: every file starts with its own id as
    label; sweeps in file id order, each file takes the label most frequent among its distinct
@@ -48,9 +48,11 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import rules  # noqa: E402
 
 SCHEMA = 'explore-chess-board-v1'
-DEFAULT_GRAPH = '/tmp/site7/explore-code/build_graph.json'
-DEFAULT_LAB = '/tmp/lab-out/communities.json'
-DEFAULT_OUT = '/tmp/vk/4/board.json'
+# No host paths: extras.py sets EXPLORE_GRAPH / EXTRA_OUT; otherwise the current folder. Without a lab overlay
+# communities are computed from build_graph.json (rule 2), so --lab is optional everywhere.
+DEFAULT_GRAPH = os.environ.get('EXPLORE_GRAPH') or 'build_graph.json'
+DEFAULT_LAB = os.environ.get('LAB_COMMUNITIES', '')
+DEFAULT_OUT = os.path.join(os.environ.get('EXTRA_OUT') or '.', 'board.json')
 EXCLUDED_KINDS = {'comment-url'}
 MAX_FILES = 200
 LP_SWEEPS = 60
@@ -308,7 +310,15 @@ def main(argv=None):
     ap.add_argument('--lab', default=DEFAULT_LAB, help="lab communities overlay; '' to compute communities")
     ap.add_argument('--out', default=DEFAULT_OUT)
     a = ap.parse_args(argv)
-    board = build_board(load_json(a.graph), a.lab)
+    if not os.path.isfile(a.graph):
+        sys.exit('board.py: build_graph.json not found at %r; pass --graph or set EXPLORE_GRAPH' % a.graph)
+    try:
+        graph = load_json(a.graph)
+    except ValueError as e:
+        sys.exit('board.py: %s is not valid JSON (%s)' % (a.graph, e))
+    if not isinstance(graph, dict) or not isinstance(graph.get('files'), list):
+        sys.exit('board.py: %s has no files list; is it a build_graph.json?' % a.graph)
+    board = build_board(graph, a.lab)
     os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
     with open(a.out, 'w', encoding='utf-8') as fh:
         json.dump(board, fh, indent=1, ensure_ascii=False)

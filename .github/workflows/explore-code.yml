@@ -65,12 +65,53 @@ jobs:
               "https://github.com/Ventusltd/$r" "clones/$r" || echo "::warning::could not clone $r"
           done < repos.txt
 
+      - name: Self-hosted DuckDB-WASM for search (optional; search.html falls back to jsDelivr)
+        run: |
+          set +e
+          D="$PWD/_work/duckdb"; N="$PWD/_work/ddnpm"; mkdir -p "$D" "$N"
+          if ! (cd "$N" && npm install --silent --no-audit --no-fund @duckdb/duckdb-wasm@1.29.0 esbuild@0.24); then
+            echo "::warning::DuckDB-WASM download failed; search uses jsDelivr"; rm -rf "$D"; exit 0
+          fi
+          W="$N/node_modules/@duckdb/duckdb-wasm/dist"
+          "$N/node_modules/.bin/esbuild" "$W/duckdb-browser.mjs" --bundle --format=esm --minify --log-level=warning \
+            --outfile="$D/duckdb-browser.mjs" || { echo "::warning::DuckDB-WASM bundle failed; search uses jsDelivr"; rm -rf "$D"; exit 0; }
+          for f in duckdb-eh.wasm duckdb-browser-eh.worker.js duckdb-mvp.wasm duckdb-browser-mvp.worker.js; do
+            cp "$W/$f" "$D/" || echo "::warning::DuckDB-WASM $f missing"
+          done
+          for v in wasm_eh wasm_mvp; do
+            mkdir -p "$D/ext/v1.1.1/$v"
+            curl -fsSL --retry 2 -o "$D/ext/v1.1.1/$v/parquet.duckdb_extension.wasm" \
+              "https://extensions.duckdb.org/v1.1.1/$v/parquet.duckdb_extension.wasm" \
+              || { echo "::warning::parquet extension ($v) not downloaded; DuckDB fetches it itself"; rm -f "$D/ext/v1.1.1/$v/parquet.duckdb_extension.wasm"; }
+          done
+          echo 1.29.0 > "$D/VERSION"
+          du -sh "$D"
+          exit 0
+
       - name: Assemble the site
         run: |
           mkdir _site
           tar --exclude=./.git --exclude=./.github -C cosmic -cf - . | tar -C _site -xf -
+          DUCK=""
+          [ -f _work/duckdb/VERSION ] && DUCK="--duckdb-dir _work/duckdb"
           python cosmic/tools/explore/build.py --src clones --out _site/explore-code \
-            --base "$EXPLORE_BASE" --kuiper-tools kuiper/tools
+            --base "$EXPLORE_BASE" --kuiper-tools kuiper/tools $DUCK
+          # Clean view (tools/explore/clean/CONTRACT.md): proposals from this build's own outputs -> manifest -> a second
+          # build with --clean-manifest. Fail-safe: any failure publishes the first build, without the cleaned view.
+          if [ -f cosmic/tools/explore/clean/ci.py ]; then
+            if timeout 1500 python cosmic/tools/explore/clean/ci.py --graph _site/explore-code/build_graph.json --src clones \
+                 --work _work/clean --out _work/clean/manifest.json && [ -f _work/clean/manifest.json ]; then
+              if python cosmic/tools/explore/build.py --src clones --out _work/clean-site \
+                   --base "$EXPLORE_BASE" --kuiper-tools kuiper/tools $DUCK --clean-manifest _work/clean/manifest.json \
+                 && [ -f _work/clean-site/index.html ] && [ -f _work/clean-site/set-aside.html ] && [ -f _work/clean-site/build_graph.json ]; then
+                rm -rf _site/explore-code && mv _work/clean-site _site/explore-code
+              else
+                echo "::warning::clean rebuild failed; publishing without the cleaned view"
+              fi
+            else
+              echo "::warning::clean manifest not made; publishing without the cleaned view"
+            fi
+          fi
           if [ -f cosmic/tools/explore/visualise.py ] && [ -f _site/explore-code/build_graph.json ]; then
             python cosmic/tools/explore/visualise.py --graph _site/explore-code/build_graph.json --out _site/explore-code/visual
           fi

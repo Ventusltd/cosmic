@@ -26,7 +26,7 @@
       var rh = small ? 14 : 34, w = 320, b = '';
       it.forEach(function (x, k) {
         var y = k * rh, bw = Math.max(2, (w - (small ? 0 : 60)) * x.v / max);
-        if (small) { b += '<rect x="0" y="' + (y + 2) + '" width="' + (bw * 0.3) + '" height="' + (rh - 5) + '" fill="' + x.c + '"/>'; return; }
+        if (small) { b += '<rect x="0" y="' + (y + 2) + '" width="' + Math.max(2, 96 * x.v / max) + '" height="' + (rh - 5) + '" fill="' + x.c + '"/>'; return; }
         b += '<text x="0" y="' + (y + 12) + '" fill="#cfd5df" font-size="12">' + esc(clip(x.l, 44)) + '</text>' +
              '<rect x="0" y="' + (y + 16) + '" width="' + bw + '" height="12" rx="2" fill="' + x.c + '"/>' +
              '<text x="' + (bw + 6) + '" y="' + (y + 27) + '" fill="#fff" font-size="12">' + fmt(x.v) + '</text>';

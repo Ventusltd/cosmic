@@ -84,7 +84,26 @@ SVG = {
               '<circle cx="122" cy="52" r="14" fill="none" stroke="#00ffff" stroke-width="4"/>'
               '<path d="M132 62l14 14" stroke="#00ffff" stroke-width="5"/>'
               '<g stroke="#2f343d" stroke-width="3"><path d="M20 62h70M20 72h50"/></g>',
-}
+    'periodic': ''.join('<rect x="%d" y="%d" width="14" height="14" rx="2" fill="%s" stroke="#2f343d"/>' % (
+        14 + c * 17, 10 + r * 18, ['#00ffff', '#66ccff', '#00ff88', '#ffae00', '#ffff00', '#ff6666'][(r * 3 + c) % 6]
+        if (r, c) not in ((0, 2), (0, 3), (0, 4), (0, 5), (0, 6)) else '#000')
+        for r in range(4) for c in range(8) if not (r == 0 and 1 < c < 7)) +
+        '<rect x="133" y="64" width="14" height="14" rx="2" fill="none" stroke="#a6adbb" stroke-dasharray="3 2"/>',
+    'show': '<rect x="44" y="18" width="72" height="58" rx="6" fill="#0b0e14" stroke="#2f343d" transform="rotate(-8 80 47)"/>'
+            '<rect x="44" y="16" width="72" height="58" rx="6" fill="#0b0e14" stroke="#2f343d" transform="rotate(5 80 45)"/>'
+            '<rect x="44" y="14" width="72" height="58" rx="6" fill="#0b0e14" stroke="#00ffff"/>'
+            '<circle cx="64" cy="34" r="8" fill="#ffff00"/><path d="M52 64l18-16 12 10 10-8 14 14z" fill="#66ccff"/>'
+            '<g fill="#a6adbb"><circle cx="72" cy="82" r="2"/><circle cx="80" cy="82" r="2" fill="#00ffff"/><circle cx="88" cy="82" r="2"/></g>',
+    'laws': '<circle cx="80" cy="45" r="10" fill="#ffae00"/>'
+            '<g fill="none" stroke="#2f343d"><circle cx="80" cy="45" r="24"/><circle cx="80" cy="45" r="38"/></g>'
+            '<circle cx="104" cy="45" r="4" fill="#00ffff"/><circle cx="53" cy="32" r="3" fill="#66ccff"/>'
+            '<path d="M104 45q-10-22-24-24" stroke="#00ffff" stroke-dasharray="3 3" fill="none"/>'
+            '<g stroke="#a6adbb" stroke-width="2"><path d="M18 20h14M25 13v14M136 70h12"/></g>',
+    'pilot': '<path d="M0 78l30-14 26 8 30-20 28 12 46-18v44H0z" fill="#0b0e14" stroke="#2f343d"/>'
+             '<g stroke="#a6adbb" stroke-width="1.5" fill="none"><path d="M34 70l6-22 6 22M37 58h6"/>'
+             '<path d="M104 60l6-24 6 24M107 46h6"/><path d="M40 48q35 -10 70 -12" stroke="#ffae00"/></g>'
+             '<rect x="128" y="56" width="12" height="9" fill="#00ff88"/>'
+             '<path d="M70 22l22 6-22 6 4-6z" fill="#00ffff"/><path d="M60 28h10" stroke="#00ffff"/>',}
 
 
 def picture_svg(key):
@@ -184,28 +203,23 @@ EXTRAS = [
     {'slug': 'lab', 'title': 'Intelligence lab', 'owner': 'lab agent',
      'desc': 'Try the experimental views: code communities, the most important files, a wafer map and predicted links.',
      'steps': [{'files': ['lab/run.py'], 'entry_candidates': ['lab.html']}]},
-    {'slug': 'clarity', 'title': 'Clarity: code in plain English', 'owner': 'Assistants 1-2',
-     'desc': 'Read what the code does in everyday words, file by file, without needing to read code.',
+    {'slug': 'clarity', 'title': 'Clarity: pictograms of what is real', 'owner': 'PRISM-23',
+     'desc': 'Pictograms of what is real (unique, copies, not reached).',
      'steps': [{'files': ['translator/clarity.py']}]},
-    {'slug': 'kuiper', 'title': 'Kuiper for each repository', 'owner': 'Assistant 3',
+    {'slug': 'kuiper', 'title': 'Kuiper for each repository', 'owner': 'PERIHELION-38',
      'desc': 'See each repository as its own small solar system of files, sized and coloured by what they do.',
      'slim': slim_kuiper,
      'steps': [{'files': ['repokuiper/build.py']}]},
-    {'slug': 'identity', 'title': 'Code identity genome', 'owner': 'Assistant 7',
+    {'slug': 'identity', 'title': 'Code identity genome', 'owner': 'identity agent',
      'desc': 'A fingerprint of each repository: the mix of roles, stages and patterns that makes it what it is.',
      # genome.py writes JSON only (no page yet): integrated as data (llms-extras.txt), no hub card until a page exists.
-     'data_ok': True,
+     'data_ok': True, 'timeout': 1200,
      # publish the per-file view only (11 MB); identity.json (42 MB), extract.jsonl, jobs.json and stage/ are scratch.
      'keep': ['*.html', '*.css', '*.js', '*.svg', '*.png', 'identity-files.json', 'extra.json', 'README.md'],
      'slim': slim_identity,
-     'steps': [{'files': ['identity/genome.py'], 'args': {'--fingerprints': '{src}/vedic-/fingerprints'}}]},
-    {'slug': 'bigbang', 'title': 'Big Bang translation tournament', 'owner': 'rule writers (arbiter TALLY-58)',
-     'desc': 'Rule sets compete to explain code in plain English; a judge scores every move.',
-     # arena.py reads sources from a hard-coded folder; wait until it takes --src (the clones on the build machine).
-     'data_ok': True,
-     'steps': [{'files': ['bigbang/page.py', 'bigbang/arena.py'], 'require_flags': ['--src']}]},
-    {'slug': 'chess', 'title': 'Code chess', 'owner': 'Assistants 4-6',
-     'desc': 'Watch groups of related code play chess against each other, with every move explained.',
+     'steps': [{'files': ['identity/genome.py'], 'args': {'--fingerprints': '?{src}/vedic-/fingerprints'}}]},
+    {'slug': 'chess', 'title': 'Code chess', 'owner': 'GAMBIT-44, GAMBIT-05, GAMBIT-61',
+     'desc': 'A playful map of how code communities relate, not a judgement.',
      # index.html inlines its data and data.json is the same data: board.json / games.json are not published twice.
      'keep': ['*.html', '*.css', '*.js', '*.svg', '*.png', 'data.json', 'extra.json'],
      # board.py and tournament.py take --out as a FILE; tournament.py's --games is a count, not a path.
@@ -214,17 +228,68 @@ EXTRAS = [
                                                            '--games': None}},
                {'files': ['chess/page.py'], 'args': {'--board': '{out}/board.json', '--games': '{out}/games.json',
                                                      '--out': '{out}'}}]},
+    {'slug': 'periodic', 'title': 'Periodic table of the code', 'owner': 'periodic agents (QUANTA-19 and team)',
+     'desc': 'The code estate as a periodic table: each element is a kind of code with its evidence and files; '
+             'unsettled proposals are labelled CANDIDATE.',
+     'timeout': 1800,
+     # map -> props -> furnace (single pass, --once) -> feed. Inputs that are absent are left to each tool's fallback.
+     'drop': ['furnace-work'],
+     'steps': [{'files': ['periodic/map.py'],
+                'args': {'--graph': '{graph}', '--out': '{out}/periodic.json',
+                         '--identity': '?{site}/identity/identity-files.json', '--starmaker': '?{src}/star-maker',
+                         '--elements': '?{src}/elements', '--stars': '?{src}/stars'}},
+               {'files': ['periodic/props.py'],
+                'args': {'--graph': '{graph}', '--site': None, '--periodic': '{out}/periodic.json',
+                         '--identity': '?{site}/identity/identity-files.json', '--src': '?{src}',
+                         '--out': '{out}/props.json', '--catalogue': None, '--blobs': None}},
+               {'files': ['periodic/furnace/run.py'], 'optional': True,
+                'args': {'--graph': '{graph}', '--out': '{out}/furnace-work', '--once': None}, 'flags': ['--once']},
+               {'files': ['periodic/feed.py'],
+                'args': {'--site': '{site}', '--graph': '{graph}', '--out': '{out}', '--base': '{base}',
+                         '--periodic': '{out}/periodic.json', '--props': '?{out}/props.json',
+                         '--furnace': '?{out}/furnace-work', '--write-fixture': None}}]},
+    {'slug': 'laws', 'title': 'Estate laws (demo)', 'owner': 'GRAVITON-64',
+     'desc': 'Nine physics analogies measured on the code graph, each a toggle that changes the drawing. '
+             'Analogies, not physics.',
+     # laws.py needs inputs that exist only on the team machine, so the committed demo is published as-is.
+     'steps': [{'files': ['laws/demo/index.html'], 'copy': ['laws/demo/index.html', 'laws/demo/data.js']}]},
+    {'slug': 'bigbang', 'title': 'Big Bang translation tournament', 'owner': 'rule writers (arbiter TALLY-58)',
+     'desc': 'Rule sets compete to explain code in plain English; a judge scores every move.',
+     # arena.py reads sources from a hard-coded folder; wait until it takes --src (the clones on the build machine).
+     'data_ok': True,
+     'steps': [{'files': ['bigbang/page.py', 'bigbang/arena.py'], 'require_flags': ['--src']}]},
+    # Stories run last (phase 'late': after the pre-hub post steps), so every other extra and pilot/ exist in --site.
+    {'slug': 'show', 'title': 'Stories: the best experiments, one swipe at a time', 'owner': 'presentations agent',
+     'desc': 'Short guided stories for newcomers: one picture and one or two plain sentences per card, each linking '
+             'to the real page.', 'phase': 'late',
+     'steps': [{'files': ['presentations/show.py'], 'args': {'--site': '{site}', '--out': '{out}', '--graph': '{graph}',
+                                                             '--only': None, '--about': None}}]},
 ]
 
-# Site-wide post-processors: run in place over the whole site after the hub is written (so they also reach
-# more.html and the extras). They must be idempotent; a failure is a warning, never a broken publish.
+# Site-wide post-processors, run in place over the whole site. 'pre' runs after the extras and before Stories and
+# the hub (so pilot/ exists and visualise overlays use the fresh same-cut outputs); 'post' runs after the hub (so the
+# play layer also reaches more.html and Stories). They must be idempotent; a failure is a warning, never a broken
+# publish.
 POST = [
-    {'slug': 'theme', 'title': 'Play layer (theme/inject.py)', 'files': ['theme/inject.py'],
-     'args': {'--site': '{site}', '--quiet': None}},
+    {'slug': 'seethrough', 'title': 'See Through substation links (theme/seethrough_index.py)', 'when': 'pre',
+     'files': ['theme/seethrough_index.py'], 'args': {'--site': '{site}', '--src': '?{src}', '--inject': None,
+                                                      '--seethrough': None, '--base': None}},
+    {'slug': 'theme', 'title': 'Play layer and Pilot (theme/inject.py)', 'when': 'pre',
+     'files': ['theme/inject.py'], 'args': {'--site': '{site}', '--quiet': None}},
+    {'slug': 'visualise', 'title': 'Visualiser overlays from the extras (visualise.py)', 'when': 'pre',
+     'files': ['visualise.py'],
+     'args': {'--graph': '{graph}', '--out': '{site}/visual', '--from-parquet': None, '--dump-graph': None,
+              '--lab': '?{site}/lab', '--clarity': '?{site}/clarity/clarity.json',
+              '--periodic': '?{site}/periodic/periodic.json', '--laws': '?{site}/laws/laws.json'}},
+    {'slug': 'theme', 'title': 'Play layer again, for the hub and Stories (theme/inject.py, idempotent)', 'when': 'post',
+     'files': ['theme/inject.py'], 'args': {'--site': '{site}', '--quiet': None}},
 ]
 
-# Core site pages shown on the hub when present (they are not generated here).
+# Core site pages shown on the hub when present (they are not generated here). pilot/ is written by theme/inject.py.
 BUILTIN = [
+    {'slug': 'pilot', 'title': 'Pilot: fly over the places the code names', 'href': 'pilot/index.html',
+     'desc': 'Fly over real coordinates written in the code, with the grid lines, pylons and substations around them, '
+             'and the files that name each place.'},
     {'slug': 'visual', 'title': 'Visualiser', 'href': 'visual/index.html',
      'desc': 'Follow the code as a picture: from data coming in, to working it out, to what you see on screen.'},
     {'slug': 'search', 'title': 'Search all code', 'href': 'search.html',
@@ -316,12 +381,17 @@ def expand(template, ctx):
     """Fill {out}, {site}, {graph}, {base}, {src}, {lab}, {lab_communities}; None if a needed value is unknown."""
     lab = ctx.get('lab_out')
     comm = os.path.join(lab, 'communities.json') if lab else None
-    vals = {'out': ctx['out'], 'site': ctx['site'], 'graph': ctx['graph'], 'base': ctx['base'], 'src': ctx.get('src'),
+    vals = {'out': ctx['out'], 'site': ctx['site'], 'slug': ctx.get('slug', ''), 'graph': ctx['graph'], 'base': ctx['base'], 'src': ctx.get('src'),
             'lab': lab, 'lab_communities': comm if comm and os.path.isfile(comm) else ''}
+    optional = template.startswith('?')
     try:
-        return template.format(**{k: v for k, v in vals.items() if v is not None})
+        val = template[1:].format(**{k: v for k, v in vals.items() if v is not None}) if optional else \
+            template.format(**{k: v for k, v in vals.items() if v is not None})
     except KeyError:
         return None
+    if optional and not os.path.exists(val):
+        return None  # '?{site}/x.json': pass the flag only when that file or folder exists
+    return val
 
 
 def build_command(gen, ctx, overrides=None):
@@ -359,6 +429,12 @@ def build_command(gen, ctx, overrides=None):
             argv += [flag, val]
         elif info['required']:
             return argv, 'needs %s, which extras.py cannot supply' % '/'.join(info['aliases'])
+    known = {al for info in flags.values() for al in info['aliases']}
+    for flag, tmpl in overrides.items():
+        if flag not in known and tmpl is not None:
+            val = expand(tmpl, ctx)
+            if val is not None:  # flags defined in a loop (map.py, laws.py) are invisible to the regex
+                argv += [flag, val]
     if positional:
         return argv, 'takes positional argument(s) %s; expected flags --graph/--site/--out' % ', '.join(positional)
     return argv, None
@@ -457,7 +533,17 @@ def run_extra(ex, ctx, timeout, roots=None):
         for st, g in gens:
             if not g:
                 continue
+            if st.get('copy'):
+                for rel in st['copy']:
+                    srcf = find_generator([rel], roots)
+                    if not srcf:
+                        raise RuntimeError('copy step: %s not found' % rel)
+                    shutil.copy(srcf, os.path.join(stage, os.path.basename(rel)))
+                rec['steps'].append({'copy': st['copy']})
+                log('%s: copied %s' % (ex['slug'], ', '.join(st['copy'])))
+                continue
             argv, problem = build_command(g, sctx, st.get('args'))
+            argv += st.get('flags', [])
             rec['steps'].append({'generator': show(g), 'argv': [show(x) if x == g else x for x in argv[1:]]})
             if problem:
                 raise RuntimeError('%s %s' % (show(g), problem))
@@ -470,6 +556,9 @@ def run_extra(ex, ctx, timeout, roots=None):
             if p.returncode != 0:
                 tail = (p.stderr or p.stdout or '').strip().splitlines()[-6:]
                 raise RuntimeError('%s exited %d: %s' % (show(g), p.returncode, ' | '.join(tail)))
+        for rel in ex.get('drop', []):
+            t = os.path.join(stage, rel)
+            shutil.rmtree(t, ignore_errors=True) if os.path.isdir(t) else (os.path.exists(t) and os.remove(t))
         if ex.get('keep'):
             prune(stage, ex['keep'])
         if ex.get('slim'):
@@ -608,9 +697,10 @@ def card(key, title, desc, href, preview=None, tag=''):
                ('<span class="tag">%s</span>' % html.escape(tag)) if tag else '', html.escape(href), html.escape(title)))
 
 
-def hub_items(records, site):
+def hub_items(records, site, registry=None):
     items = []
-    for r in records:
+    order = {e['slug']: i for i, e in enumerate(registry if registry is not None else EXTRAS)}
+    for r in sorted(records, key=lambda r: order.get(r['slug'], len(order))):
         if r.get('status') == 'ok':
             items.append({'key': r['slug'], 'title': r['title'], 'desc': r['desc'], 'href': r['entry'],
                           'preview': r.get('preview'), 'tag': 'New'})
@@ -620,8 +710,8 @@ def hub_items(records, site):
     return items
 
 
-def write_hub(site, base, records, cut):
-    items = hub_items(records, site)
+def write_hub(site, base, records, cut, registry=None):
+    items = hub_items(records, site, registry)
     cards = ''.join(card(i['key'], i['title'], i['desc'], i['href'], i['preview'], i['tag']) for i in items)
     if not cards:
         cards = '<li class="empty">No extra experiences in this build yet.</li>'
@@ -632,8 +722,8 @@ def write_hub(site, base, records, cut):
     page = ('<!doctype html><html lang="en"><head><meta charset="utf-8">'
             '<meta name="viewport" content="width=device-width,initial-scale=1">'
             '<title>Explore more: GlobalGrid2050 Explore Code</title>'
-            '<meta name="description" content="More ways into the open code behind GlobalGrid2050: plain-English readings, '
-            'code maps, repository solar systems, code chess and experiments.">'
+            '<meta name="description" content="More ways into the open code behind GlobalGrid2050: pictogram view (Clarity), '
+            'periodic table, stories, Pilot, repository solar systems, code chess and experiments.">'
             '<meta name="author" content="Ventus Ltd — GlobalGrid2050"><meta name="theme-color" content="#000000">'
             '<link rel="canonical" href="%s"><style>%s</style><script type="application/ld+json">%s</script></head><body>'
             '<header><p class="brand">GLOBALGRID2050 · EXPLORE CODE</p><h1>Explore more</h1>'
@@ -695,8 +785,8 @@ def link_index(site, base):
     if os.path.isfile(ll):
         s = read_text(ll)
         if 'llms-extras.txt' not in s:
-            write_text(ll, s.rstrip('\n') + ('\n\n## Explore more\n\n- Extra experiences (plain-English readings, code chess, '
-                                             'per-repository Kuiper, lab views): HTML %smore.html · text %sllms-extras.txt\n'
+            write_text(ll, s.rstrip('\n') + ('\n\n## Explore more\n\n- Extra experiences (pictogram view (Clarity), periodic table, stories, Pilot, '
+                                             'code chess, per-repository Kuiper, lab views): HTML %smore.html · text %sllms-extras.txt\n'
                                              % (base, base)))
 
 
@@ -733,16 +823,30 @@ def main(argv=None, extras=None, roots=None, posts=None):
     ctx = {'site': site, 'graph': graph, 'base': base, 'src': os.path.abspath(a.src) if a.src else None, 'lab_out': None}
     if os.path.isfile(os.path.join(site, 'lab', 'communities.json')):
         ctx['lab_out'] = os.path.join(site, 'lab')  # from an earlier run; refreshed below if the lab runs
-    records = []
-    for ex in (extras if extras is not None else EXTRAS):
-        if (only and ex['slug'] not in only) or ex['slug'] in skip:
-            continue
-        rec = run_extra(ex, ctx, a.timeout, roots)
-        if rec['status'] == 'pending':
-            log('%s: pending (%s)' % (ex['slug'], rec['reason']))
-        if ex['slug'] == 'lab' and rec['status'] == 'ok':
-            ctx['lab_out'] = os.path.join(site, 'lab')
-        records.append(rec)
+    records, post = [], []
+
+    def run_phase(phase):
+        for ex in (extras if extras is not None else EXTRAS):
+            if ex.get('phase', 'main') != phase or (only and ex['slug'] not in only) or ex['slug'] in skip:
+                continue
+            rec = run_extra(ex, ctx, max(a.timeout, ex.get('timeout', 0)), roots)
+            if rec['status'] == 'pending':
+                log('%s: pending (%s)' % (ex['slug'], rec['reason']))
+            if ex['slug'] == 'lab' and rec['status'] == 'ok':
+                ctx['lab_out'] = os.path.join(site, 'lab')
+            records.append(rec)
+
+    def run_posts(when):
+        for pp in (posts if posts is not None else POST):
+            if pp.get('when', 'post') != when or (only and pp['slug'] not in only) or pp['slug'] in skip:
+                continue
+            r = run_post(pp, ctx, a.timeout, roots)
+            r['when'] = when
+            post.append(r)
+
+    run_phase('main')
+    run_posts('pre')
+    run_phase('late')
     shutil.rmtree(os.path.join(site, '.extras-staging'), ignore_errors=True)
     # With --only/--skip, keep earlier results (extras.json) for extras not run now, if their folder is still there.
     prev_p = os.path.join(site, 'extras.json')
@@ -755,16 +859,12 @@ def main(argv=None, extras=None, roots=None, posts=None):
                     records.append(r)
         except (ValueError, KeyError, TypeError):
             pass
-    items = write_hub(site, base, records, cut)
+    items = write_hub(site, base, records, cut, extras)
     n = write_sitemap(site, base, records, cut)
     write_llms(site, base, records, items, cut)
     if a.link_index and items:
         link_index(site, base)
-    post = []
-    for pp in (posts if posts is not None else POST):
-        if (only and pp['slug'] not in only) or pp['slug'] in skip:
-            continue
-        post.append(run_post(pp, ctx, a.timeout, roots))
+    run_posts('post')
     with open(os.path.join(site, 'extras.json'), 'w', encoding='utf-8') as fh:
         json.dump({'schema': 'explore-extras-v1', 'cut': cut, 'base': base,
                    'extras': records, 'post': post, 'hub': [i['href'] for i in items]}, fh, indent=1, ensure_ascii=False)

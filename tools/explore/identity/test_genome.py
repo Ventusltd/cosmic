@@ -103,7 +103,8 @@ class IdentityTests(unittest.TestCase):
     def test_determinism(self):
         with tempfile.TemporaryDirectory(dir="/tmp") as tmp:
             shutil.copyfile(os.path.join(OUT, "extract.jsonl"), os.path.join(tmp, "extract.jsonl"))
-            genome.main(["--out", tmp, "--reuse-extract"])
+            genome.main(["--graph", GRAPH, "--src", "/home/claude/src", "--fingerprints",
+                         "/home/claude/vedic-/fingerprints", "--out", tmp, "--reuse-extract"])
             self.assertEqual(sha(os.path.join(tmp, "identity.json")), sha(IDENTITY))
 
 
@@ -124,3 +125,31 @@ class UnitTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_no_tmp_inputs_lite(tmp_path, monkeypatch):
+    """CI layout only (_site/explore-code/build_graph.json + ./clones), no /tmp inputs, no node: lite identity."""
+    import json as _json
+    import genome as _g
+    (tmp_path / "clones" / "r").mkdir(parents=True)
+    body = "\n".join("line number %d of the shared code" % k for k in range(40)) + "\n"
+    (tmp_path / "clones" / "r" / "a.js").write_text(body)
+    (tmp_path / "clones" / "r" / "b.js").write_text(body)
+    (tmp_path / "clones" / "r" / "c.js").write_text(body + "one more distinct line here\n")
+    files = [{"id": k, "repo": "r", "path": p, "lines": 40, "reachable": k == 0, "canonical_status": "x"}
+             for k, p in enumerate(("a.js", "b.js", "c.js", "missing.js"))]
+    (tmp_path / "_site" / "explore-code").mkdir(parents=True)
+    (tmp_path / "_site" / "explore-code" / "build_graph.json").write_text(_json.dumps(
+        {"cut": "t", "repos": [{"repo": "r", "commit": "c0"}], "files": files}))
+    monkeypatch.chdir(tmp_path)
+    for k in ("EXPLORE_GRAPH", "EXPLORE_SRC", "EXPLORE_WORK", "EXPLORE_FINGERPRINTS"):
+        monkeypatch.delenv(k, raising=False)
+    monkeypatch.setattr(_g.shutil, "which", lambda n: None)  # behave as if node were missing
+    assert _g.main([]) == 0
+    out = _json.loads((tmp_path / "_work" / "7" / "identity-files.json").read_text())
+    assert out["mode"] == "lite" and "node" in out["lite_reason"]
+    v = {int(k): f["verdict"]["verdict"] for k, f in out["files"].items()}
+    assert v == {0: "unique", 1: "copy-of", 2: "near-copy-of", 3: "unknown"}
+    blob = _json.dumps(out)
+    assert "shared code" not in blob and "/tmp" not in blob  # photon rule: keys only, no code text
+    assert out["files"]["1"]["keys"]["key"].startswith("r@c0 b.js:1-40 ")

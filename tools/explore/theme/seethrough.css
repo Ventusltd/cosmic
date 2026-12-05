@@ -56,6 +56,7 @@ html.st-open, html.st-open body { overflow: hidden !important; }
   .st-hud { flex-wrap: wrap; }
   .st-hud .st-title { flex-basis: 100%; order: -1; }
   .st-hud .st-name { font-size: 16px; }
+  .st-hud .st-where { white-space: normal; overflow-wrap: anywhere; }
   .st-btn, .st-fab, .st-x, .st-tab { font-size: 15px; padding: 8px 10px; }
 }
 @media (prefers-reduced-motion: reduce) { .st-overlay * { transition: none !important; } }

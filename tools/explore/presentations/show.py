@@ -491,7 +491,8 @@ def story_laws(cx, laws):
         cards.append(card(
             {'type': 'number', 'v': l.get('id', '?'), 'l': l.get('name', ''), 'c': vc.get(l.get('verdict'), MUTED),
              'sub': l.get('verdict', '')},
-            [first_sentence(l.get('law', '')), first_sentence(l.get('means', ''), 150)],
+            ['%s: %s' % ((l.get('verdict') or '?').capitalize(), first_sentence(l.get('law', ''))),
+             first_sentence(l.get('means', ''), 150)],
             [G.ev_key(k) for k in (l.get('evidence') or [])[:3]] + [data_key(laws.get('schema', ''), 'laws.%s' % l.get('id'), cut)],
             deeper(), '%s %s: %s' % (l.get('id'), l.get('name'), l.get('verdict'))))
     return {'id': 'laws', 'title': 'The laws that hold',
@@ -556,8 +557,9 @@ def noscript(stories):
     for s in stories:
         out.append('<h2 id="ns-%s">%s</h2><p class="k">%s</p><ol>' % (e(s['id']), e(s['title']), e(s['blurb'])))
         for c in s['cards']:
-            out.append('<li><p>%s</p><p class="k">Picture: %s</p><p><a href="%s">%s</a></p></li>' % (
-                ' '.join(e(x) for x in c['say']), e(c['alt']), e(c['deeper']['href']), e(c['deeper']['label'])))
+            out.append('<li><p>%s</p><p class="k">Picture: %s</p><p class="k">Evidence: %s</p><p><a href="%s">%s</a></p></li>' % (
+                ' '.join(e(x) for x in c['say']), e(c['alt']), e('; '.join(k['k'] for k in c['keys'])),
+                e(c['deeper']['href']), e(c['deeper']['label'])))
         out.append('</ol>')
     out.append('</div></noscript>')
     return ''.join(out)

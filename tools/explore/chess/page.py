@@ -24,11 +24,13 @@ TEMPLATE = os.path.join(HERE, 'template')
 BOARD_SCHEMA = 'explore-chess-board-v1'
 GAMES_SCHEMA = 'explore-chess-games-v1'
 PAGE_SCHEMA = 'explore-chess-page-v1'
-DEFAULT_BOARD = ['/tmp/vk/4/board.json']
-DEFAULT_GAMES = ['/tmp/vk/5/games.json']
-DEFAULT_GRAPH = ['/tmp/base/explore-code/build_graph.json', '/tmp/site7/explore-code/build_graph.json',
+# No host paths (CI has none): extras.py sets EXPLORE_GRAPH / EXTRA_OUT; otherwise the current folder.
+_OUT = os.environ.get('EXTRA_OUT') or '.'
+DEFAULT_BOARD = [os.path.join(_OUT, 'board.json')]
+DEFAULT_GAMES = [os.path.join(_OUT, 'games.json')]
+DEFAULT_GRAPH = [os.environ.get('EXPLORE_GRAPH', ''), 'build_graph.json',
                  os.path.join(HERE, '..', '..', '..', 'explore-code', 'build_graph.json')]
-DEFAULT_GRAPH_GLOBS = ['/tmp/*/explore-code/build_graph.json']
+DEFAULT_GRAPH_GLOBS = []
 
 # Same palette as build.py ROLES (GRAPH-CONTRACT.md "Palette"); used when no build_graph.json is given.
 ROLES = [
@@ -307,18 +309,29 @@ def main(argv=None):
     ap.add_argument('--board')
     ap.add_argument('--games')
     ap.add_argument('--graph')
-    ap.add_argument('--out', default='/tmp/vk/6/chess')
+    ap.add_argument('--out', default=_OUT)
     a = ap.parse_args(argv)
     bpath = a.board or first_existing(DEFAULT_BOARD)
     board = load_json(bpath) if bpath and os.path.exists(bpath) else None
     gpath = a.graph or find_graph(board.get('cut') if board else None)
     graph = load_json(gpath) if gpath and os.path.exists(gpath) else None
+    if board is None and graph is not None and isinstance(graph.get('edges'), list):
+        # Fallback computed from build_graph (communities by label propagation), not the fixture.
+        sys.path.insert(0, HERE)
+        import board as board_mod  # noqa: E402
+        board, bpath = board_mod.build_board(graph, ''), 'computed from build_graph'
+        print('page.py: no board.json; computed the board from %s' % gpath, file=sys.stderr)
     if board is None:
+        print('page.py: warning: no board.json and no build_graph.json; writing the fixture page', file=sys.stderr)
         board = fixture_board(graph)
     if board.get('schema') != BOARD_SCHEMA:
         sys.exit('board schema %r, expected %r' % (board.get('schema'), BOARD_SCHEMA))
     gmpath = a.games or first_existing(DEFAULT_GAMES)
-    games = load_json(gmpath) if gmpath and os.path.exists(gmpath) else fixture_games(board)
+    if gmpath and os.path.exists(gmpath):
+        games = load_json(gmpath)
+    else:
+        print('page.py: warning: no games.json (run tournament.py); using the fixture games', file=sys.stderr)
+        games, gmpath = fixture_games(board), None
     if games.get('schema') != GAMES_SCHEMA:
         sys.exit('games schema %r, expected %r' % (games.get('schema'), GAMES_SCHEMA))
     data = build_data(board, games, graph)

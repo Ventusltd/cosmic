@@ -326,6 +326,7 @@ class TestPlayer(unittest.TestCase):
           const ev = (t, x) => c.dispatchEvent(new PointerEvent(t, {clientX: x, clientY: y, pointerType: 'touch', bubbles: true}));
           ev('pointerdown', x0); ev('pointerup', x1); }""", [box['x'] + 300, box['x'] + 40, y])
         pg.wait_for_function('location.hash.endsWith("/2")')
+        self.assertFalse(pg.locator('#list').is_visible(), 'story list hidden while a story plays')
         pg.keyboard.press('ArrowLeft')
         pg.wait_for_function('location.hash.endsWith("/1")')
         self.assertTrue(pg.locator('#prev').is_disabled())

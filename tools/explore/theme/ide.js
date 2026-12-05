@@ -316,7 +316,7 @@
     var lh = f.pre.scrollHeight / (f.nlines || 1);
     var y = f.pre.getBoundingClientRect().top + W.scrollY + j * lh - W.innerHeight / 3;
     W.scrollTo({ top: Math.max(0, y), behavior: BEHAV });
-    setCur(f.i);
+    setCur(f.i); lockUntil = performance.now() + (REDUCED ? 150 : 900);
     flashLine(f, j);
   }
   function flashLine(f, j) {
@@ -332,7 +332,7 @@
     if (i < 0 || i >= F.length) return bump();
     var f = F[i];
     if (push && location.hash !== '#' + f.id) history.pushState({ ide: i }, '', '#' + f.id);
-    cur = i; renderFacts();
+    cur = i; renderFacts(); lockUntil = performance.now() + (REDUCED ? 150 : 900);
     var y = f.sec.getBoundingClientRect().top + W.scrollY - (W.innerWidth >= 1200 ? 8 : 4);
     W.scrollTo({ top: Math.max(0, y), behavior: BEHAV });
     visited(i);
@@ -343,11 +343,12 @@
     go(i >= 0 ? i : 0, false);
   });
   // Track the file in view while scrolling.
-  var ticking = false;
+  var ticking = false, lockUntil = 0;
   W.addEventListener('scroll', function () {
     if (ticking) return; ticking = true;
     requestAnimationFrame(function () {
       ticking = false;
+      if (performance.now() < lockUntil) { updateMiniVP(); return; }
       var best = cur, line = W.innerHeight * 0.3;
       F.forEach(function (f) { if (f.sec.getBoundingClientRect().top <= line) best = f.i; });
       if (W.scrollY < 40) best = hashIdx >= 0 && W.scrollY > 0 ? best : best;
@@ -449,8 +450,8 @@
   var topicsP = null;
   function topics() {
     if (!topicsP) topicsP = fetch('../index.html').then(function (r) { return r.ok ? r.text() : ''; }).then(function (h) {
-      var out = [], seenT = {}, re = /<a href="(topics\/[a-z0-9-]+\.html)">([^<]+)<\/a>/g, m;
-      while ((m = re.exec(h))) if (!seenT[m[1]]) { seenT[m[1]] = 1; out.push({ href: '../' + m[1], t: m[2].replace(/&amp;/g, '&') }); }
+      var out = [], seenT = {}, re = /<a href="(topics\/[a-z0-9-]+\.html)">(?:<strong>)?([^<]+)/g, m;
+      while ((m = re.exec(h))) if (!seenT[m[1]]) { seenT[m[1]] = 1; out.push({ href: '../' + m[1], t: m[2].replace(/&amp;/g, '&').replace(/&#x27;/g, "'") }); }
       return out;
     }).catch(function () { return []; });
     return topicsP;

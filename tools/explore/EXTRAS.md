@@ -77,6 +77,22 @@ environment, and runs with its staging folder as the working directory.
 To add an extra: append an entry to `EXTRAS` in extras.py (slug, title, one-line plain-English `desc`,
 `steps`), and optionally an SVG picture in `SVG`.
 
+## Mass: "be like a photon without mass" (owner rule)
+
+An installed extra refers to code and data by key (`repo@commit path:from-to blob`) or by link: the section
+pages `../s/NNNN.html#fB` carry the code. It never copies code text or slices of `build_graph.json` again.
+Views that need bulk data should load the existing `data/*.parquet` through the site's self-hosted DuckDB,
+not ship their own copy. extras.py enforces this in three ways:
+
+- `keep` globs drop scratch and duplicates: identity publishes only `identity-files.json`; chess publishes
+  `index.html` (with its data inline) plus `data.json`, and does not republish board.json/games.json.
+- `slim` hooks trim copied graph text while keeping each page whole. `slim_kuiper` cuts synopsis to the
+  first sentence (at most 140 chars) and signatures to function names: 3.9 MB down to 3.3 MB.
+  `slim_identity` drops the per-file `path` and `keys.commit`, which `keys.key` already holds. The owners
+  have been asked to write these slim forms at source.
+- `audit_mass` lists any JSON string longer than 2,000 chars or longer than 8 lines as `mass_findings` in
+  `extras.json`, with a warning. Current extras: none.
+
 ## For the coordinator: linking more.html permanently
 
 `--link-index` is a stop-gap. It adds `<a href="more.html">Explore more</a>` to the end of `index.html`'s
@@ -97,7 +113,7 @@ Workflow lines: see `/tmp/vk/10/workflow-step.yml`. In short: add `numpy` to `pi
 `npm install` of acorn for identity, and put the `extras.py` call right after the visualise.py block, with
 `timeout 1800 … || echo ::warning::`. About 10 minutes are added to the build.
 
-Tests: `python -m unittest tools/explore/test_extras.py` (14 tests). They use fake generators:
+Tests: `python -m unittest tools/explore/test_extras.py` (16 tests). They use fake generators:
 - missing, failing, empty, timing out and needing an unknown flag are all skipped;
 - the hub lists only existing extras;
 - data-only extras get no card and are pruned to `keep`;
@@ -105,4 +121,5 @@ Tests: `python -m unittest tools/explore/test_extras.py` (14 tests). They use fa
 - post-processors run after the hub and tolerate failure;
 - the sitemap, llms and robots files are written once, and `--link-index` is idempotent;
 - per-step overrides work;
+- Kuiper slimming keeps the record shape, and the mass audit flags code bodies;
 - paths are made relative, including the lab's `../site7/explore-code/visual/graph.json`, which becomes `../visual/graph.json` and never `..../`.

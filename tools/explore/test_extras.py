@@ -240,6 +240,59 @@ class ExtrasTest(unittest.TestCase):
         json.dump({'code': 'line\n' * 40}, open(os.path.join(d, 'b.json'), 'w'))
         self.assertTrue(E.audit_mass(d)[0].startswith('b.json:/code'))
 
+    def test_copy_step_and_optional_paths(self):
+        os.makedirs(os.path.join(self.root, 'demo'))
+        open(os.path.join(self.root, 'demo', 'index.html'), 'w').write('<title>Demo</title>')
+        open(os.path.join(self.root, 'demo', 'data.js'), 'w').write('var D=1')
+        steps = [{'files': ['demo/index.html'], 'copy': ['demo/index.html', 'demo/data.js']}]
+        _, rec = self.run_extras([ex('laws', steps=steps)])
+        self.assertEqual(rec['laws']['status'], 'ok')
+        self.assertEqual(sorted(os.listdir(os.path.join(self.site, 'laws'))), ['data.js', 'index.html'])
+        ctx = {'out': '/o', 'site': self.site, 'graph': 'g', 'base': '', 'src': None}
+        self.assertIsNone(E.expand('?{site}/nope.json', ctx))
+        self.assertEqual(E.expand('?{site}/build_graph.json', ctx), os.path.join(self.site, 'build_graph.json'))
+        self.assertIsNone(E.expand('{src}/x', ctx))  # unknown value -> flag left out
+
+    def test_loop_defined_flags_get_overrides(self):
+        p = os.path.join(self.root, 'loop', 'gen.py')
+        os.makedirs(os.path.dirname(p))
+        open(p, 'w').write(textwrap.dedent('''
+            import argparse, os
+            ap = argparse.ArgumentParser()
+            for k in ('graph', 'out'):
+                ap.add_argument('--' + k)
+            a = ap.parse_args()
+            open(os.path.join(os.path.dirname(a.out), 'index.html'), 'w').write('<title>L</title>')
+        '''))
+        _, rec = self.run_extras([ex('loop', steps=[{'files': ['loop/gen.py'], 'args': {'--out': '{out}/x.json',
+                                                                                      '--graph': '{graph}'}}])])
+        self.assertEqual(rec['loop']['status'], 'ok', rec['loop'].get('reason'))
+
+    def test_phases_late_extra_runs_after_pre_post(self):
+        mark = textwrap.dedent('''
+            import argparse, os
+            ap = argparse.ArgumentParser(); ap.add_argument('--site', required=True); a = ap.parse_args()
+            open(os.path.join(a.site, 'pilot.html'), 'w').write('<title>P</title>')
+        ''')
+        late = textwrap.dedent('''
+            import argparse, os, sys
+            ap = argparse.ArgumentParser(); ap.add_argument('--site'); ap.add_argument('--out'); a = ap.parse_args()
+            if not os.path.exists(os.path.join(a.site, 'pilot.html')): sys.exit('pre post step has not run')
+            open(os.path.join(a.out, 'index.html'), 'w').write('<title>S</title>')
+        ''')
+        for name, src in (('pre/mark.py', mark), ('late/show.py', late)):
+            q = os.path.join(self.root, name)
+            os.makedirs(os.path.dirname(q))
+            open(q, 'w').write(src)
+        show = ex('show', 'late/show.py')
+        show['phase'] = 'late'
+        show['steps'][0]['args'] = {'--site': '{site}', '--out': '{out}'}
+        pre = {'slug': 'mark', 'title': 'm', 'when': 'pre', 'files': ['pre/mark.py'], 'args': {'--site': '{site}'}}
+        _, rec = self.run_extras([ex('good', 'good/gen.py'), show], posts=[pre])
+        self.assertEqual(rec['show']['status'], 'ok', rec['show'].get('reason'))
+        h = self.hub()
+        self.assertLess(h.index('good/index.html'), h.index('show/index.html'))
+
     def test_parse_flags(self):
         flags, pos = E.parse_flags("ap.add_argument('--graph', default=X)\nap.add_argument('-o', '--out', required=True)\n"
                                    "ap.add_argument('--fast', action='store_true')")

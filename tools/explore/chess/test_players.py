@@ -18,7 +18,23 @@ import players as pl  # noqa: E402
 import rules  # noqa: E402
 import tournament as tn  # noqa: E402
 
-BOARD = tn.find_board()
+
+
+def _board():
+    """The board tournament.find_board() picks; on a clean machine (CI) one built by board.py from a synthetic graph."""
+    try:
+        return tn.find_board()
+    except SystemExit:
+        import tempfile
+        import board as B
+        from test_board import synthetic_graph
+        p = os.path.join(tempfile.mkdtemp(), 'board.json')
+        with open(p, 'w') as fh:
+            json.dump(B.build_board(synthetic_graph(), ''), fh)
+        return p
+
+
+BOARD = _board()
 PIECES = json.load(open(BOARD))['pieces']
 BY_ID = {p['id']: p for p in PIECES}
 PROMO = {'queen': 'q', 'rook': 'r', 'bishop': 'b', 'knight': 'n'}

@@ -36,8 +36,9 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import glyphs  # noqa: E402
 
-DEFAULT_GRAPH = "/tmp/site7/explore-code/build_graph.json"
-DEFAULT_OUT = "/tmp/vk/2/clarity"
+# No host paths: extras.py sets EXPLORE_GRAPH / EXTRA_OUT (CI has only build_graph.json); otherwise the current folder.
+DEFAULT_GRAPH = os.environ.get("EXPLORE_GRAPH") or "build_graph.json"
+DEFAULT_OUT = os.environ.get("EXTRA_OUT") or "clarity"
 
 CATS = ("core", "copy", "via", "unreached")
 CAT_TITLE = {
@@ -556,8 +557,15 @@ def main(argv=None) -> int:
     ap.add_argument("--graph", default=DEFAULT_GRAPH)
     ap.add_argument("--out", default=DEFAULT_OUT)
     a = ap.parse_args(argv)
-    with open(a.graph, encoding="utf-8") as fh:
-        graph = json.load(fh)
+    if not os.path.isfile(a.graph):
+        sys.exit("clarity.py: build_graph.json not found at %r; pass --graph or set EXPLORE_GRAPH" % a.graph)
+    try:
+        with open(a.graph, encoding="utf-8") as fh:
+            graph = json.load(fh)
+    except ValueError as e:
+        sys.exit("clarity.py: %s is not valid JSON (%s)" % (a.graph, e))
+    if not isinstance(graph, dict) or not isinstance(graph.get("files"), list):
+        sys.exit("clarity.py: %s has no files list; is it a build_graph.json?" % a.graph)
     files = build(graph)
     write(a.out, files)
     counts = json.loads(files["clarity.json"])["counts"]
