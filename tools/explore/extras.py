@@ -287,7 +287,7 @@ POST = [
 
 # Core site pages shown on the hub when present (they are not generated here). pilot/ is written by theme/inject.py.
 BUILTIN = [
-    {'slug': 'pilot', 'title': 'Pilot: fly over the places the code names', 'href': 'pilot/index.html',
+    {'slug': 'pilot', 'title': 'Drone View: fly over the places the code names', 'href': 'pilot/index.html',
      'desc': 'Fly over real coordinates written in the code, with the grid lines, pylons and substations around them, '
              'and the files that name each place.'},
     {'slug': 'visual', 'title': 'Visualiser', 'href': 'visual/index.html',

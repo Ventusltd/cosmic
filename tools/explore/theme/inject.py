@@ -31,6 +31,9 @@ IDE_GLOB = re.compile(r'^s/[^/]+\.html$')  # pages that also get the IDE layer (
 # The Pilot page (owned by bonus agent B, HOTBAR-36): byte copies when the sources exist.
 PILOT_FILES = (('pilot.css', 'pilot/pilot.css'), ('pilot.js', 'pilot/pilot.js'), ('pilot-places.json', 'pilot/places.json'))
 PILOT_PAGE = ('pilot.html', 'pilot/index.html')
+DRONE_ALIAS = ('drone/index.html', '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Drone View</title>'
+               '<meta http-equiv="refresh" content="0; url=../pilot/index.html"><link rel="canonical" href="../pilot/index.html"></head>'
+               '<body><p><a href="../pilot/index.html">Open Drone View</a></p><script>location.replace("../pilot/index.html"+location.search+location.hash)</script></body></html>')
 
 
 def _ver(path: Path) -> str:
@@ -180,7 +183,7 @@ def run(site: Path, quiet: bool = False, ide: bool = True) -> dict:
     changed = total = 0
     for p in sorted(site.rglob('*.html')):
         rel = p.relative_to(site).as_posix()
-        if rel.startswith('theme/'):
+        if rel.startswith('theme/') or rel == DRONE_ALIAS[0]:
             continue
         total += 1
         depth = rel.count('/')
@@ -190,6 +193,10 @@ def run(site: Path, quiet: bool = False, ide: bool = True) -> dict:
         if new != old:
             p.write_text(new, encoding='utf-8')
             changed += 1
+    if ide and (site / 'pilot' / 'index.html').is_file():   # Drone View: a short link to the Pilot page
+        a = site / DRONE_ALIAS[0]
+        if not a.exists() or a.read_text(encoding='utf-8') != DRONE_ALIAS[1]:
+            a.parent.mkdir(parents=True, exist_ok=True); a.write_text(DRONE_ALIAS[1], encoding='utf-8')
     stats = {'pages': total, 'changed': changed, 'assets': sorted(vers), 'index': idx is not None}
     if not quiet:
         print(json.dumps(stats))
