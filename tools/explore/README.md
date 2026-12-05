@@ -44,3 +44,21 @@ DNS: a CNAME record `code` → `ventusltd.github.io`.
 - `build_graph.json` (see `GRAPH-CONTRACT.md`) feeds `visualise.py`, which writes `visual/index.html`: pipeline
   (Ingest / Transform / Output), estate map and topic flow, coloured by role, topic, stage or pattern, with a
   reachability overlay. Tests: `python tools/explore/test_build.py`, `python -m unittest tools/explore/test_visualise.py`.
+
+## Agent ingestion (owner brief, 5 December 2026)
+
+- `llms.txt` is a routing index under ~15k tokens: Ventus Ltd's stated mission (attributed), the six core production
+  engines with "Start here" links, the nine topic hubs (HTML page + text shard), the four user journeys, and an Agent
+  Navigation Protocol (graph and Parquet queries, provenance confidence human > comment > code/VEDIC > readme > name,
+  reachability, review-before-delete rule, how to verify at commit/line URLs).
+- Text shards in plain Markdown: `llms-<topic>.txt`, `llms-repo-<core repo>.txt`, `llms-journey-<a..d>.txt` and
+  `llms-full.txt` (split at 5 MB; index instead of full text past 25 MB). Listed in `sitemap-agents.xml`.
+- `build_graph.json` adds per file `domain_stage`, `commercial_user`, `data_contracts` (in/out, coordinate systems,
+  voltages), `canonical_status` (+ `duplicate_of`), `four_part`, `signatures`, and top-level `rules_version` and
+  `journeys` (see GRAPH-CONTRACT.md, "Agent ingestion fields"). Rules: `agentdocs.py`.
+- Section pages show a four-part block (What it does / Why it exists in the grid workflow / Inputs & outputs /
+  Downstream impact) above the statement; parts without evidence are left out.
+- `journeys/a..d.html`: the brief's four workflows mapped to real code, with links between steps found by the build or
+  "no direct code link found"; unfound steps say "not found in the public estate".
+- `PROMPT-TEMPLATE.md`: an optional, manual prompt for drafting Tier-1 essays offline (never used by CI).
+- Tests: `python tools/explore/test_agentdocs.py` as well as the tests above.

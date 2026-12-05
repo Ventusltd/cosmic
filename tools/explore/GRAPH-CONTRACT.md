@@ -157,3 +157,79 @@ Entry points add: files a page loads (script, stylesheet, modulepreload, import 
 runs, files the Pages root index references, and npm `scripts` targets. Reachability is a breadth-first walk over
 every edge kind. Unreached means no resolvable reference was found; blind spots are paths built at run time,
 manifest-driven loading (JSON), shell loops over file lists and prose mentions.
+
+## Agent ingestion fields (owner brief 2026-12-05: semantic and commercial understanding)
+
+All additive; `schema` stays `explore-build-graph-v1`. Rules live in `agentdocs.py` (docstring and tables) and are
+summarised in the build.py docstring; any rule change bumps top-level `rules_version` (now `explore-agent-rules-v1`).
+Every value comes from a fixed rule over evidence the build already has; `unknown` or an empty list means no
+evidence was found, never "none exists".
+
+Top level adds `rules_version`, `domain_stages` ([{"id", "title", "meaning"}], meanings from the owner's brief),
+`commercial_users`, `canonical_statuses`, `provenance_confidence` (`["human", "comment", "code", "readme", "name"]`,
+highest first), `repos[].core` (in CORE_REPOS) and `journeys` (below).
+
+Per file:
+
+```json
+{
+  "published": "https://globalgrid2050.com/..." | "",
+  "domain_stage": "upstream_foresight" | "site_feasibility" | "sub33kv_design" | "hv_procurement" |
+                  "field_execution" | "agent_infra" | "experimental" | "unknown",
+  "domain_stage_evidence": "path word 'cable'" | "repository name word 'satnav'" | "voltage levels ..." | "topic 'cables'" | "",
+  "commercial_user": ["IPP_developer", "EPC_contractor", "ICP_grid_engineer", "landowner_planner", "procurement_buyer", "ai_agent"],
+  "data_contracts": {"in": ["data source: UK Power Networks open data", "GeoJSON file 132kv_ohl.geojson"],
+                     "out": ["interactive map", "CSV file routes.csv"],
+                     "crs": ["OSGB36 / EPSG:27700 (British National Grid)", "WGS84 / EPSG:4326"],
+                     "voltages": ["132kV", "11kV/400V"]},
+  "canonical_status": "production_core" | "supporting_data" | "duplicate_candidate" | "unreached_review" | "unknown",
+  "duplicate_of": 123 | null,
+  "four_part": {"does": "...", "why": "...", "io": "...", "impact": "..."},   // keys omitted when no evidence
+  "signatures": ["export haversine(a, b)", "class Route", "size(cable, length=1.0)"],
+  "reached_from_entries": 3
+}
+```
+
+`data_contracts` carries two keys beyond the brief's `in`/`out`: `crs` and `voltages` are not directional (the code
+names them; it does not say whether it reads or writes in them), so they are listed separately rather than guessed.
+
+| field | rule (first match wins where ordered) |
+|---|---|
+| `domain_stage` | 1 path words vs STAGE_WORDS in the order experimental, agent_infra, hv_procurement, field_execution, site_feasibility, sub33kv_design, upstream_foresight; 2 repository name words, same order; 3 voltages: all >= 132kV upstream_foresight, all <= 33kV sub33kv_design; 4 topic: agents-ai agent_infra, grid-network/markets-data upstream_foresight, solar-storage/cables sub33kv_design, maps-gis site_feasibility; 5 unknown |
+| `commercial_user` | users of the stage (upstream_foresight: IPP_developer, ICP_grid_engineer; site_feasibility: IPP_developer, landowner_planner; sub33kv_design: EPC_contractor, ICP_grid_engineer; hv_procurement: procurement_buyer, EPC_contractor; field_execution: EPC_contractor, landowner_planner; agent_infra: ai_agent; experimental/unknown: none) plus users whose USER_WORDS occur in repository or path words; canonical order |
+| `data_contracts.in` | data sources named by URL (only if the file reads/fetches); data files named in code (GeoJSON, CSV, Parquet, PMTiles, Excel, GeoPackage, KML, GPX, GeoTIFF, LAS/LAZ, Shapefile) not on a write line; storage reads; DuckDB/SQLite; form fields; file picker; command-line arguments |
+| `data_contracts.out` | data files named on a write line; named downloads; storage writes; web page (kind page); interactive map; WebGL/WebGPU, canvas or SVG drawing; figure; GitHub Pages deployment; commits pushed |
+| `data_contracts.crs` | epsg:27700, osgb, osgb36, british national grid, bng, or easting+northing -> OSGB36 / EPSG:27700; epsg:4326, wgs84 -> WGS84 / EPSG:4326; epsg:3857/900913, web mercator; etrs89/epsg:4258; utm zone/epsg:326NN. Latitude/longitude alone is not evidence of a datum |
+| `data_contracts.voltages` | kV levels (1-3 digits, optional decimal, optional /NNNV) and 230/400/415/690/1000/1500 V written in code or path, highest first, max 8 |
+| `canonical_status` | production_core: reachable, repo in CORE_REPOS, entry or has dependents. duplicate_candidate: same text ignoring whitespace/blank lines (>= 5 lines), or same `pattern` + same set of >= 2 defined names + lines within 25% of the kept member; kept member = first by production_core, reachable, entry, dependents, newest path stamp, lines, lowest id; never a production_core file. unreached_review: not reachable. supporting_data: reachable and repository name word `data` or role energy-data/storage. Else unknown |
+| `four_part` | does: synopsis verb + elements, definitions, external libraries, side effects. why: stage meaning (not for unknown), domain terms (substations, cables, voltages ...), README sentence naming the file. io: data_contracts in words. impact: direct dependents and the entry points reaching the file (titles, published URLs); for entry points, where published |
+| `signatures` | `def`/`class` (Python), `function`, `const f = (...) =>`, `class`, methods (JavaScript family, HTML scripts), `name() {` (shell); parameter text as written, comments dropped, <= 120 characters; `export` prefix only for JavaScript `export` statements; max 40, exported first |
+
+Neither `duplicate_candidate` nor `unreached_review` is a reason to delete: both mean a person reviews first.
+
+`journeys`: the four journeys named in the owner's brief.
+
+```json
+{"id": "a", "title": "Journey A: Substation-to-Site Feasibility", "url": "journeys/a.html", "shard": "llms-journey-a.txt",
+ "source": "named in Ventus Ltd's brief",
+ "steps": [{"label": "GridAtlas", "found": true,
+            "locations": [{"repo": "gridatlas", "folder": "", "evidence": "repository name" | "homepage launch link" |
+                           "repository name (contains the label words)" | "folder name", "detail": "...", "files": 575,
+                           "target": 12 | null}],
+            "entry_files": [12, 40], "key_files": [7]}],
+ "links": [{"from": "PipelineNews", "to": "GridAtlas", "adjacent": true, "count": 11, "edges": [[from_id, to_id, kind]]}]}
+```
+
+Step lookup order: repository name (label words = repository words, stop words dropped, or the same letters run
+together); a launch link on the GlobalGrid2050 homepage whose text after Open/Read/Enter/the equals the label
+(address resolved like any estate URL); when no repository name matched, repositories whose words contain the label's,
+then folders whose words with the repository's contain the label's (shallowest depth). Unfound steps have
+`found: false` and empty `locations`. `links` lists every adjacent pair (count 0 = "no direct code link found") and
+non-adjacent pairs only where edges exist.
+
+## Agent text files
+
+`llms.txt` (routing index, < 15k tokens), `llms-<topic>.txt`, `llms-repo-<core repo>.txt`, `llms-journey-<id>.txt`
+(plain Markdown; one `### <title>` block per file with Source = `https://github.com/Ventusltd/<repo>/blob/<commit>/<path>#L1-L<n>`),
+`llms-full.txt` (every file; or `llms-full-index.txt` when it would pass 25 MB). Shards over 5 MB split into
+`-01`, `-02` ... with the unsplit name as an index. All are listed in `sitemap-agents.xml`.

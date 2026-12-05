@@ -105,6 +105,50 @@ breadth-first walk from entry points over every edge kind. Unreached means no re
 a candidate signal for review, never a reason to delete. Known blind spots: paths built at run time (string
 concatenation, template literals, manifests in JSON), loops over file lists in shell, and prose mentions.
 
+Agent ingestion (owner brief 2026-12-05; agentdocs.py holds the tables, RULES_VERSION in build_graph.json
+"rules_version"; GRAPH-CONTRACT.md "Agent ingestion fields"). Evidence only; `unknown` / empty when absent:
+  domain_stage      first of: (1) path words against STAGE_WORDS, stages tried in the order experimental, agent_infra,
+                    hv_procurement, field_execution, site_feasibility, sub33kv_design, upstream_foresight; (2) the same
+                    over repository name words; (3) voltages in the code: all >= 132kV -> upstream_foresight, all <= 33kV
+                    -> sub33kv_design; (4) topic: agents-ai -> agent_infra, grid-network / markets-data ->
+                    upstream_foresight, solar-storage / cables -> sub33kv_design, maps-gis -> site_feasibility;
+                    (5) unknown. domain_stage_evidence names the rule and word.
+  commercial_user   STAGE_USERS of the stage (upstream_foresight: IPP_developer, ICP_grid_engineer; site_feasibility:
+                    IPP_developer, landowner_planner; sub33kv_design: EPC_contractor, ICP_grid_engineer; hv_procurement:
+                    procurement_buyer, EPC_contractor; field_execution: EPC_contractor, landowner_planner; agent_infra:
+                    ai_agent; experimental / unknown: none) plus any user whose USER_WORDS occur in repository or path words.
+  data_contracts    {"in", "out", "crs", "voltages"}: in = data sources named by URL (only when the file reads or fetches),
+                    data files named in code but not on a write line, browser storage reads, DuckDB / SQLite, form
+                    fields, file pickers, command-line arguments; out = data files named on a write line, named downloads,
+                    storage writes, web page, interactive map, canvas / WebGL / SVG drawing, figures, GitHub Pages
+                    deployment, commits pushed; crs = OSGB36 / EPSG:27700 (epsg:27700, osgb, osgb36, british national
+                    grid, bng, easting + northing), WGS84 / EPSG:4326, Web Mercator / EPSG:3857, ETRS89, UTM, each only when
+                    written in the code; voltages = kV and V levels written in code or path, highest first.
+  canonical_status  production_core (reachable, in CORE_REPOS, entry point or has dependents) > duplicate_candidate
+                    (same text ignoring whitespace, >= 5 lines; or same pattern + same >= 2 defined names + lines within
+                    25%, as a kept member chosen by production_core, reachable, entry, dependents, newest stamp, lines,
+                    id; duplicate_of names it) > unreached_review (not reachable) > supporting_data (reachable, repository
+                    name word "data" or role energy-data / storage) > unknown. None of these is a reason to delete.
+  four-part block   What it does (verb, elements, definitions, libraries, side effects), Why it exists in the grid
+                    workflow (stage meaning from the brief, domain terms, a README sentence naming the file), Inputs &
+                    outputs (data_contracts in words), Downstream impact (dependents and the entry points that reach the
+                    file, with published addresses). Each part is omitted when it has no evidence. Shown on section pages
+                    above the statement, and in the shards.
+  signatures        function / class / method names with their parameter text from the code (Python, JavaScript family,
+                    shell); JavaScript exports from `export` statements only.
+  llms.txt          routing index (< 15k tokens, about characters / 4): Ventus Ltd's stated mission (brief facts only,
+                    attributed), CORE_REPOS with "Start here" (repository page + one entry point: a homepage launch
+                    button into the repository, Pages root first; else the Pages root page; else the published entry
+                    point reaching most files; else any entry point reaching most files),
+                    topic hubs (HTML + text shard), journeys, Agent Navigation Protocol, shard list, licences.
+  shards            llms-<topic>.txt, llms-repo-<core repo>.txt, llms-journey-<a..d>.txt: per file title, synopsis,
+                    achieves, four-part block, signatures, VEDIC, labels, data contracts, edges, GitHub commit#L URL.
+                    Over 5 MB a shard splits into -01, -02 ... and the unsplit name becomes an index of the parts.
+                    llms-full.txt (every file) is written when under 25 MB, otherwise llms-full-index.txt.
+  journeys          the four journeys named in the brief; each step found by repository name, a GlobalGrid2050 homepage
+                    launch link, a repository containing the label words, or a folder name (agentdocs docstring); steps
+                    not found say "not found in the public estate"; links between steps are resolved edges only.
+
 Usage: python tools/explore/build.py --src CLONES --out _site/explore-code --base https://.../explore-code/
 """
 import argparse
@@ -122,6 +166,7 @@ import urllib.parse
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import describe  # noqa: E402  natural descriptions (DESCRIBE-REVIEW.md)
+import agentdocs  # noqa: E402  agent ingestion fields, shards and journeys (GRAPH-CONTRACT.md)
 
 E = html.escape
 EXT = re.compile(r'\.(py|js|mjs|cjs|ts|tsx|jsx|html|htm|css|sh|ps1|bat|yml|yaml|sql|rs|go|c|cc|cpp|h|hpp|'
@@ -654,7 +699,7 @@ def scan(src, leaks):
         commit = git(d, 'rev-parse', 'HEAD')
         listing = git(d, 'ls-tree', '-r', '-l', '-z', 'HEAD', binary=True).decode('utf-8', 'replace')
         items, extra = [], []
-        meta = {'repo': repo, 'commit': commit, 'readmes': {}, 'license_text': None, 'license_file': None,
+        meta = {'repo': repo, 'dir': d, 'commit': commit, 'readmes': {}, 'license_text': None, 'license_file': None,
                 'citation': False, 'packages': {}}
         for ent in listing.split('\0'):
             if '\t' not in ent:
@@ -2038,7 +2083,7 @@ section.file{border-left:4px solid #4c5a65;padding-left:12px;margin-left:-16px}
 .badge{display:inline-block;color:#000;border-radius:3px;padding:0 6px;font-size:11px;margin-right:6px}
 .ctx,.essay{background:#0b0e14;border:1px solid #2f343d;padding:8px 14px;margin:14px 0}
 .ctx h3{margin-top:4px;color:#00ffff}.prov{color:#00ff88;font-size:12px;margin:2px 0 6px}
-.flag{color:#ffd24a}.entry{color:#00ff88}
+.flag{color:#ffd24a}.entry{color:#00ff88}dl.four{border-left:2px solid #00ff88;padding-left:10px}
 .lic{display:inline-block;border:1px solid #00ffff;color:#00ffff;border-radius:3px;padding:0 5px;font-size:11px}
 .lic.none{border-color:#ffd24a;color:#ffd24a}details summary{cursor:pointer;color:#66ccff}
 """ + ''.join('section.r-%s{border-left-color:%s}.badge.r-%s{background:%s}\n' % (k, c, k, c) for k, t, c in ROLES)
@@ -2208,6 +2253,42 @@ def build(src, out, base, lo, hi, kuiper_tools, essays_dir=None):
         f['synopsis'], f['achieves'], f['why'] = d['synopsis'], d['achieves'], d['why']
         f['achieves_src'] = d['provenance']['achieves']
 
+    # Agent ingestion fields (agentdocs.py; GRAPH-CONTRACT.md "Agent ingestion fields"): domain_stage,
+    # commercial_user, data_contracts, canonical_status, signatures and the four-part block. Evidence only.
+    entries = [i for i, f in enumerate(files) if f['entry']]
+    reached_by, reach_size = agentdocs.entry_reach([f['links'] for f in files], entries)
+    for i, f in enumerate(files):
+        f['published'] = f.get('published', '')
+        f['sigs'] = agentdocs.signatures_of(f['path'], f['text'], f['exports'], leaks)
+        srcs = [s for s in f['syn_parts'][2] if not leaks(s)]
+        f['dc'] = agentdocs.data_contracts_of(f, srcs)
+        f['dstage'], f['dstage_ev'] = agentdocs.domain_stage_of(f['repo'], f['name_words'], f['topic'], f['dc']['voltages'])
+        f['users'] = agentdocs.commercial_users_of(f['dstage'], agentdocs.words_of(f['repo']) + f['name_words'])
+    statuses = agentdocs.canonical_statuses(
+        [{'repo': f['repo'], 'path': f['path'], 'text': f['text'], 'reachable': f['reachable'], 'entry': f['entry'],
+          'pattern': f['pattern'], 'defines': [n for n, k, ln in f['defs'] if k != 'workflow'], 'lines': f['lines'],
+          'role': f['role']} for f in files], imported_by, set(CORE_REPOS))
+    for i, f in enumerate(files):
+        f['canon'], f['dup_of'] = statuses[i]
+        verb, objects, _s = f['syn_parts']
+        meta = metas[f['repo']]
+        rs, d = [], posixpath.dirname(f['path'])
+        while True:
+            rs.extend(x for x in meta.get('readme_sentences', {}).get(d, []) if not leaks(x))
+            if not d:
+                break
+            d = posixpath.dirname(d)
+        terms = [o for o in describe.clean_objects(objects, f['title'], f['kind'], f['role']) if describe.DOMAIN_OBJ.match(o)]
+        terms += [v for v in f['dc']['voltages'] if v not in terms]
+        f['four'] = {
+            'does': agentdocs.what_it_does(verb, describe.clean_objects(objects, f['title'], f['kind'], f['role']),
+                                           [n for n, k, ln in f['defs'] if k != 'workflow' and not leaks(n)],
+                                           f['ext_imports'], f['effects'], f['kind']),
+            'why': agentdocs.why_it_exists(f['dstage'], f['dstage_ev'], terms, describe.readme_match(rs, f['path'])),
+            'io': agentdocs.contracts_words(f['dc']),
+            'impact': agentdocs.downstream_impact(i, files, imported_by, reached_by),
+        }
+
     sections = sectionise(files, lo, hi)
     width = max(4, len(str(len(sections))))
     sname = lambda i: 's/%0*d.html' % (width, i)
@@ -2343,7 +2424,7 @@ def build(src, out, base, lo, hi, kuiper_tools, essays_dir=None):
                 'No other file in the estate was found to import it' + ('; it is an entry point.' if f['entry'] else '.'))
             blocks.append(
                 '%s<section id="f%d" class="file r-%s"><h2>%s</h2><p class="syn">%s</p>'
-                '<p class="k">%s%s / %s · lines %d–%d of %d%s%s%s</p>'
+                '<p class="k">%s%s / %s · lines %d–%d of %d%s%s%s</p>%s'
                 '<dl class="v"><dt>What it achieves</dt><dd>%s</dd><dt>Why it matters</dt><dd>%s</dd>'
                 '<dt>Application</dt><dd><a href="../repos/%s.html">%s</a> · %s · %s</dd>%s'
                 '<dt>Uses</dt><dd>%s</dd><dt>Used by</dt><dd>%s</dd><dt>Produces</dt><dd>%s</dd>'
@@ -2355,14 +2436,15 @@ def build(src, out, base, lo, hi, kuiper_tools, essays_dir=None):
                 % (ctx, bi, f['role'], E(f['title']), E(f['synopsis']),
                    badge(f['role']), E(f['repo']), E(f['path']), a, b, len(f['lines']),
                    (' · ' + E(f['version'])) if f['version'] else '', cont,
-                   (' · ' + ' · '.join(flags)) if flags else '',
+                   (' · ' + ' · '.join(flags)) if flags else '', agentdocs.four_part_html(f['four']),
                    E(f['achieves']) or 'No statement of purpose was found in the file, a README line naming it, or its name.', why,
                    slug(f['repo']), E(f['repo']), E(folder), E(f['kind']), ved,
                    ', '.join(uses + ext_uses) or 'none found', ', '.join(usedby) or 'none found',
                    E(', '.join(f['exports'][:12])) or 'none declared', defs_html or 'none',
                    E(f['repo']), f['commit'], E(f['path']), a, b, f['blob'], E(gh),
-                   'achieves: %s · context: %s · stage: %s · effects: %s'
-                   % (f['achieves_src'], f['essay_status'], f['stage'], ', '.join(f['effects']) or 'none found'),
+                   'achieves: %s · context: %s · stage: %s · effects: %s · domain stage: %s · users: %s · canonical: %s'
+                   % (f['achieves_src'], f['essay_status'], f['stage'], ', '.join(f['effects']) or 'none found',
+                      f['dstage'], ', '.join(f['users']) or 'none', f['canon']),
                    E('\n'.join(l if len(l) <= LINE_CAP else l[:LINE_CAP] + '  … [line shortened here: %s characters; full line on GitHub]' % format(len(l), ',')
                                for l in f['lines'][a - 1:b]))))
             toc.append('<li><a href="#f%d">%s</a> %s · %s / %s lines %d–%d</li>'
@@ -2610,6 +2692,91 @@ def build(src, out, base, lo, hi, kuiper_tools, essays_dir=None):
                                                    % (sum(1 for e in edges if e[2] != 'comment-url'),
                                                       len(edge_count) - ('comment-url' in edge_count)))
 
+    # User journey slices (agentdocs.JOURNEYS, the four journeys named in the owner's brief)
+    # The homepage is read from the clone even when its page is left out (very long lines); only link texts and
+    # addresses are used, each checked against the non-public digests.
+    hp = by_path.get(('globalgrid2050', 'index.html'))
+    hp_text = files[hp]['text'] if hp is not None else (
+        git(metas['globalgrid2050']['dir'], 'show', 'HEAD:index.html') if metas.get('globalgrid2050', {}).get('dir') else '')
+    hp_links = [(t, h) for t, h in agentdocs.homepage_links(hp_text) if not leaks(t) and not leaks(h)]
+    resolve_id = lambda u: (resolver.resolve_url(u) or (None,))[0]
+    trees = {}
+
+    def other_file(r, p):
+        if r not in trees:
+            d = metas.get(r, {}).get('dir')
+            trees[r] = set(git(d, 'ls-tree', '-r', '--name-only', 'HEAD').split('\n')) if d else set()
+        p = p.rstrip('/')
+        for c in (p, p + '.md', p + '/index.md', p + '/README.md', p + '.html', p + '/index.html'):
+            if c and c in trees[r] and not leaks(c):
+                return c
+        return ''
+    journeys = agentdocs.resolve_journeys(files, list(metas), hp_links, resolve_id, edges, reach_size, imported_by,
+                                          resolver.url, other_file)
+    # "Start here" per core repository: a homepage launch button into it (its Pages root page first, else the one
+    # reaching most files), else its Pages root page, else its published entry point reaching most files, else any
+    # entry point reaching most files.
+    hp_targets = [j for j in (resolve_id(h) for t, h in agentdocs.homepage_links(hp_text, launch_only=True)
+                              if not leaks(t) and not leaks(h)) if j is not None]
+
+    def start_of(r):
+        fis = repo_files_all.get(r, [])
+        root = by_path.get((r, posixpath.join(resolver.pages_root.get(r, ''), 'index.html')))
+        cands = [j for j in hp_targets if files[j]['repo'] == r]
+        if cands:
+            return max(cands, key=lambda j: (j == root, reach_size.get(j, 0), -j)), 'homepage launch button'
+        if root is not None:
+            return root, 'Pages root page'
+        ents = [i for i in fis if files[i]['entry']]
+        pubs = [i for i in ents if files[i]['published']]
+        if pubs:
+            return max(pubs, key=lambda i: (reach_size.get(i, 0), -i)), 'published entry point reaching most files'
+        if ents:
+            return max(ents, key=lambda i: (reach_size.get(i, 0), -i)), 'entry point reaching most files'
+        return (fis[0], 'first file') if fis else (None, '')
+    repo_files_all = collections.defaultdict(list)
+    for i, f in enumerate(files):
+        repo_files_all[f['repo']].append(i)
+    for jn in journeys:
+        rows = []
+        for k, st in enumerate(jn['steps'], 1):
+            notes = ''.join('<p class="k">%s</p>' % E(n) for n in st['notes'])
+            if not st['found']:
+                rows.append('<h2 id="step-%d">Step %d: %s</h2><p class="flag">Not found in the public estate (no repository, '
+                            'homepage launch link or folder name maps this step to code).</p>%s' % (k, k, E(st['label']), notes))
+                continue
+            def anchor(l):  # repository pages anchor folders that hold files directly: the first at or below
+                if not l['folder']:
+                    return ''
+                ds = sorted({posixpath.dirname(files[i]['path']) for i in repo_files_all[l['repo']]
+                             if files[i]['path'].startswith(l['folder'] + '/')})
+                return '#d-%s' % slug(ds[0]) if ds else ''
+            locs = ''.join('<li><a href="../repos/%s.html%s">%s%s</a> · found by %s: %s · %d files</li>' % (
+                slug(l['repo']), anchor(l), E(l['repo']),
+                ('/' + E(l['folder'])) if l['folder'] else '', E(l['evidence']), E(l['detail']), l['files'])
+                for l in st['locations'])
+            ents = ''.join('<li>%s %s · %s%s</li>' % (flink(i, '../'), badge(files[i]['role']), E(files[i]['repo']),
+                                                      (' · published at <a href="%s">%s</a>' % (E(files[i]['published']), E(files[i]['published'])))
+                                                      if files[i]['published'] else '') for i in st['entry_files'])
+            keys = ''.join('<li>%s · used by %d files</li>' % (flink(i, '../'), len(imported_by[i])) for i in st['key_files'])
+            rows.append('<h2 id="step-%d">Step %d: %s</h2><ul>%s</ul>%s<h3>Entry points</h3><ul>%s</ul>%s' % (
+                k, k, E(st['label']), locs, notes, ents or '<li>none found</li>',
+                ('<h3>Most-used files</h3><ul>%s</ul>' % keys) if keys else ''))
+        lk = ''.join('<li>%s</li>' % E(agentdocs.link_sentence(p, files)) for p in jn['links'])
+        body = ('<header><p class="brand">GLOBALGRID2050 / EXPLORE CODE / JOURNEYS</p><p class="crumbs">Part of: '
+                '<a href="../index.html">Explore Code</a> / User journey slices</p><h1>%s</h1><p class="syn">A cross-repository '
+                'workflow %s: %s. Each step is mapped to public code by fixed rules (repository name, a GlobalGrid2050 '
+                'homepage launch link, or folder name); links between steps are the resolved references the build found. '
+                'A step or link that is not found is said plainly, never filled in.</p></header>'
+                '<nav><a href="../index.html">All topics</a>%s<a href="../%s">Text for agents</a></nav>'
+                '<main>%s<h2>Links between steps</h2><ul>%s</ul></main>'
+                % (E(jn['title']), E(jn['source']), E(' → '.join(s['label'] for s in jn['steps'])),
+                   ''.join('<a href="%s.html">Journey %s</a>' % (j2['id'], j2['id'].upper()) for j2 in journeys if j2 is not jn),
+                   jn['shard'], ''.join(rows), lk))
+        site.write(jn['url'], '%s — %s' % (jn['title'], SITE),
+                   '%s: %s, mapped to public GlobalGrid2050 code with evidence.' % (jn['title'], ' → '.join(s['label'] for s in jn['steps'])),
+                   body, 1)
+
     # Index
     total = sum(len(f['lines']) for f in files)
     lefts = ', '.join('%s %s' % (format(v, ','), k) for k, v in sorted(left.items()) if v) or 'nothing'
@@ -2633,6 +2800,15 @@ def build(src, out, base, lo, hi, kuiper_tools, essays_dir=None):
                         for k, *_x in TOPICS if support.get(k))))
     azlist = ('<details><summary>All repositories A–Z (%d)</summary><ul class="links">%s</ul></details>'
               % (len(pub), ''.join('<li><a href="repos/%s.html">%s</a> (%d sections)</li>' % (slug(r), E(r), len(by_repo[r])) for r in pub)))
+    jlist = ('<h2>User journey slices</h2><p class="k">The four cross-repository workflows named in Ventus Ltd\'s brief, '
+             'mapped to public code with evidence; steps or links not found are said plainly.</p><ul>%s</ul>'
+             '<h2>For AI agents</h2><p><a href="llms.txt">llms.txt</a> (routing index and agent navigation protocol), '
+             'per-topic, per-engine and per-journey text shards listed there, <a href="build_graph.json">build_graph.json</a> '
+             '(every file with its edges, domain stage, users, data contracts and canonical status) and the Parquet tables '
+             'in <a href="search.html">search</a>.</p>'
+             % ''.join('<li><a href="%s">%s</a>: %s (<a href="%s">text</a>)</li>' % (
+                 jn['url'], E(jn['title']), E(' → '.join(s['label'] + ('' if s['found'] else ' (not found)') for s in jn['steps'])),
+                 jn['shard']) for jn in journeys))
     role_n = collections.Counter(f['role'] for f in files)
     legend = ''.join('<li>%s %s: %d files</li>' % (badge(k), E(t), role_n[k]) for k, t, c in ROLES)
     ltable = ''.join('<tr><td><a href="repos/%s.html">%s</a></td><td>%s</td><td>%s</td><td>%s</td></tr>' % (
@@ -2663,7 +2839,7 @@ def build(src, out, base, lo, hi, kuiper_tools, essays_dir=None):
             '<p class="k">Cut %s. Left out: %s. %s Companion to <a href="https://globalgrid2050.com/kuiper/">Kuiper</a>.</p></header>'
             '<nav><a href="https://globalgrid2050.com/">GlobalGrid2050</a><a href="visual/index.html">Visualiser</a><a href="search.html">Search all code</a>'
             '<a href="words/index.html">Words A–Z</a><a href="llms.txt">llms.txt</a><a href="build_graph.json">build_graph.json</a></nav>'
-            '<main><h2>Start with a topic</h2><ul>%s</ul>%s<h2>Colours: what each file does</h2><p>Each file block on a '
+            '<main><h2>Start with a topic</h2><ul>%s</ul>%s%s<h2>Colours: what each file does</h2><p>Each file block on a '
             'section page has a coloured stripe and badge for its function, decided by fixed rules from its names, '
             'definitions and calls. The State line names where "What it achieves" came from: comment (the file\'s own '
             'comment), code (a VEDIC meaning matched by function name), readme (file name plus a README sentence naming it) '
@@ -2671,8 +2847,8 @@ def build(src, out, base, lo, hi, kuiper_tools, essays_dir=None):
             '<h2>Licences</h2><p>Detected from each repository\'s own LICENSE file; code is under each repository\'s own '
             'licence.</p><table><thead><tr><th>Repository</th><th>Licence</th><th>File</th><th>CITATION.cff</th></tr></thead>'
             '<tbody>%s</tbody></table>%s</main>'
-            % (format(total, ','), len(by_repo), len(sections), stamp, E(lefts), E(reach_line), tlist, rlist, legend, about,
-               ltable, azlist))
+            % (format(total, ','), len(by_repo), len(sections), stamp, E(lefts), E(reach_line), tlist, rlist, jlist, legend,
+               about, ltable, azlist))
     ld = {'@context': 'https://schema.org', '@graph': [
         {'@type': 'WebSite', '@id': base + '#site', 'name': SITE, 'url': base, 'publisher': ventus_org(), 'author': ventus_org(),
          'potentialAction': {'@type': 'SearchAction', 'target': base + 'search.html'}},
@@ -2716,41 +2892,144 @@ document.getElementById('f').onsubmit=run;
     write_parquet(out, files, sections, section_meta, words, code_rows, stamp, topic_title)
 
     # Machine-readable graph (GRAPH-CONTRACT.md)
+    def gh_url(i):
+        f = files[i]
+        return 'https://github.com/Ventusltd/%s/blob/%s/%s#L1-L%d' % (f['repo'], f['commit'], urllib.parse.quote(f['path']),
+                                                                    max(1, len(f['lines'])))
+
+    def vedic_lines(f):
+        return ['%s (%s): %s%s. %s -> %s' % (e['word'], e.get('gg_id', ''), e.get('estate_group') or '',
+                                             (' · ' + e['discipline']) if e.get('discipline') else '',
+                                             ', '.join(e.get('inputs') or []), e.get('output') or '') for e in f['vedic'][:3]]
+    gfiles = [{
+        'id': i, 'repo': f['repo'], 'path': f['path'],
+        'folder_hierarchy': [f['repo']] + f['path'].split('/')[:-1],
+        'lang': LANG.get(ext(f['path']), ext(f['path']).upper() or 'text'), 'lines': len(f['lines']),
+        'section': first_section[i][0], 'block': first_section[i][1], 'title': f['title'],
+        'synopsis': f['synopsis'], 'achieves': f['achieves'], 'achieves_provenance': f['achieves_src'], 'why': f['why'], 'context': f['context'],
+        'essay_status': f['essay_status'], 'stage': f['stage'], 'role': f['role'], 'pattern': f['pattern'],
+        'entry': f['entry'], 'reachable': f['reachable'], 'kind': f['kind'], 'name_words': f['name_words'],
+        'imports': f['links'], 'edge_kinds': f['link_kinds'], 'imports_external': f['ext_imports'],
+        'dependents': imported_by.get(i, []), 'mentions': f['mentions'], 'mentioned_by': mentioned_by.get(i, []),
+        'defines': [n for n, k, ln in f['defs'] if not leaks(n)][:30], 'pure': not f['effects'],
+        'published': f['published'], 'domain_stage': f['dstage'], 'domain_stage_evidence': f['dstage_ev'],
+        'commercial_user': f['users'], 'data_contracts': f['dc'], 'canonical_status': f['canon'],
+        'duplicate_of': f['dup_of'], 'four_part': {k: v for k, v in f['four'].items() if v},
+        'signatures': f['sigs'], 'reached_from_entries': len(reached_by.get(i, [])),
+    } for i, f in enumerate(files)]
     graph = {
-        'schema': 'explore-build-graph-v1', 'cut': stamp, 'base': base,
+        'schema': 'explore-build-graph-v1', 'rules_version': agentdocs.RULES_VERSION, 'cut': stamp, 'base': base,
         'roles': [{'id': k, 'title': t, 'colour': c} for k, t, c in ROLES],
+        'domain_stages': [{'id': k, 'title': t, 'meaning': d} for k, t, d in agentdocs.DOMAIN_STAGES],
+        'commercial_users': agentdocs.USERS, 'canonical_statuses': agentdocs.CANONICAL,
+        'provenance_confidence': agentdocs.CONFIDENCE,
         'topics': [{'id': k, 'title': t, 'sections': sum(1 for m in section_meta if m['topic'] == k)} for k, t, d, _ in TOPIC_RX
                    if any(m['topic'] == k for m in section_meta)],
         'repos': [{'repo': r, 'commit': metas[r]['commit'], 'license': metas[r]['license'],
                    'license_file': metas[r]['license_file'], 'citation': metas[r]['citation'],
-                   'readme_summary': metas[r]['readmes'].get('', ('', ''))[1]} for r in pub],
+                   'readme_summary': metas[r]['readmes'].get('', ('', ''))[1], 'core': r in CORE_REPOS} for r in pub],
         'sections': [{'section': m['section'], 'url': sname(m['section']), 'topic': m['topic'], 'repos': m['repos'],
                       'lines': m['lines'], 'title': m['title']} for m in section_meta],
-        'files': [{
-            'id': i, 'repo': f['repo'], 'path': f['path'],
-            'folder_hierarchy': [f['repo']] + f['path'].split('/')[:-1],
-            'lang': LANG.get(ext(f['path']), ext(f['path']).upper() or 'text'), 'lines': len(f['lines']),
-            'section': first_section[i][0], 'block': first_section[i][1], 'title': f['title'],
-            'synopsis': f['synopsis'], 'achieves': f['achieves'], 'achieves_provenance': f['achieves_src'], 'why': f['why'], 'context': f['context'],
-            'essay_status': f['essay_status'], 'stage': f['stage'], 'role': f['role'], 'pattern': f['pattern'],
-            'entry': f['entry'], 'reachable': f['reachable'], 'kind': f['kind'], 'name_words': f['name_words'],
-            'imports': f['links'], 'edge_kinds': f['link_kinds'], 'imports_external': f['ext_imports'],
-            'dependents': imported_by.get(i, []), 'mentions': f['mentions'], 'mentioned_by': mentioned_by.get(i, []),
-            'defines': [n for n, k, ln in f['defs'] if not leaks(n)][:30], 'pure': not f['effects'],
-        } for i, f in enumerate(files)],
+        'files': gfiles,
         'edge_kinds': [{'id': k, 'verb': v, 'label': l, 'evidence': d} for k, v, l, d in EDGE_KINDS],
         'edges': edges,
+        'journeys': journeys,
     }
     with open(os.path.join(out, 'build_graph.json'), 'w', encoding='utf-8') as fh:
         json.dump(graph, fh, ensure_ascii=False, separators=(',', ':'))
 
-    # Crawl aids: sitemap index of an "essays" sitemap (hubs) and a "code" sitemap (sections)
+    # Agent text shards (agentdocs.py): per topic, per core repository, per journey; llms-full.txt if small enough
+    def block(i):
+        g = dict(gfiles[i], vedic=vedic_lines(files[i]), four=files[i]['four'])
+        if files[i]['dup_of'] is not None:
+            d = files[files[i]['dup_of']]
+            g['duplicate_of_label'] = '%s/%s' % (d['repo'], d['path'])
+        kinds = collections.Counter(files[i]['link_kinds'])
+        g['edges_summary'] = 'uses %d estate file%s%s; used by %d; mentioned by %d' % (
+            len(files[i]['links']), '' if len(files[i]['links']) == 1 else 's',
+            (' (%s)' % ', '.join('%s %d' % kv for kv in kinds.most_common())) if kinds else '',
+            len(imported_by.get(i, [])), len(mentioned_by.get(i, [])))
+        return agentdocs.shard_block(g, base, '%s#f%d' % (sname(first_section[i][0]), first_section[i][1]), gh_url(i))
+    blocks = [block(i) for i in range(len(files))]
+    legend_txt = ('Attribution: %s. Cut %s. Generated deterministically from the public Ventusltd repositories by '
+                  'tools/explore/build.py (rules %s); every statement is evidence-keyed and links to the exact commit and '
+                  'lines. Fields per file: Source (GitHub commit URL with line range), Page (Explore Code section), '
+                  'Synopsis, What it achieves (provenance), the four-part block, Signatures, VEDIC, domain_stage, '
+                  'commercial_user, canonical_status, data_contracts, Edges. Rules: %sllms.txt (Agent Navigation Protocol) '
+                  'and GRAPH-CONTRACT.md.\n' % (AUTHOR, stamp, agentdocs.RULES_VERSION, base))
+    shards = []  # (group, label, [(name, size)])
+
+    def write_shard(group, label, stem, title, intro, fis):
+        header = '# %s\n\n%s\n%s\n' % (title, legend_txt, intro)
+        parts = agentdocs.split_parts(stem, header, [blocks[i] for i in fis])
+        out_parts = []
+        for name, text in parts:
+            with open(os.path.join(out, name), 'w', encoding='utf-8', newline='\n') as fh:
+                fh.write(text)
+            out_parts.append((name, len(text.encode('utf-8'))))
+        shards.append((group, label, out_parts))
+        return out_parts
+    topic_shards = {}
+    for k, t, d, _ in TOPIC_RX:
+        fis = [i for i, f in enumerate(files) if f['topic'] == k]
+        if fis:
+            topic_shards[k] = write_shard('topic', t, k, '%s — %s (text shard)' % (t, SITE),
+                                          'Topic page: %stopics/%s.html. %s %d files.\n' % (base, k, d, len(fis)), fis)
+    core = [r for r in CORE_REPOS if r in by_repo]
+    start_here, repo_shards = {}, {}
+    for r in core:
+        fis = sorted(repo_files[r], key=lambda i: files[i]['path'])
+        start_here[r] = start_of(r)
+        repo_shards[r] = write_shard('repo', r, 'repo-' + slug(r), '%s (%s) — core production engine — %s (text shard)'
+                                     % (repo_title(r), r, SITE),
+                                     'Repository page: %srepos/%s.html. Licence: %s. Commit %s. %d files.\n'
+                                     % (base, slug(r), metas[r]['license'], metas[r]['commit'], len(fis)), fis)
+    for jn in journeys:
+        intro = ['Journey page: %s%s. Steps (%s):' % (base, jn['url'], jn['source'])]
+        for k, st in enumerate(jn['steps'], 1):
+            if not st['found']:
+                intro.append('%d. %s: not found in the public estate.%s' % (k, st['label'], ''.join(' ' + n for n in st['notes'])))
+            else:
+                intro.append('%d. %s: %s' % (k, st['label'], '; '.join('%s%s (found by %s: %s)' % (
+                    l['repo'], '/' + l['folder'] if l['folder'] else '', l['evidence'], l['detail']) for l in st['locations'])))
+        intro.append('\nLinks between steps:')
+        intro += ['- ' + agentdocs.link_sentence(p, files) for p in jn['links']]
+        header = '# %s — %s (text shard)\n\n%s\n%s\n' % (jn['title'], SITE, legend_txt, '\n'.join(intro) + '\n')
+        body = []
+        for k, st in enumerate(jn['steps'], 1):
+            body.append('## Step %d: %s\n\n' % (k, st['label']) + ('' if st['found'] else 'Not found in the public estate.\n\n'))
+            body += [blocks[i] for i in dict.fromkeys(st['entry_files'] + st['key_files'])]
+        parts = agentdocs.split_parts('journey-' + jn['id'], header, body)
+        out_parts = []
+        for name, text in parts:
+            with open(os.path.join(out, name), 'w', encoding='utf-8', newline='\n') as fh:
+                fh.write(text)
+            out_parts.append((name, len(text.encode('utf-8'))))
+        jn['shard'] = out_parts[0][0]
+        shards.append(('journey', jn['title'], out_parts))
+    full_size = sum(len(b.encode('utf-8')) for b in blocks)
+    full_name = None
+    if full_size < 25 * 1024 * 1024:
+        full_name = 'llms-full.txt'
+        with open(os.path.join(out, full_name), 'w', encoding='utf-8', newline='\n') as fh:
+            fh.write('# %s — every file (text)\n\n%s\nOrdered by topic, repository and path.\n\n' % (SITE, legend_txt))
+            fh.writelines(blocks)
+    else:
+        full_name = 'llms-full-index.txt'
+        with open(os.path.join(out, full_name), 'w', encoding='utf-8', newline='\n') as fh:
+            fh.write('# %s — shard index\n\nllms-full.txt would be %d bytes, so it is not written; fetch the shards.\n\n%s'
+                     % (SITE, full_size, ''.join('- %s%s (%d bytes)\n' % (base, n, z) for g, l, ps in shards for n, z in ps)))
+    full_bytes = os.path.getsize(os.path.join(out, full_name))
+    agent_files = ['llms.txt', full_name] + [n for g, l, ps in shards for n, z in ps]
+
+    # Crawl aids: sitemap index of an "essays" sitemap (hubs), a "code" sitemap (sections), an "agents" sitemap (text)
     hubs = ['index.html', 'search.html', 'words/index.html'] + ['topics/%s.html' % k for k, *_ in TOPICS
                                                                 if any(m['topic'] == k for m in section_meta)] + \
-           ['repos/%s.html' % slug(r) for r in pub] + ['words/%s.html' % p for p in sorted(pages)]
+           ['repos/%s.html' % slug(r) for r in pub] + [jn['url'] for jn in journeys] + ['words/%s.html' % p for p in sorted(pages)]
     code = [sname(i) for i in range(1, len(sections) + 1)]
     lastmod = stamp[:10]
-    for name, urls in (('sitemap-essays.xml', hubs), ('sitemap-code.xml', code)):
+    smaps = ('sitemap-essays.xml', 'sitemap-code.xml', 'sitemap-agents.xml')
+    for name, urls in zip(smaps, (hubs, code, agent_files + ['build_graph.json'])):
         with open(os.path.join(out, name), 'w') as fh:
             fh.write('<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
                      + ''.join('<url><loc>%s%s</loc><lastmod>%s</lastmod></url>\n' % (base, E(u), lastmod) for u in urls)
@@ -2758,27 +3037,96 @@ document.getElementById('f').onsubmit=run;
     with open(os.path.join(out, 'sitemap.xml'), 'w') as fh:
         fh.write('<?xml version="1.0" encoding="UTF-8"?>\n<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
                  + ''.join('<sitemap><loc>%s%s</loc><lastmod>%s</lastmod></sitemap>\n' % (base, n, lastmod)
-                           for n in ('sitemap-essays.xml', 'sitemap-code.xml')) + '</sitemapindex>\n')
+                           for n in smaps) + '</sitemapindex>\n')
     with open(os.path.join(out, 'robots-sitemaps.txt'), 'w') as fh:
-        fh.write(''.join('Sitemap: %s%s\n' % (base, n) for n in ('sitemap.xml', 'sitemap-essays.xml', 'sitemap-code.xml')))
-    with open(os.path.join(out, 'llms.txt'), 'w') as fh:
-        fh.write('# GlobalGrid2050 Explore Code\n\nAttribution: %s. Source repositories: https://github.com/Ventusltd '
-                 '(%d public repositories, each read at its HEAD commit). Licences are per repository (see Licences below '
-                 'and each repository\'s LICENSE file). Cut %s.\n\n'
-                 '> The open code behind GlobalGrid2050, for the energy transition: %s lines of '
-                 'unique code from %d public Ventusltd repositories, in %d static pages with the code as plain text. Each file '
-                 'has a plain-English title, synopsis and statement (what it achieves, why it matters, uses, used by, produces) '
-                 'and is keyed repo@commit path:from-to with its blob SHA.\n\n%s\n\n## Topics\n\n%s\n## Data\n\n'
-                 '- Parquet for DuckDB: %sdata/code.parquet (every line), %sdata/files.parquet, %sdata/sections.parquet, '
-                 '%sdata/words.parquet\n- Graph (files, imports, dependents, roles, stages): %sbuild_graph.json\n'
-                 '- Sitemap index: %ssitemap.xml\n\n## Licences\n\n%s\n## Sections\n\n%s'
-                 % (AUTHOR, len(pub), stamp, format(total, ','), len(by_repo), len(sections), reach_line,
-                    ''.join('- [%s](%stopics/%s.html): %s\n' % (t, base, k, d) for k, t, d, _ in TOPIC_RX
-                            if any(m['topic'] == k for m in section_meta)),
-                    base, base, base, base, base, base,
-                    ''.join('- %s: %s%s\n' % (r, metas[r]['license'], ' (CITATION.cff)' if metas[r]['citation'] else '') for r in pub),
-                    ''.join('- [Section %d: %s](%s%s): %s\n' % (m['section'], m['title'], base, sname(m['section']), m['synopsis'])
-                            for m in section_meta)))
+        fh.write(''.join('Sitemap: %s%s\n' % (base, n) for n in ('sitemap.xml',) + smaps))
+
+    # llms.txt: the routing index (agentdocs; owner brief requirement 1a), kept under ~15k tokens
+    def kb(z):
+        return '%.0f KB' % (z / 1024) if z < 1024 * 1024 else '%.1f MB' % (z / 1024 / 1024)
+
+    def shard_refs(parts):
+        return ', '.join('%s%s (%s)' % (base, n, kb(z)) for n, z in parts)
+    n_unr = len(files) - n_reach
+    canon_n = collections.Counter(f['canon'] for f in files)
+    L = ['# GlobalGrid2050 Explore Code', '',
+         'Attribution: %s. Source repositories: https://github.com/Ventusltd (%d public repositories, each read at its HEAD '
+         'commit). Code is under each repository\'s own licence (see Licences). Cut %s. Rules %s.' % (
+             AUTHOR, len(pub), stamp, agentdocs.RULES_VERSION), '',
+         '> The open code behind GlobalGrid2050: %s lines of unique code from %d public Ventusltd repositories, %d files in '
+         '%d static pages with the code as plain text. This file is a routing index: start from a core engine, a topic or '
+         'a journey below, then fetch the matching text shard or build_graph.json.' % (
+             format(total, ','), len(by_repo), len(files), len(sections)), '',
+         '## Domain and commercial mission (Ventus Ltd\'s stated purpose)', '', agentdocs.MISSION, '',
+         '## Core production engines (start here)', '',
+         'Chosen by the owner (CORE_REPOS in build.py). "Start here" is the repository page plus one entry point: a '
+         'GlobalGrid2050 homepage launch button into the repository (its Pages root page first), else its Pages root page, '
+         'else its published entry point reaching the most files, else any entry point reaching the most files.', '']
+    for r in core:
+        i, why_start = start_here[r]
+        L.append('- **%s** (%s): %s Start here: %srepos/%s.html%s%s · text shard: %s' % (
+            repo_title(r), r, descriptor(r, 200), base, slug(r),
+            (' · entry point "%s" %s%s#f%d (%s; reaches %d files%s)' % (
+                files[i]['title'], base, sname(first_section[i][0]), first_section[i][1], why_start, reach_size.get(i, 0),
+                ('; live at %s' % files[i]['published']) if files[i]['published'] else '')) if i is not None else '',
+            (' · site: %s' % metas[r]['pages']) if metas[r]['pages'] else '', shard_refs(repo_shards[r])))
+    L += ['', '## Topic hubs', '']
+    for k, t, d, _ in TOPIC_RX:
+        if k in topic_shards:
+            L.append('- **%s**: %s HTML: %stopics/%s.html · text: %s' % (t, d, base, k, shard_refs(topic_shards[k])))
+    L += ['', '## User journey slices', '',
+          'The four cross-repository workflows named in Ventus Ltd\'s brief, mapped to code by fixed rules (repository name, '
+          'GlobalGrid2050 homepage launch link, folder name). Steps or links that were not found are stated, never filled in.', '']
+    for jn in journeys:
+        L.append('- **%s**: %s. HTML: %s%s · text: %s%s' % (
+            jn['title'], ' → '.join(s['label'] + ('' if s['found'] else ' (not found in the public estate)') for s in jn['steps']),
+            base, jn['url'], base, jn['shard']))
+    L += ['', '## Agent navigation protocol', '',
+          '1. **Graph.** Fetch %sbuild_graph.json (one compact JSON file; contract: GRAPH-CONTRACT.md in Ventusltd/cosmic, '
+          'tools/explore). `files[i]` has repo, path, title, synopsis, achieves (+ achieves_provenance), why, role, stage, '
+          'entry, reachable, imports / dependents (file ids, "what it uses" / "what uses it"), edge_kinds, domain_stage, '
+          'commercial_user, data_contracts, canonical_status, duplicate_of, four_part, signatures, section and block. '
+          '`edges` is [[from_id, to_id, kind, via]]; `journeys` holds the slices above. Ids are stable within one cut only: '
+          'key on repo + path across cuts. Example: `jq \'.files[] | select(.repo=="satnav" and .entry) | .path\'`.' % base,
+          '2. **Tables.** DuckDB reads the Parquet tables over HTTP: `SELECT repo, path, line, text FROM '
+          'read_parquet(\'%sdata/code.parquet\') WHERE text ILIKE \'%%haversine%%\'` (every line; columns repo, path, line, '
+          'text, section, block). Also data/files.parquet (section, block, repo, commit_sha, path, blob_sha, line_from, '
+          'line_to, topic, capability), data/sections.parquet and data/words.parquet (definitions).' % base,
+          '3. **Confidence.** Where a statement came from, highest first: human (an essay written by people, '
+          'essay_status human) > comment (the file\'s own comment) > code (a VEDIC dictionary meaning matched by function '
+          'name) > readme (a README sentence naming the file) > name (the file name alone). Section pages show this as the '
+          'State line. Prefer higher tiers; treat name-only statements as hints.',
+          '4. **Labels.** domain_stage, commercial_user, data_contracts and canonical_status are fixed rules over evidence '
+          '(path and repository words, voltages and coordinate systems in the code, edges); `unknown` or empty means no '
+          'evidence, not "none". `domain_stage_evidence` says which rule decided.',
+          '5. **Reachability.** entry = an HTML page, workflow, CLI script, package entry or file a page/workflow loads. '
+          'reachable = reached from an entry point over resolved references of every kind (imports, page loads, links, '
+          'estate URLs, workflow and script calls; comment links are mentions and are not followed). Blind spots: paths '
+          'built at run time, JSON manifests, shell loops. %s' % reach_line,
+          '6. **Review rule.** %d files are not reached (canonical_status unreached_review or duplicate_candidate: %d '
+          'unreached_review, %d duplicate_candidate). They are candidates for review: never delete them, and never rely on '
+          'them as live behaviour, without review by a person.' % (n_unr, canon_n['unreached_review'],
+                                                                    canon_n['duplicate_candidate']),
+          '7. **Verify.** Every file is keyed repo@commit path:from-to with its blob SHA. Check any claim at '
+          'https://github.com/Ventusltd/<repo>/blob/<commit>/<path>#L<from>-L<to> (raw: '
+          'https://raw.githubusercontent.com/Ventusltd/<repo>/<commit>/<path>). Pages state what cannot be concluded: '
+          'whether code runs, is live, or is correct.',
+          '', '## Text shards and data', '',
+          '- Every file, one text: %s%s (%s)%s' % (base, full_name, kb(full_bytes),
+                                                   '' if full_name == 'llms-full.txt' else ' (index of shards; the full text would be too large)'),
+          '- Shards: %d topic, %d core engine and %d journey files listed above; each under 5 MB, split into -01, -02 parts '
+          'when larger.' % (sum(len(ps) for g, l, ps in shards if g == 'topic'), sum(len(ps) for g, l, ps in shards if g == 'repo'),
+                            sum(len(ps) for g, l, ps in shards if g == 'journey')),
+          '- Graph: %sbuild_graph.json · Parquet: %sdata/code.parquet, %sdata/files.parquet, %sdata/sections.parquet, '
+          '%sdata/words.parquet' % (base, base, base, base, base),
+          '- Sitemaps: %ssitemap.xml (pages, sections, agent text) · visual explorer: %svisual/index.html' % (base, base),
+          '', '## Licences', '']
+    L += ['- %s: %s%s' % (r, metas[r]['license'], ' (CITATION.cff)' if metas[r]['citation'] else '') for r in pub]
+    llms = '\n'.join(L) + '\n'
+    with open(os.path.join(out, 'llms.txt'), 'w', encoding='utf-8', newline='\n') as fh:
+        fh.write(llms)
+    if agentdocs.approx_tokens(llms) > 15000:
+        print('WARNING: llms.txt is about %d tokens (budget 15000)' % agentdocs.approx_tokens(llms), file=sys.stderr)
     dup = sum(c - 1 for c in site.titles.values() if c > 1)
     print('%s lines, %d files, %d sections, %d repositories, %d words; left out: %s'
           % (format(total, ','), len(files), len(sections), len(by_repo), len(words), lefts))
@@ -2790,7 +3138,11 @@ document.getElementById('f').onsubmit=run;
                                        ', '.join('%s %d' % kv for kv in collections.Counter(e[3] or 'path' for e in edges).most_common())))
     return {'edges': dict(edge_count),'files': len(files), 'sections': len(sections), 'readme_context': sum(1 for f in files if f['context']),
             'licences': {r: metas[r]['license'] for r in pub}, 'entry': n_entry, 'reachable': n_reach,
-            'duplicate_titles': dup}
+            'duplicate_titles': dup, 'llms_chars': len(llms), 'shards': [n for g, l, ps in shards for n, z in ps],
+            'largest_shard': max((z for g, l, ps in shards for n, z in ps), default=0), 'full': full_name,
+            'domain_stage': dict(collections.Counter(f['dstage'] for f in files)),
+            'commercial_user': dict(collections.Counter(u for f in files for u in f['users'])),
+            'canonical_status': dict(canon_n)}
 
 
 def word_page_of(n):

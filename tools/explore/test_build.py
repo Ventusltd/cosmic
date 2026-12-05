@@ -381,6 +381,72 @@ class BuildTest(unittest.TestCase):
             if f['entry']:
                 self.assertTrue(f['reachable'])
 
+    def test_agent_ingestion_fields(self):
+        import agentdocs
+        g = self.g
+        self.assertEqual(g['rules_version'], agentdocs.RULES_VERSION)
+        self.assertEqual([s['id'] for s in g['domain_stages']], agentdocs.STAGE_IDS)
+        for f in g['files']:
+            self.assertIn(f['domain_stage'], agentdocs.STAGE_IDS)
+            self.assertIsInstance(f['domain_stage_evidence'], str)
+            self.assertTrue(set(f['commercial_user']) <= set(agentdocs.USERS))
+            self.assertEqual(sorted(f['data_contracts']), ['crs', 'in', 'out', 'voltages'])
+            self.assertIn(f['canonical_status'], agentdocs.CANONICAL)
+            self.assertTrue(f['duplicate_of'] is None or isinstance(f['duplicate_of'], int))
+            self.assertTrue(set(f['four_part']) <= {'does', 'why', 'io', 'impact'})
+            self.assertTrue(all(v for v in f['four_part'].values()))  # omitted, never empty
+            self.assertIsInstance(f['signatures'], list)
+            if not f['reachable']:
+                self.assertIn(f['canonical_status'], ('unreached_review', 'duplicate_candidate'))
+        app = self.f('alpha', 'map/app.js')
+        self.assertIn('GeoJSON file 132kv_ohl.geojson', app['data_contracts']['in'])
+        self.assertIn('data source: UK Power Networks open data', app['data_contracts']['in'])
+        self.assertIn('132kV', app['data_contracts']['voltages'])
+        self.assertEqual(app['domain_stage'], 'upstream_foresight')  # voltage rule: only 132kV named
+        self.assertIn('Map', app['four_part']['impact'])
+        self.assertEqual(self.f('alpha', 'orphan.js')['canonical_status'], 'unreached_review')
+        self.assertEqual(self.f('alpha', '132kV/ohl_coordinates.py')['signatures'], ['coords_of(line)'])
+        page = self.section_html('alpha', 'map/app.js')
+        self.assertIn('<dl class="v four"><dt>What it does</dt>', page)
+        self.assertLess(page.index('What it does'), page.index('What it achieves'))
+        self.assertIn('domain stage: upstream_foresight', page)
+        # journeys: none of the named steps exist in this fixture, and each says so
+        self.assertEqual([j['id'] for j in g['journeys']], ['a', 'b', 'c', 'd'])
+        self.assertFalse(any(s['found'] for j in g['journeys'] for s in j['steps']))
+        jp = read(os.path.join(self.out, 'journeys', 'b.html'))
+        self.assertIn('Step 5: Metals &amp; Cable Prices', jp)
+        self.assertIn('Not found in the public estate', jp)
+        self.assertIn('No direct code link found between', jp)
+        self.assertIn('href="journeys/a.html"', read(os.path.join(self.out, 'index.html')))
+
+    def test_llms_index_and_shards(self):
+        import agentdocs
+        llms = read(os.path.join(self.out, 'llms.txt'))
+        self.assertLess(agentdocs.approx_tokens(llms), 15000)
+        self.assertEqual(self.stats['llms_chars'], len(llms))
+        for want in ("## Domain and commercial mission (Ventus Ltd's stated purpose)", agentdocs.MISSION,
+                     '## Topic hubs', '## User journey slices', '## Agent navigation protocol',
+                     'human (an essay written by people', 'never delete them', '#L<from>-L<to>',
+                     'https://example.org/explore-code/llms-maps-gis.txt', 'https://example.org/explore-code/topics/maps-gis.html',
+                     'https://example.org/explore-code/llms-journey-a.txt', 'llms-full.txt'):
+            self.assertIn(want, llms)
+        self.assertNotIn('## Sections', llms)  # the routing index no longer lists every section
+        shard = read(os.path.join(self.out, 'llms-maps-gis.txt'))
+        self.assertIn('### Alpha — Map', shard)
+        self.assertRegex(shard, r'- Source: https://github.com/Ventusltd/alpha/blob/[0-9a-f]{40}/map/app.js#L1-L6')
+        self.assertIn('- Inputs & outputs: In: data source: UK Power Networks open data', shard)
+        self.assertIn('domain_stage: upstream_foresight', shard)
+        full = read(os.path.join(self.out, 'llms-full.txt'))
+        self.assertEqual(full.count('\n### '), len(self.g['files']))
+        agents = read(os.path.join(self.out, 'sitemap-agents.xml'))
+        for n in self.stats['shards'] + ['llms.txt', 'llms-full.txt', 'build_graph.json']:
+            self.assertIn('https://example.org/explore-code/%s<' % n, agents)
+            self.assertTrue(os.path.exists(os.path.join(self.out, n)), n)
+        self.assertIn('Sitemap: https://example.org/explore-code/sitemap-agents.xml',
+                      read(os.path.join(self.out, 'robots-sitemaps.txt')))
+        self.assertIn('sitemap-agents.xml', read(os.path.join(self.out, 'sitemap.xml')))
+        self.assertIn('journeys/c.html', read(os.path.join(self.out, 'sitemap-essays.xml')))
+
     def test_function_signals(self):
         app, idx = self.f('alpha', 'map/app.js'), self.f('alpha', 'map/index.html')
         self.assertIn(idx['id'], app['dependents'])
