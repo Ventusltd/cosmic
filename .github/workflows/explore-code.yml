@@ -1,0 +1,92 @@
+name: explore-code
+
+# Publishes this repository's site together with Explore Code, built on GitHub's machine.
+# Explore Code reads every public Ventusltd repository at HEAD and writes about 2,000 static pages,
+# Parquet tables and a DuckDB search page. Nothing it generates is committed: the pages go straight
+# to GitHub Pages as an artifact, so this repository does not grow.
+#
+# Needs Pages "Build and deployment: Source" set to "GitHub Actions" (one time):
+#   gh api -X PUT repos/Ventusltd/cosmic/pages -f build_type=workflow
+# Because Pages then serves this workflow's output, it also runs on every push, so the existing
+# cosmic site keeps deploying exactly as before.
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '41 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+env:
+  EXPLORE_BASE: ${{ vars.EXPLORE_BASE || 'https://code.globalgrid2050.com/explore-code/' }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: cosmic
+
+      - name: Kuiper's non-public digest check
+        uses: actions/checkout@v4
+        with:
+          repository: Ventusltd/kuiper-belt
+          path: kuiper
+          sparse-checkout: tools
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - run: pip install duckdb pyarrow
+
+      - name: Clone every public repository (one commit each, files over 1 MB left on GitHub)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir clones
+          gh api --paginate 'users/Ventusltd/repos?type=owner&per_page=100' \
+            --jq '.[] | select(.private == false and .fork == false and .archived == false) | .name' > repos.txt
+          echo "$(wc -l < repos.txt) public repositories"
+          while read -r r; do
+            GIT_LFS_SKIP_SMUDGE=1 timeout 900 git clone -q --depth 1 --filter=blob:limit=1m \
+              "https://github.com/Ventusltd/$r" "clones/$r" || echo "::warning::could not clone $r"
+          done < repos.txt
+
+      - name: Assemble the site
+        run: |
+          mkdir _site
+          tar --exclude=./.git --exclude=./.github -C cosmic -cf - . | tar -C _site -xf -
+          python cosmic/tools/explore/build.py --src clones --out _site/explore-code \
+            --base "$EXPLORE_BASE" --kuiper-tools kuiper/tools
+          if [ ! -f _site/robots.txt ]; then
+            printf 'User-agent: *\nAllow: /\nSitemap: %ssitemap.xml\n' "$EXPLORE_BASE" > _site/robots.txt
+          fi
+          touch _site/.nojekyll
+          du -sh _site _site/explore-code
+          ls _site/explore-code/s | wc -l
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
