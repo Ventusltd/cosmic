@@ -2,10 +2,10 @@
    Tap-to-fly, overview map picker, address/postcode/place search, lat/lon and OS grid reference entry.
    Builds only against window.PILOT (CONTRACT.md v1).
    Sources reused:
-   Licence: Apache-2.0 (as cosmic).
+   Licence: Apache-2.0 for this file, with the grants noted per item (see theme/LICENSE-MANIFEST.md).
    - OS National Grid maths, all 11 functions (invert3, apply, toCart, fromCart, meridional, tmForward, tmInverse,
      bngToWgs84, wgs84ToBng, parseGridRef, gridRef) = bng.mjs:45-212, Modular Star families 144670-144680.
-     Adapted from Ventusltd/globalgrid2050@9a12d0e24526a90dc1c75ac7d372c95e58d0c8ad solar-design-studio/202609271853-site-world/world/bng.mjs (CERN-OHL-S-2.0). Relicensed to Apache-2.0 for this file by the copyright holder, Ventus Ltd, on 2026-12-05.
+     Originally CERN-OHL-S-2.0 (Ventusltd/globalgrid2050@9a12d0e24526a90dc1c75ac7d372c95e58d0c8ad solar-design-studio/202609271853-site-world/world/bng.mjs). Ventus Ltd additionally licenses this material under Apache-2.0 to the extent it holds the rights, effective 2026-12-05. Third-party material is excluded.
      ES5 rewrite; parity with bng.mjs is checked by theme/test_pilot_bng.py (max 1.2e-10 m, 0 grid-reference
      differences over a GB lattice). Method: Transverse Mercator on Airy 1830 + 7-parameter Helmert OSGB36<->WGS84,
      after Ordnance Survey, "A guide to coordinate systems in Great Britain" v3.6, Annexes B and C (a published method,

@@ -1,6 +1,6 @@
 # Explore Code intelligence lab: report
 
-Generated 2026-12-05T15:26:26+00:00 by `tools/explore/lab/run.py` (explore-lab-v1). Input: `build_graph.json` cut `2026-12-05T13:33:26+00:00`, sha256 `dce34bd3f7566498e3e93ee8399234d9ccc31e2d3aa699eebb610cc9bd2d834d`, 5418 files, 9159 resolved edges (comment-url excluded), build rules `explore-agent-rules-v1`.
+Generated 2026-12-05T16:58:36+00:00 by `tools/explore/lab/run.py` (explore-lab-v1). Input: `build_graph.json` cut `2026-12-05T16:56:55+00:00`, sha256 `c689b18cb1bda0b786a129a3b32d77e41a9a90c7d98d592c0220e2e625dbab74`, 5418 files, 9159 resolved edges (comment-url excluded), build rules `explore-agent-rules-v1`.
 
 The first law applies: every file named here carries its key `repo@commit:path` (commit = the clone the cut read) and its file id in this cut; `keys.json` maps every id. Every number is recomputed by `run.py`; each experiment ran twice and its overlay digest compared (determinism). Anything inferred, not measured, is labelled CANDIDATE. Verdicts come from the fixed thresholds in `run.py: verdict()`, not from judgement.
 
@@ -8,12 +8,12 @@ The first law applies: every file named here carries its key `repo@commit:path` 
 
 | experiment | verdict | key metric | runtime | deterministic |
 |---|---|---|---|---|
-| communities | **adds intelligence** | Louvain Q 0.846 vs repo partition 0.460 (gain 0.385) | 0.8 s | yes |
+| communities | **adds intelligence** | Louvain Q 0.846 vs repo partition 0.460 (gain 0.385) | 0.3 s | yes |
 | importance | **marginal** | top-50 PageRank: 44% production_core (base 46%, lift 0.96), 92% reachable, 78% entry | 0.1 s | yes |
-| wafer | **adds intelligence** | mean displacement of unchanged files (share of diameter): rank_spiral 0.3200, registry_spiral 0.0000, hash_key 0.0000, wafer_dies 0.0000, shelf 0.0631, force 0.0497 | 71.3 s | yes |
-| semantic | **adds intelligence** | silhouette 0.237 vs -0.033 permuted | 4.4 s | yes |
-| drift | **adds intelligence** | 185 families (86 cross-repo, 599 files) | 0.2 s | yes |
-| links | **marginal** | best scorer common_neighbours: precision@100 0.12, @909 0.013, AUC 0.715 (chance precision 6.2e-05, lift 1935x) | 2.6 s | yes |
+| wafer | **adds intelligence** | mean displacement of unchanged files (share of diameter): rank_spiral 0.3200, registry_spiral 0.0000, hash_key 0.0000, wafer_dies 0.0000, shelf 0.0631, force 0.0497 | 36.8 s | yes |
+| semantic | **adds intelligence** | silhouette 0.237 vs -0.033 permuted | 2.3 s | yes |
+| drift | **adds intelligence** | 185 families (86 cross-repo, 599 files) | 0.1 s | yes |
+| links | **marginal** | best scorer common_neighbours: precision@100 0.12, @909 0.013, AUC 0.715 (chance precision 6.2e-05, lift 1935x) | 1.6 s | yes |
 | pipeline | **no** | accuracy 0.334 vs majority baseline 0.636 (output), NMI 0.032 | 0.0 s | yes |
 
 ## Recommendations: what to integrate into build.py / visualise.py next
@@ -45,8 +45,8 @@ The first law applies: every file named here carries its key `repo@commit:path` 
 - Hypothesis: Communities found from resolved references alone recover structure that repositories and topics do not already give (cross-repository working sets), with modularity well above the repo partition.
 - Algorithm: Undirected graph of resolved edges (comment-url excluded). Louvain: local moving by modularity gain in a seeded order, then aggregation, repeated until no gain. Label propagation: each node takes the most frequent neighbour label. Isolated files get no community (-1). Agreement with topic, repo and role by NMI and ARI over files with at least one edge. Names: the three name words most over-represented in the community (tf x idf).
 - Rules: `lab-communities-v1 (louvain resolution 1.0, seeded node order 20261205; label propagation async, ties -> smallest label, 60 sweeps max)`
-- Overlay: `/tmp/lab-out/communities.json` (54011 bytes, sha256 `30184c313b4e721b`), metrics `/tmp/lab-out/communities.metrics.json`
-- Runtime 0.83 s; deterministic: True
+- Overlay: `/tmp/lab-out/communities.json` (54011 bytes, sha256 `4f2c763998d5c2af`), metrics `/tmp/lab-out/communities.metrics.json`
+- Runtime 0.35 s; deterministic: True
 - Verdict basis: Louvain Q 0.846 vs repo partition 0.460 (gain 0.385); 7 cross-repo communities >= 8 files; NMI vs repo 0.57, topic 0.39
 
 Findings (keys carried):
@@ -134,8 +134,8 @@ Findings (keys carried):
 - Hypothesis: Link-analysis ranks pick out the estate's load-bearing files better than counting dependents, and surface important files outside CORE_REPOS that a reader would otherwise miss.
 - Algorithm: Directed graph importer -> imported (comment-url excluded). PageRank flows importance to what is used ("used by important things"); reverse PageRank on the reversed graph ranks files that depend on many (orchestrators, pages). Betweenness: Brandes from 400 seeded sources, scaled n/400 (an estimate). k-core: peeling on the undirected graph. Overlay sizes are log-scaled ranks quantised 0..1000.
 - Rules: `lab-importance-v1 (pagerank d=0.85 over all resolved edges and over load edges only (no link/estate-url) tol 1e-10, dangling uniform; betweenness Brandes on 400 seeded sources; k-core undirected)`
-- Overlay: `/tmp/lab-out/importance.json` (88290 bytes, sha256 `723f1f57c10b5253`), metrics `/tmp/lab-out/importance.metrics.json`
-- Runtime 0.13 s; deterministic: True
+- Overlay: `/tmp/lab-out/importance.json` (88290 bytes, sha256 `aa8e1ab71bcbf413`), metrics `/tmp/lab-out/importance.metrics.json`
+- Runtime 0.06 s; deterministic: True
 - Verdict basis: top-50 PageRank: 44% production_core (base 46%, lift 0.96), 92% reachable, 78% entry; Jaccard with in-degree top-50 0.14; 24 of 50 outside CORE_REPOS
 
 Findings (keys carried):
@@ -305,8 +305,8 @@ Findings (keys carried):
 - Hypothesis: A layout computed from a permanent key (Kuiper's law) keeps every unchanged file exactly where it was when the estate changes, while sorted packing and force layouts move most files; a die per repository keeps that stability and adds locality.
 - Algorithm: Six laws key -> (x, y). rank_spiral: ordinal = rank of (repo, path) in the current snapshot. registry_spiral: ordinal assigned once, new files appended (Modular Star: never renumbered). hash_key: the key is the file's own 32-bit hash, no registry needed. wafer_dies: repo die at a hex-spiral cell given by its permanent repo number; inside the die the hash-key law. shelf: repos in sorted rows, files row-major by path (like a packed map). force: Fruchterman-Reingold from a hash-seeded start, snapshot B aligned to A by Procrustes (generous to it). Metric: mean displacement of files in both snapshots, as a share of the snapshot-A diameter.
 - Rules: `lab-wafer-v1 (law r = sqrt(key), theta = 2 pi frac(key x 2654435769 / 2^32); hash key = first 32 bits of sha256("repo/path"); dies on a hex spiral by permanent repo number, die capacity 2^ceil(log2 files); snapshot B = drop 5% + add 5% seeded 20261205; force = Fruchterman-Reingold 60 iterations, Procrustes-aligned)`
-- Overlay: `/tmp/lab-out/wafer.json` (309204 bytes, sha256 `b779e267a833e32e`), metrics `/tmp/lab-out/wafer.metrics.json`
-- Runtime 71.32 s; deterministic: True
+- Overlay: `/tmp/lab-out/wafer.json` (309204 bytes, sha256 `267e48810f78ace0`), metrics `/tmp/lab-out/wafer.metrics.json`
+- Runtime 36.75 s; deterministic: True
 - Verdict basis: mean displacement of unchanged files (share of diameter): rank_spiral 0.3200, registry_spiral 0.0000, hash_key 0.0000, wafer_dies 0.0000, shelf 0.0631, force 0.0497; edge/random length: rank_spiral 0.96, registry_spiral 0.96, hash_key 0.98, wafer_dies 0.28, shelf 0.43, force 0.04
 
 Findings (keys carried):
@@ -372,8 +372,8 @@ Findings (keys carried):
 - Hypothesis: The words a file defines and is named with place it in a meaning space whose clusters are coherent (silhouette well above 0) and cut across repositories, giving a map by purpose that paths do not.
 - Algorithm: Words per file: name words, defined names and signatures (camelCase/snake split), identifiers from words.parquet, normalised by a small glossary (lon/lng -> longitude, ...). TF-IDF (1 + log tf) x idf, rows L2-normalised; randomized truncated SVD to 40 dimensions; spherical k-means (k=16) on the normalised reduced vectors; 2D: raw SVD components 2 and 3 (x, y) and a cluster-island map (mx, my: centroid anchors by classical MDS, files pulled to the anchors they resemble). Clusters named by their top centroid words. Agreement by NMI against role, topic, repo, and against a label permutation (chance).
 - Rules: `lab-semantic-v1 (tf-idf sublinear, df >= 3 and <= 25%, vocab <= 4000; randomized SVD k=40, 3 power iterations, seed 20261205; spherical k-means k=16, k-means++; silhouette cosine on 2000 sampled files)`
-- Overlay: `/tmp/lab-out/semantic.json` (179861 bytes, sha256 `ca0a729cc85861f2`), metrics `/tmp/lab-out/semantic.metrics.json`
-- Runtime 4.42 s; deterministic: True
+- Overlay: `/tmp/lab-out/semantic.json` (179861 bytes, sha256 `1b7a0827427dcd2e`), metrics `/tmp/lab-out/semantic.metrics.json`
+- Runtime 2.27 s; deterministic: True
 - Verdict basis: silhouette 0.237 vs -0.033 permuted; NMI role 0.24 (chance 0.01), topic 0.25, repo 0.23; 16 clusters span >= 5 repos
 
 Findings (keys carried):
@@ -438,8 +438,8 @@ Findings (keys carried):
 - Hypothesis: Structural fingerprints find families of near-identical files across repositories that blob identity misses, and most unreached files in such families have a reachable copy, which makes them the safest review candidates.
 - Algorithm: Vedic units.parquet (one row per function/class: struct_hash = token stream with identifiers, numbers and strings abstracted) joined to Explore Code files by repo + path. Each file becomes the set of its struct hashes; an inverted index counts shared hashes per file pair; pairs above the threshold are joined by union-find into families. In each family one canonical copy is chosen by a fixed order; every other member gets a drift edge to it. All families are CANDIDATES for review, never deletions.
 - Rules: `lab-drift-v1 (units with >= 20 tokens; struct_hash in > 30 files dropped as boilerplate; near-copy = Jaccard of struct_hash sets >= 0.5 with >= 3 shared units; family = connected component; canonical = core repo > reachable > most dependents > newest path timestamp > lowest id)`
-- Overlay: `/tmp/lab-out/drift.json` (43083 bytes, sha256 `f55f700447655deb`), metrics `/tmp/lab-out/drift.metrics.json`
-- Runtime 0.19 s; deterministic: True
+- Overlay: `/tmp/lab-out/drift.json` (43083 bytes, sha256 `5cb294d1bba0ccf6`), metrics `/tmp/lab-out/drift.metrics.json`
+- Runtime 0.12 s; deterministic: True
 - Verdict basis: 185 families (86 cross-repo, 599 files); 136 of 1666 unreached files (8.2%; 13.2% of fingerprinted unreached) have a reachable near-copy; 248 family members not marked duplicate by build
 
 Findings (keys carried):
@@ -495,8 +495,8 @@ Findings (keys carried):
 - Hypothesis: Neighbourhood link prediction recovers held-out real references far above chance, and the same scores propose plausible CANDIDATE connections between journey steps that have no code link today.
 - Algorithm: Undirected resolved graph (comment-url excluded). 10% of edges are hidden; on the remaining graph every pair at distance two is scored by common neighbours (CN), Jaccard, Adamic-Adar (AA: sum of 1/log degree of shared neighbours); pairs sharing a specific data item (a named file or data source in data_contracts, idf-weighted; producer out -> consumer in by file name) get a data score. Precision@k counts hidden edges among the top k proposals; AUC compares hidden edges with random non-edges. For journeys B and C, every pair across adjacent steps with zero links is scored on the full graph and the top 5 per gap are published as CANDIDATE links with their evidence.
 - Rules: `lab-links-v1 (hold out 10% of undirected edges, seed 20261205; common neighbours, Jaccard, Adamic-Adar, shared data items (idf, items in <= 60 files, producer->consumer by file name); journey gap score = Adamic-Adar + data + 0.5 x name-word Jaccard)`
-- Overlay: `/tmp/lab-out/links.json` (7372 bytes, sha256 `ae231a2e3ac798ab`), metrics `/tmp/lab-out/links.metrics.json`
-- Runtime 2.58 s; deterministic: True
+- Overlay: `/tmp/lab-out/links.json` (7372 bytes, sha256 `2e46f576e2bf67ce`), metrics `/tmp/lab-out/links.metrics.json`
+- Runtime 1.62 s; deterministic: True
 - Verdict basis: best scorer common_neighbours: precision@100 0.12, @909 0.013, AUC 0.715 (chance precision 6.2e-05, lift 1935x); Adamic-Adar AUC 0.715, data-only AUC 0.522; 6 CANDIDATE journey links over 7 gaps
 
 Findings (keys carried):
@@ -640,7 +640,7 @@ Findings (keys carried):
 - Hypothesis: The position of a file in the load DAG (how far it is from the leaves it uses and the pages that load it) predicts the rule-based ingest -> transform -> output stage, so structure can fill stage "unknown" and order the pipeline view.
 - Algorithm: Directed edges importer -> imported, without comment-url (not a load) and link (navigation between pages, which makes cycles that are not data flow). Strongly connected components by an iterative Tarjan; the condensation is a DAG; longest paths up and down by dynamic programming in topological order. Leaves (height 0) are the data end, top importers the output end. Agreement with the rule stage by accuracy, NMI and a confusion table, against the majority-class baseline.
 - Rules: `lab-pipeline-v1 (load edges = all resolved kinds except comment-url and navigation link; Tarjan SCC; height = longest path to a leaf, depth = longest path from a top importer in the condensation; p = height / (height + depth); p >= 0.67 output, p <= 0.33 ingest, else transform; isolated unknown)`
-- Overlay: `/tmp/lab-out/pipeline.json` (65709 bytes, sha256 `3da3462b498b2d5a`), metrics `/tmp/lab-out/pipeline.metrics.json`
+- Overlay: `/tmp/lab-out/pipeline.json` (65709 bytes, sha256 `e3fd2a892b12e6bd`), metrics `/tmp/lab-out/pipeline.metrics.json`
 - Runtime 0.02 s; deterministic: True
 - Verdict basis: accuracy 0.334 vs majority baseline 0.636 (output), NMI 0.032; 8 cyclic SCCs holding 20 files; max height 11
 

@@ -9,12 +9,12 @@
    Module contract: window.PILOT (see /tmp/vk/pilot200/CONTRACT.md, mirrored in SESSIONS/2026-12-05-EXPLORE-CODE-20/).
    Modules (theme/pilot-<name>.js) draw through PILOT.addLayer, steer through PILOT.flyTo and talk through PILOT.on/emit.
 
-   Licence: Apache-2.0 (as cosmic). Reused from the owner's own code (Ventus Ltd):
-   - lattice(), attach(), KV and the vertex/infill tower rules. Adapted from Ventusltd/globalgrid2050@9a12d0e24526a90dc1c75ac7d372c95e58d0c8ad energy-transition-simulator/202610290235/mod/pylons-real.js (CERN-OHL-S-2.0). Relicensed to Apache-2.0 for this file by the copyright holder, Ventus Ltd, on 2026-12-05.
+   Licence: Apache-2.0 for this file, with the grants noted per item (see theme/LICENSE-MANIFEST.md). Reused from the owner's own code (Ventus Ltd):
+   - lattice(), attach(), KV and the vertex/infill tower rules. Originally CERN-OHL-S-2.0 (Ventusltd/globalgrid2050@9a12d0e24526a90dc1c75ac7d372c95e58d0c8ad energy-transition-simulator/202610290235/mod/pylons-real.js). Ventus Ltd additionally licenses this material under Apache-2.0 to the extent it holds the rights, effective 2026-12-05. Third-party material is excluded.
      The text came via Ventusltd/kuiper-belt@2b2d48dac5d132a2be9f127c430af5837c12e8c9 see-through/202610050356/model.js:150-167
      (Apache-2.0; the crossarm callback at lines 55-57 here equals model.js:163-165). Adapted to this renderer; tower
      shapes and sag are ESTIMATED by voltage class there and here; towers are ASSUMED at mapped line vertices.
-   - ease() and turn() for the arrival flight. Adapted from Ventusltd/globalgrid2050@9a12d0e24526a90dc1c75ac7d372c95e58d0c8ad solar-design-studio/202609271853-site-world/world/arrival.mjs (CERN-OHL-S-2.0). Relicensed to Apache-2.0 for this file by the copyright holder, Ventus Ltd, on 2026-12-05.
+   - ease() and turn() for the arrival flight. Originally CERN-OHL-S-2.0 (Ventusltd/globalgrid2050@9a12d0e24526a90dc1c75ac7d372c95e58d0c8ad solar-design-studio/202609271853-site-world/world/arrival.mjs). Ventus Ltd additionally licenses this material under Apache-2.0 to the extent it holds the rights, effective 2026-12-05. Third-party material is excluded.
    - Tile sources and credits as in globalgrid2050@9a12d0e24526a90dc1c75ac7d372c95e58d0c8ad
      energy-transition-simulator/202609282123/overlay.html lines 43-46 (Esri World Imagery; AWS Terrain Tiles).
    External hosts (page and modules) are allow-listed, each with its reason, in theme/test_pilot_static.py ALLOWED_HOSTS.

@@ -1,0 +1,22 @@
+# Pilot / Drone View — 200-step expansion (owner brief, 2026-12-05 20:17)
+
+Owner: "Imagine I want to instantly fly to any of the 50,000+ UKPN secondary substations, or any coordinate on the grid — 400kV, 275kV, 132kV and 66kV lines, the ~5,800 33kV-and-above substations — any REPD site, deploy Ventus Grid Engine or vicinity, or explore lightning-strike fault paths. Fly and move around in MAP mode and SATELLITE mode. Think SatNav, but in Pilot." Earlier owner requirements: fly to ANY point (tap the map, address/postcode search, lat/lon and OS grid ref); FAST MODE with smooth, dramatic speed changes to cross a ~100-mile radius; on globalgrid2050.com rename the "Solar Design Studio" section to "Grid Explorer" containing Drone View (Pilot) and See Through. Do NOT add separate solar sections (owner: the studio is really a grid explorer; 3D CAD paused).
+
+Live page: https://ventusltd.github.io/cosmic/explore-code/pilot/index.html (alias explore-code/drone/). Source: cosmic/tools/explore/theme/pilot.html, pilot.js, pilot.css, pilot-places.json, copied by theme/inject.py (sync_pilot). Estate sources to reuse (clones in /home/claude/src): gridatlas (atlas/, data, geocoder, substations, UKPN secondaries, lines, REPD), ventus-grid-engine (geo-core, vicinity), satnav (on/off-road navigation), world-lidar, kuiper-belt/see-through, globalgrid2050 solar-design-studio site-world modules (terrain, flight), lightning-related repos/folders (grep -ril lightning).
+
+PHASE 1 — PLAN (no code): each workstream agent writes its 20 tiny, independently testable steps to /tmp/vk/pilot200/PLAN-NN.md (NN = workstream number). Each step: id (WNN-SMM), one sentence of what, files touched, test/acceptance check, depends-on. Steps must be small enough to finish and test in ~5–10 minutes. The integrator (W10) merges all ten into PLAN-200.md and commits it to the neural repo (SESSIONS/2026-12-05-EXPLORE-CODE-20/PILOT-200-PLAN.md).
+PHASE 2 — BUILD: when /tmp/vk/pilot200/GO exists (W10 creates it after committing the plan), execute your steps in order, ticking them in /tmp/vk/pilot200/PROGRESS-NN.md. Never edit another workstream's files. Do NOT git commit or push — W10 alone commits and pushes cosmic in batches (to keep the live site stable).
+
+Module contract (W01 publishes the exact API in /tmp/vk/pilot200/CONTRACT.md within 15 minutes; everyone builds against it): pilot.js exposes window.PILOT = { cam, flyTo(lat,lon,opts), onFrame(fn), addLayer(layer), setMode(name), hud(slotName, html), panel(name, html), toLatLon/ fromLatLon, data: { fetchJSON(url) } }. Each workstream ships one module file theme/pilot-<name>.js (+ optional .css) loaded by pilot.html.
+Workstreams and file ownership:
+- W01 core flight + FAST MODE + contract: pilot.js, pilot.css (core only)
+- W02 fly-to-anywhere: tap-to-fly, overview picker, address/postcode search (GridAtlas's geocoder), lat/lon + OS grid ref (BNG) entry: pilot-goto.js
+- W03 MAP vs SATELLITE modes (basemap/imagery switching, terrain), attribution: pilot-modes.js
+- W04 UKPN 50k+ secondary substations layer (stream from GridAtlas published data; LOD; tap card; instant jump list): pilot-ukpn.js
+- W05 transmission/distribution lines 400/275/132/66 kV + ~5,800 33kV+ substations layer: pilot-grid.js
+- W06 REPD sites layer + search/jump: pilot-repd.js
+- W07 Ventus Grid Engine + vicinity panel (nearest assets with distances, deploy-at-point): pilot-vicinity.js
+- W08 lightning-strike fault paths explorer (only from real data/code in the estate; if none, scope honestly): pilot-lightning.js
+- W09 SatNav-in-Pilot: route to a chosen asset, follow-route flight, ETA, turn cues (reuse satnav repo): pilot-nav.js
+- W10 integrator/QA/ship: pilot.html wiring, inject.py PILOT_FILES list, tests (theme/test_pilot*.py), Playwright 390x844 + 1366x768, cosmic commits/pushes, homepage "Grid Explorer" rename via the globalgrid2050-homepage owner-bundle rules (restore point first), neural repo commits.
+Rules: photon rule (never copy big datasets into cosmic; stream from GridAtlas's published URLs, viewport/tile loading, small first load); real data only, every asset from a real source with attribution exactly as GridAtlas gives it; no invented locations; mobile-first (390px primary, 44px taps, no sideways scroll, reduced motion respected); no religious terms; keep the live link working; Kuiper K1 privacy step never weakened. Coordinate via the Neural Link outbox (/tmp/vk/neural/README.md); pick your own code name.

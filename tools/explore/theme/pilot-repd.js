@@ -310,8 +310,10 @@
     var q = parseQ(raw), out = [];
     if (!q.groups.length) return out;
     for (var i = 0; i < N; i++) { if (!all && !passes(i)) continue; var m = score(i, q); if (m) out.push(m); }
-    out.sort(function (a, b) { return b.score - a.score || (MW[b.i] || 0) - (MW[a.i] || 0) || String(recs[a.i].name).localeCompare(String(recs[b.i].name)); });
-    return out.slice(0, limit || 30);
+    // order exactly as GridAtlas rankRepdProjects (gridatlas@f944f8dcbc09cd09c0895f0126682ec241cd576f
+    // ui/cartridges/202608290716-repd-address-flyto.mjs:59-62, family 70345): score, then name, then repd_ref; limit 20
+    out.sort(function (a, b) { return b.score - a.score || String(recs[a.i].name).localeCompare(String(recs[b.i].name)) || Number(recs[a.i].repd_ref) - Number(recs[b.i].repd_ref); });
+    return out.slice(0, limit || 20);
   }
 
   // ---- S11 / S13 panel UI (DOM built with textContent; no record text through innerHTML)
@@ -378,7 +380,7 @@
       var q = els.q.value.trim(); els.list.textContent = '';
       if (!q) { els.list.appendChild(el('li', 'p-repd-small', 'Type a project name, postcode, county, planning reference or REPD ref.')); return; }
       if (state !== 'ready') return;
-      var res = search(q, 30);
+      var res = search(q, 20);
       if (!res.length) { els.list.appendChild(el('li', 'p-repd-small', 'No REPD site matches “' + q + '” within the filters.')); return; }
       res.forEach(function (m) { els.list.appendChild(row(m.i, m.reasons.join(', '))); });
     };

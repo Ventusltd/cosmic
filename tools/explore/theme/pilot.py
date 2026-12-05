@@ -183,20 +183,45 @@ def build(graph_path: Path) -> dict:
 
 
 def clip_runs(coords, c, radius_km=RADIUS_KM):
-    """Runs of consecutive in-radius vertices ([lon, lat] each), each extended by one neighbour at either end.
-    Disconnected parts of one line come back as separate runs, never joined."""
-    inside = [km(c, (q[1], q[0])) <= radius_km for q in coords]
-    runs, i, n = [], 0, len(coords)
-    while i < n:
-        if not inside[i]:
-            i += 1; continue
-        j = i
-        while j + 1 < n and inside[j + 1]:
-            j += 1
-        a, b = max(0, i - 1), min(n - 1, j + 1)
-        if b > a:
-            runs.append(coords[a:b + 1])
-        i = j + 1
+    """Clip a polyline ([lon, lat] vertices) to the circle of radius_km round c = (lat, lon), segment by segment.
+
+    Each segment is cut exactly where it crosses the circle (on a local tangent plane at c, R 6378.137 km), so no
+    vertex inside is dropped and the line ends on the circle. Pieces chain into one run only where they connect (the
+    segment ended inside and the next starts there); a line that leaves and re-enters gives separate runs, never a
+    chord across the gap."""
+    lat0, lon0 = c
+    k = math.pi / 180 * 6378.137
+    kx = k * math.cos(math.radians(lat0))
+    P = [((q[0] - lon0) * kx, (q[1] - lat0) * k) for q in coords]
+    back = lambda x, y: [lon0 + x / kx, lat0 + y / k]
+    runs, cur = [], None
+    for i in range(len(P) - 1):
+        (ax, ay), (bx, by) = P[i], P[i + 1]
+        dx, dy = bx - ax, by - ay
+        A = dx * dx + dy * dy
+        B = 2 * (ax * dx + ay * dy)
+        C = ax * ax + ay * ay - radius_km * radius_km
+        if A == 0:
+            cur = None if C > 0 else cur
+            continue
+        disc = B * B - 4 * A * C
+        if disc <= 0:
+            cur = None
+            continue
+        r = math.sqrt(disc)
+        t0, t1 = max(0.0, (-B - r) / (2 * A)), min(1.0, (-B + r) / (2 * A))
+        if t0 >= t1:
+            cur = None
+            continue
+        p0 = coords[i] if t0 == 0 else back(ax + dx * t0, ay + dy * t0)
+        p1 = coords[i + 1] if t1 == 1 else back(ax + dx * t1, ay + dy * t1)
+        if cur is not None and t0 == 0:
+            cur.append(p1)
+        else:
+            cur = [p0, p1]
+            runs.append(cur)
+        if t1 < 1:
+            cur = None
     return runs
 
 

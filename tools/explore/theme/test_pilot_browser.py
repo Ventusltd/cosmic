@@ -50,7 +50,10 @@ def served():
     # REPD fixture for the vicinity query-contract tests: one project ~1 km north of ORIGIN (not real data; test only)
     (tmp / 'pilot' / 'repd-fixture.json').write_text(json.dumps({'schema': 'gridatlas.browser-registry.v1', 'generation': 'test', 'source': {'dataset': 'test fixture'},
         'records': [{'repd_ref': 'T1', 'name': 'Fixture project', 'technology': 'solar', 'status': 'operational', 'capacity_mw': 5,
-                     'latitude': ORIGIN[0] + 0.009, 'longitude': ORIGIN[1]}]}))
+                     'latitude': ORIGIN[0] + 0.009, 'longitude': ORIGIN[1]},
+                    # ranking tie-break fixtures, far from ORIGIN (Highlands), identical names and scores
+                    {'repd_ref': '30', 'name': 'Alpha Glen', 'technology': 'wind_onshore', 'status': 'operational', 'capacity_mw': 50, 'latitude': 57.3, 'longitude': -4.9},
+                    {'repd_ref': '10', 'name': 'Alpha Glen', 'technology': 'wind_onshore', 'status': 'operational', 'capacity_mw': 1, 'latitude': 57.31, 'longitude': -4.91}]}))
     handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(tmp))
     handler.log_message = lambda *a, **k: None
     srv = socketserver.ThreadingTCPServer(('127.0.0.1', 0), handler)
@@ -219,4 +222,16 @@ def test_no_overlapping_controls_at_390(served, browser):
         if (w > 4 && h > 4 && !out[i].el.contains(out[j].el) && !out[j].el.contains(out[i].el)) res.push(out[i].id + ' x ' + out[j].id); }
       return res; })()''')
     assert not bad, f'overlapping controls at 390x844: {bad}'
+    ctx.close()
+
+
+def test_repd_ranking_matches_gridatlas_order(served, browser):
+    """GridAtlas rankRepdProjects: score, then name, then repd_ref (numeric); MW plays no part; limit 20."""
+    ctx = browser.new_context(viewport={'width': 390, 'height': 844}); pg = ctx.new_page()
+    pg.route('**/*', lambda r: r.continue_() if r.request.url.startswith('http://127.0.0.1') else r.abort())
+    pg.goto(served + '?repdsrc=repd-fixture.json', wait_until='load'); pg.wait_for_timeout(600)
+    if not pg.evaluate('!!(window.PILOT && PILOT.layer && PILOT.layer("repd"))'):
+        ctx.close(); pytest.skip('repd module not shipped')
+    refs = pg.evaluate('PILOT.layer("repd")._api.load().then(() => { const A = PILOT.layer("repd")._api; return A.search("Alpha Glen", 20, true).map(m => A.rec(m.i).repd_ref); })')
+    assert refs == ['10', '30'], refs
     ctx.close()

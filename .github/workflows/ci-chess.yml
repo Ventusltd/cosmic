@@ -85,3 +85,21 @@ jobs:
             ci-out/release-board.html
             ci-out/chess/index.html
           if-no-files-found: ignore
+
+  # Pilot / Drone View browser regression (review round 2, item 4): Playwright Chromium at 390x844 and 1366x768,
+  # offline mode, contract surface, vicinity query states, overlap and tap-target checks. Advisory like the rest.
+  pilot-browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: pip install pytest playwright && python -m playwright install --with-deps chromium
+      - name: Pilot static + browser tests
+        continue-on-error: true
+        run: python -m pytest -q tools/explore/theme/test_pilot_static.py tools/explore/theme/test_pilot_browser.py tools/explore/theme/test_pilot_geo.py

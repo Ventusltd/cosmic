@@ -27,10 +27,10 @@ def _node(js: str) -> str:
 
 
 def test_header_pins_sources_with_sha256():
-    head = ' '.join(ESTATE.read_text()[:3000].split())
+    head = ' '.join(ESTATE.read_text()[:4000].split())
     assert f'grid-distance-maths@{GDM_SHA} src/geodesy.mjs' in head
     assert 'ventus-grid-engine@ad566356a44e006682e956483d569f31ddbb9630 engine/v9-geodesy.js' in head
-    assert len(re.findall(r'file sha256 [0-9a-f]{64}', head)) == 2
+    assert len(re.findall(r'file sha256 [0-9a-f]{64}', head)) == 5
     assert '6378.137' in head and 'screening approximation' in head
 
 
@@ -45,9 +45,12 @@ def test_vendored_blocks_are_verbatim_and_file_is_current():
         raw = pe.source(repo, commit, path)
         assert f'file sha256 {hashlib.sha256(raw).hexdigest()}' in js
         block = js.split(f'// >>> {name} begin\n', 1)[1].split(f'\n// <<< {name} end', 1)[0]
-        want = '\n'.join(raw.decode().split('\n')[a - 1:b] if b else raw.decode().split('\n'))
-        assert block == re.sub(r'^export (?=(?:const|let|function|class) )', '', want, flags=re.M), name
-        assert 'export ' not in re.sub(r'/\*.*?\*/|//[^\n]*', '', block, flags=re.S)
+        orig = raw.decode().split('\n'); orig = orig[a - 1:b] if b else orig
+        got = block.split('\n')
+        assert len(got) == len(orig), name
+        changed = [(o, g) for o, g in zip(orig, got) if o != g]
+        assert all(o.startswith(('export ', 'import ')) for o, g in changed), (name, changed[:3])
+        assert all(g == o[len('export '):] or (o.startswith('import ') and g.startswith('const {')) for o, g in changed), name
 
 
 @needs_node

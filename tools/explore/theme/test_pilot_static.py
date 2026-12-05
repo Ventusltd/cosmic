@@ -211,3 +211,32 @@ def test_modules_respect_offline_flag():
         js = p.read_text()
         if re.search(r'fetchJSON\(|fetchText\(|\bfetch\(', js):
             assert 'offline' in js, f'{p.name}: must honour PILOT.offline (?offline=1)'
+
+
+# ---------------------------------------------------------------- places cache clipping (review round 2, item 3)
+def _pilot_py():
+    spec = importlib.util.spec_from_file_location('pilot_places', HERE / 'pilot.py')
+    mod = importlib.util.module_from_spec(spec); spec.loader.exec_module(mod)
+    return mod
+
+
+def test_clip_runs_cuts_each_segment_at_the_radius():
+    m = _pilot_py(); c = (52.0, 0.0)
+    km = lambda q: m.km(c, (q[1], q[0]))
+    # a straight line through the circle with no vertex inside is kept, ending on the circle at both sides
+    (run,) = m.clip_runs([[-0.5, 52.0], [0.5, 52.0]], c, 6.0)
+    assert len(run) == 2 and all(abs(km(q) - 6.0) < 0.05 for q in run)
+    # leaving and re-entering gives two runs, never a chord across the gap
+    runs = m.clip_runs([[0, 52], [0.01, 52], [0.5, 52], [0.02, 52.001], [0.03, 52.001]], c, 6.0)
+    assert len(runs) == 2 and runs[0][:2] == [[0, 52], [0.01, 52]] and runs[1][-2:] == [[0.02, 52.001], [0.03, 52.001]]
+    # fully inside: unchanged; fully outside: nothing
+    inside = [[0, 52], [0.01, 52.01], [0.02, 52]]
+    assert m.clip_runs(inside, c, 6.0) == [inside]
+    assert m.clip_runs([[1, 53], [1.1, 53]], c, 6.0) == []
+
+
+def test_places_cache_declares_exception():
+    import json as _j
+    d = _j.loads((HERE / 'pilot-places.json').read_text())
+    ce = d.get('cache_exception') or {}
+    assert 'derived cache' in ce.get('kind', '') and ce.get('source_release', '').startswith('atlas/releases/')
