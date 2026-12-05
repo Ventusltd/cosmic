@@ -1,0 +1,55 @@
+/* repokuiper-galaxy.css (K4, ACCRETION-52): estate galaxy panels: file card, breadcrumb inside a star, guided tour,
+   repository card section. Scoped to #kp-gx-*, .gx-*. Palette: #000 #0b0e14 #2f343d #fff #a6adbb #66ccff #00ffff.
+   390px first, 44px taps, no sideways scroll. */
+#kp-gx-card,#kp-gx-tour,#kp-gx-path,#kp-gx-toast{position:fixed;box-sizing:border-box;overflow-wrap:anywhere}
+#kp-gx-card[hidden],#kp-gx-tour[hidden],#kp-gx-path[hidden],#kp-gx-toast[hidden]{display:none}
+
+/* file card: a bottom sheet on phones, a side panel on wide screens (like the core card) */
+#kp-gx-card{left:0;right:0;bottom:0;top:auto!important;max-height:48vh;overflow-y:auto;overflow-x:hidden;z-index:22;background:#0b0e14;
+  border-top:1px solid #00ffff;padding:10px 12px calc(12px + env(safe-area-inset-bottom));-webkit-overflow-scrolling:touch}
+#kp-gx-card h2{margin:0 44px 4px 0;font-size:15px;color:#fff}
+.gx-syn{color:#fff;margin:4px 0}
+.gx-sub{color:#a6adbb;font-size:12px;margin:3px 0}
+.gx-sub b{color:#fff;font-weight:normal}
+.gx-key{color:#00ffff;font-size:12px;word-break:break-all;margin:6px 0}
+.gx-chip{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px;vertical-align:middle}
+#kp-gx-card ul,.gx-repo ul{margin:4px 0;padding-left:18px;color:#a6adbb;font-size:12px}
+#kp-gx-card li a,.gx-repo li a{display:inline-block;padding:4px 0;min-height:28px}
+.gx-arcs .gx-key{margin:0 0 4px;font-size:11px;color:#a6adbb}
+.gx-links{display:flex;flex-wrap:wrap;gap:4px 14px;margin-top:8px}
+.gx-links a{display:inline-flex;align-items:center;min-height:44px;color:#66ccff}
+.gx-places{margin:8px 0 2px;font-size:12px;color:#fff}
+.gx-places a{display:inline-block;padding:6px 0;color:#66ccff}
+.gx-x{position:absolute;right:6px;top:4px;width:44px;height:44px;font:inherit;font-size:18px;color:#fff;background:transparent;
+  border:1px solid #2f343d;border-radius:3px;cursor:pointer}
+.gx-x:hover,.gx-x:focus-visible{border-color:#00ffff;color:#00ffff;outline:none}
+
+/* where you are inside a star */
+#kp-gx-path{left:8px;right:8px;z-index:12;font-size:12px;color:#a6adbb;background:#000c;border:1px solid #2f343d;border-radius:3px;
+  padding:0 8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:520px}
+#kp-gx-path a{color:#00ffff;text-decoration:none;display:inline-block;padding:10px 0;min-height:36px}
+
+/* guided tour: a bottom sheet with large buttons */
+#kp-gx-tour{left:8px;right:8px;bottom:calc(8px + env(safe-area-inset-bottom));top:auto!important;max-width:460px;z-index:24;background:#0b0e14;
+  border:1px solid #00ffff;border-radius:4px;padding:10px 12px;max-height:56vh;overflow-y:auto;overflow-x:hidden}
+#kp-gx-tour h2{margin:2px 0 4px;font-size:15px;color:#00ffff;font-weight:normal}
+#kp-gx-tour p{margin:4px 0;color:#fff;font-size:13px;line-height:1.45}
+.gx-tn{color:#a6adbb;font-size:11px}
+.gx-tb{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;align-items:center}
+.gx-tb button,.gx-tb a{font:inherit;font-size:14px;color:#fff;background:#000;border:1px solid #2f343d;border-radius:3px;min-width:44px;
+  min-height:44px;padding:0 12px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;text-decoration:none}
+.gx-tb a{color:#66ccff;border-color:#66ccff55}
+.gx-tb .gx-next{border-color:#00ffff;color:#00ffff;flex:1}
+.gx-tb button:disabled{opacity:.4;cursor:default}
+.gx-tb button:hover:not(:disabled),.gx-tb button:focus-visible{border-color:#00ffff;outline:none}
+.gx-tb button[aria-label]{margin-left:auto}
+
+#kp-gx-toast{left:50%;transform:translateX(-50%);bottom:72px;top:auto!important;z-index:30;background:#0b0e14;color:#fff;border:1px solid #66ccff;
+  border-radius:3px;padding:8px 12px;font-size:12px;max-width:calc(100vw - 24px)}
+
+@media (min-width:760px){
+  #kp-gx-card{left:auto;right:12px;top:110px!important;bottom:12px;width:380px;max-height:none;border:1px solid #00ffff;border-radius:4px}
+  #kp-gx-tour{left:12px;right:auto;bottom:16px;width:440px}
+  #kp-gx-path{right:auto}
+}
+@media (prefers-reduced-motion:reduce){#kp-gx-card,#kp-gx-tour{scroll-behavior:auto}}

@@ -281,6 +281,10 @@ POST = [
      'args': {'--graph': '{graph}', '--out': '{site}/visual', '--from-parquet': None, '--dump-graph': None,
               '--lab': '?{site}/lab', '--clarity': '?{site}/clarity/clarity.json',
               '--periodic': '?{site}/periodic/periodic.json', '--laws': '?{site}/laws/laws.json'}},
+    # Kuiper intelligence modes (K3): identity, VEDIC words, element and Faraday pulse need identity/, periodic/ and
+    # laws/ from this same build, so they are added to kuiper/ here, after those extras ran.
+    {'slug': 'kuiper-overlays', 'title': 'Kuiper overlay modes from identity, periodic and laws (repokuiper/kuiper_overlays.py)',
+     'when': 'pre', 'files': ['repokuiper/kuiper_overlays.py'], 'args': {'--graph': '{graph}', '--site': '{site}'}},
     {'slug': 'theme', 'title': 'Play layer again, for the hub and Stories (theme/inject.py, idempotent)', 'when': 'post',
      'files': ['theme/inject.py'], 'args': {'--site': '{site}', '--quiet': None}},
 ]

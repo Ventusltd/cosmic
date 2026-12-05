@@ -1,0 +1,54 @@
+/* repokuiper-nav.css (K2, WAYFINDER-38): search/browse panel, trail, onboarding hint, toast, phone zoom pad.
+   Scoped to #kp-nav-*, .nav-*. Palette: #000 #0b0e14 #2f343d #fff #a6adbb #66ccff #00ffff. 390px first, 44px taps. */
+#kp-nav-search,#kp-nav-trail{left:8px;right:8px;bottom:8px;max-width:520px;max-height:none;display:flex;flex-direction:column;
+  background:#0b0e14;border:1px solid #00ffff;border-radius:4px;padding:8px;z-index:20;overflow:hidden}
+#kp-nav-trail{bottom:auto;max-height:70vh;max-height:70dvh}
+#kp-nav-search[hidden],#kp-nav-trail[hidden],#kp-nav-hint[hidden],.nav-toast[hidden]{display:none}
+.nav-row{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0}
+.nav-q{flex:1;min-width:0;font:inherit;font-size:16px;background:#000;color:#fff;border:1px solid #66ccff;border-radius:3px;
+  padding:8px;min-height:44px}
+.nav-q:focus{outline:2px solid #00ffff;outline-offset:1px}
+.nav-btn{font:inherit;font-size:14px;color:#fff;background:#000;border:1px solid #2f343d;border-radius:3px;min-width:44px;
+  min-height:44px;padding:0 10px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center}
+.nav-btn:hover,.nav-btn:focus-visible{border-color:#00ffff;color:#00ffff;outline:none}
+.nav-wide{flex:1}
+.nav-title{color:#00ffff;font-weight:normal}
+.nav-crumbs{color:#a6adbb;font-size:12px;margin:6px 2px 0;word-break:break-word}
+.nav-crumbs a{color:#00ffff;text-decoration:none;display:inline-block;padding:6px 0}
+.nav-crumbs .nav-go{color:#66ccff;margin-left:6px}
+.nav-list{list-style:none;margin:6px 0 0;padding:0;overflow-y:auto;overflow-x:hidden;flex:1;-webkit-overflow-scrolling:touch}
+.nav-list li{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 8px;min-height:44px;padding:6px 4px;border-bottom:1px solid #2f343d;
+  cursor:pointer;color:#fff}
+.nav-list li.on,.nav-list li:hover{background:#2f343d}
+.nav-list li.on .nav-main{color:#00ffff}
+.nav-list .nav-empty{color:#a6adbb;cursor:default}
+.nav-dot{width:9px;height:9px;border-radius:50%;flex:none;align-self:center;background:#a6adbb}
+.nav-ring{background:transparent!important;border:1px solid #a6adbb}
+.nav-main{min-width:0;overflow-wrap:anywhere}
+.nav-main em{color:#a6adbb;font-style:normal;font-size:11px}
+.nav-sub{color:#a6adbb;font-size:11px;min-width:0;overflow-wrap:anywhere;flex-basis:100%;padding-left:17px}
+.nav-row .nav-sub{flex-basis:auto;padding-left:0;flex:1}
+#kp-nav-hint{left:8px;right:8px;bottom:calc(12px + env(safe-area-inset-bottom));top:auto;max-width:440px;z-index:15;
+  background:#0b0e14;border:1px solid #66ccff;border-radius:4px;padding:10px 12px;color:#fff}
+#kp-nav-hint p{margin:0 0 8px}
+#kp-nav-hint b{color:#00ffff;font-weight:normal}
+#kp-nav-hint .nav-sub{padding-left:0}
+.nav-toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(16px + env(safe-area-inset-bottom));max-width:calc(100vw - 32px);
+  background:#0b0e14;border:1px solid #00ffff;color:#fff;border-radius:4px;padding:10px 12px;z-index:30;font-size:12px;
+  overflow-wrap:anywhere;pointer-events:none}
+.nav-pad{position:fixed;right:8px;top:120px;display:flex;flex-direction:column;gap:6px;z-index:5}
+.nav-pad .nav-btn{background:#000c;font-size:20px;line-height:1}
+.nav-card{margin-top:8px;border-top:1px solid #2f343d;padding-top:6px}
+.nav-card .nav-sub{padding-left:0}
+.nav-card a{color:#66ccff;text-decoration:none}
+.nav-card .nav-sub a{color:#00ffff}
+.nav-links{display:flex;flex-wrap:wrap;gap:4px 14px}
+.nav-links a,.nav-card>a{display:inline-flex;align-items:center;min-height:44px}
+/* tablet/laptop: keep the panels off the right-hand card; fine pointers get no zoom pad (wheel and keys do it) */
+@media (min-width:760px){
+  #kp-nav-search,#kp-nav-trail{right:auto;width:440px;bottom:12px}
+  .nav-pad.nav-pad-card{right:404px}
+  .nav-sub{font-size:12px}
+}
+@media (hover:hover) and (pointer:fine){.nav-pad{display:none}}
+@media (prefers-reduced-motion:reduce){.nav-list li.on{scroll-behavior:auto}}

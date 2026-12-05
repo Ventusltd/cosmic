@@ -52,6 +52,10 @@ R0 = 1000.0
 CHILD_IN, CHILD_SPAN, CHILD_R = 0.44, 0.40, 0.24
 FILE_IN, FILE_SPAN = 0.04, 0.34
 MAX_SIGS = 80
+# Plugin modules (contract /tmp/vk/kuiper4/CONTRACT.md, window.KUIPER in repokuiper.js): each repokuiper-<name>.js
+# (+ .css) that exists beside this file is tagged on every page in this order and copied to <out>; an optional
+# kuiper_<name>.py with build(ctx) -> {filename: obj} writes that module's small data JSON from the same build cut.
+MODULES = ("nav", "overlays", "galaxy")
 SIG_CHARS = 60
 
 
@@ -232,7 +236,7 @@ PAGE = """<!doctype html>
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>{title}</title>
 <meta name="description" content="{desc}">
-<link rel="stylesheet" href="repokuiper.css">
+<link rel="stylesheet" href="repokuiper.css">{mod_css}
 </head><body data-json="{json}" data-index="{is_index}">
 <canvas id="sky" aria-label="{aria}"></canvas>
 <header id="hud"><div id="line1">{line1}</div><div id="line2"><span id="crumb"></span></div>
@@ -242,7 +246,7 @@ PAGE = """<!doctype html>
 <div id="help" hidden><p><b>{law_title}</b></p><p>Every body's position is computed from its permanent ordinal, never stored: k is the first 32 bits of sha256 of its path, r grows with &radic;k and &theta; = k &times; golden angle. Folders are orbits; each folder's files sit in its core and its sub-folders in its annulus. Adding a file never moves another.</p><p>Colour = role, brightness = reachable from an entry point (dim = unreached), size = lines. Small moons = functions from the signatures.</p><p><b>tap</b> a body for its card &middot; <b>tap</b> inside an orbit to travel in &middot; <b>back</b> / backspace to pull back &middot; drag to pan &middot; pinch or scroll to zoom &middot; <b>e</b> edges &middot; <b>l</b> names &middot; <b>x</b> x-ray &middot; <b>p</b> pause</p><p class="m">Data: {cut}. {law}</p><button data-k="?">close</button></div>
 <div id="err" hidden></div>
 <noscript><div class="ns"><h1>{h1}</h1><p>{line1}</p>{nolist}</div></noscript>
-<script src="repokuiper.js"></script>
+<script src="repokuiper.js"></script>{mod_js}
 </body></html>
 """
 
@@ -280,6 +284,55 @@ def folder_paths(folders):
     return out
 
 
+def modules():
+    return [m for m in MODULES if os.path.isfile(os.path.join(HERE, f"repokuiper-{m}.js"))]
+
+
+def module_tags():
+    css = "".join(f'\n<link rel="stylesheet" href="repokuiper-{m}.css">' for m in modules()
+                  if os.path.isfile(os.path.join(HERE, f"repokuiper-{m}.css")))
+    js = "".join(f'\n<script src="repokuiper-{m}.js"></script>' for m in modules())
+    return css, js
+
+
+_SAFE_NAME = re.compile(r"^[A-Za-z0-9_.-]+\.json$")
+
+
+def run_hooks(g, per_repo, idx, out):
+    """Call each kuiper_<name>.py build(ctx); a failing hook is reported and its data left out (the mode hides).
+    A module may also define cluster_index(idx, result) to regroup the index universe (K4: one folder per repo
+    community); it runs before index.html/index.json are written and a failure leaves the index flat."""
+    import importlib.util
+    written = {}
+    for m in MODULES:
+        path = os.path.join(HERE, f"kuiper_{m}.py")
+        if not os.path.isfile(path):
+            continue
+        try:
+            spec = importlib.util.spec_from_file_location(f"kuiper_{m}", path)
+            mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+            res = mod.build({"graph": g, "per_repo": per_repo, "index": idx, "slug": slug, "out": out,
+                             "extras_dir": os.path.dirname(HERE)}) or {}
+            for fname, obj in sorted(res.items()):
+                if not _SAFE_NAME.match(fname) or fname in ("index.json",) or any(fname == slug(r) + ".json" for r in per_repo):
+                    raise ValueError(f"refusing output name {fname!r}")
+                with open(os.path.join(out, fname), "w", encoding="utf-8") as fh:
+                    json.dump(obj, fh, separators=(",", ":"), ensure_ascii=False, sort_keys=True)
+                written[fname] = m
+            if hasattr(mod, "cluster_index") and "index.galaxy.json" in res:
+                trial = json.loads(json.dumps(idx))
+                mod.cluster_index(trial, res["index.galaxy.json"])
+                assert len(trial["files"]) == len(idx["files"])
+                assert all(trial["folders"][i][1] < i for i in range(1, len(trial["folders"])))
+                idx.clear()
+                idx.update(trial)
+        except Exception as e:  # noqa: BLE001 - a module's data is optional by contract
+            print(f"repokuiper: warning: module {m} data hook failed ({type(e).__name__}: {e}); its mode stays hidden",
+                  file=sys.stderr)
+    return written
+
+
 def write_page(out, name, d, is_index=False):
     if is_index:
         c = d["counts"]
@@ -299,7 +352,8 @@ def write_page(out, name, d, is_index=False):
         h1 = f"{d['repo']} @ {d['commit'][:7]}"
         up = '<a id="up" href="index.html">all repos</a>'
         desc = f"Kuiper universe of {d['repo']}: {d['counts']['files']} files placed by permanent ordinal."
-    page = PAGE.format(title=html.escape(title), desc=html.escape(desc), json=name + ".json",
+    mod_css, mod_js = module_tags()
+    page = PAGE.format(mod_css=mod_css, mod_js=mod_js, title=html.escape(title), desc=html.escape(desc), json=name + ".json",
                        is_index="1" if is_index else "0", aria=html.escape(title + ": canvas universe"),
                        line1=line1, up=up, law_title="No claim without a key; no position without an ordinal.",
                        cut=html.escape(d["cut"]), law=html.escape(d["law"]), h1=html.escape(h1), nolist=nolist)
@@ -340,8 +394,12 @@ def build(graph_path=DEFAULT_GRAPH, src=DEFAULT_SRC, out=DEFAULT_OUT, repos=None
         write_page(out, slug(repo), d)
     idx = index_data(g, per_repo, role_ix)
     idx["roles"], idx["kinds"] = roles, kinds
+    run_hooks(g, per_repo, idx, out)
     write_page(out, "index", idx, is_index=True)
-    for asset in ("repokuiper.js", "repokuiper.css"):
+    assets = ["repokuiper.js", "repokuiper.css"]
+    for m in modules():
+        assets += [a for a in (f"repokuiper-{m}.js", f"repokuiper-{m}.css") if os.path.isfile(os.path.join(HERE, a))]
+    for asset in assets:
         shutil.copyfile(os.path.join(HERE, asset), os.path.join(out, asset))
     return per_repo
 

@@ -117,3 +117,50 @@ def test_no_cdn(built):
     for name in ("repokuiper.js", "index.html", "gridatlas.html"):
         text = open(out / name, encoding="utf-8").read()
         assert "<script src=\"http" not in text and "cdn" not in text.lower()
+
+
+# ---------------------------------------------------------------- plugin API (window.KUIPER, CONTRACT.md v1)
+JS = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "repokuiper.js"), encoding="utf-8").read()
+
+
+def test_plugin_api_surface():
+    assert "window.KUIPER = K" in JS
+    for name in ("use(", "onFrame(", "addOverlay(", "setStyler(", "addCardSection(", "addButton(", "addKey(",
+                 "on(", "panel(", "legend(", "loadJSON(", "findPath", "visibleBodies(", "flyTo", "redraw("):
+        assert name in JS, name
+
+
+def test_modules_tagged_in_contract_order(built):
+    out, _ = built
+    page = open(out / "gridatlas.html", encoding="utf-8").read()
+    present = build.modules()
+    pos = [page.index(f'src="repokuiper-{m}.js"') for m in present]
+    assert pos == sorted(pos)
+    assert all(page.index('src="repokuiper.js"') < p for p in pos)
+    for m in present:
+        assert os.path.exists(out / f"repokuiper-{m}.js")
+
+
+def test_failing_hook_hides_data_not_build(tmp_path, monkeypatch, capsys):
+    g = __import__("test_no_tmp").tiny_graph()
+    hook = tmp_path / "kuiper_nav.py"
+    hook.write_text("def build(ctx):\n    raise RuntimeError('boom')\n")
+    real = build.HERE
+    monkeypatch.setattr(build, "HERE", str(tmp_path))
+    for a in ("repokuiper.js", "repokuiper.css"):
+        (tmp_path / a).write_text(open(os.path.join(real, a), encoding="utf-8").read())
+    out = tmp_path / "out"
+    build.build(graph=g, src="", out=str(out))
+    assert (out / "demo.html").exists() and "module nav data hook failed" in capsys.readouterr().err
+
+
+def test_hook_cannot_overwrite_core_json(tmp_path, monkeypatch):
+    g = __import__("test_no_tmp").tiny_graph()
+    (tmp_path / "kuiper_overlays.py").write_text("def build(ctx):\n    return {'demo.json': {}, 'demo.overlays.json': {'a': 1}}\n")
+    real = build.HERE
+    monkeypatch.setattr(build, "HERE", str(tmp_path))
+    for a in ("repokuiper.js", "repokuiper.css"):
+        (tmp_path / a).write_text(open(os.path.join(real, a), encoding="utf-8").read())
+    out = tmp_path / "out"
+    build.build(graph=g, src="", out=str(out))
+    assert json.load(open(out / "demo.json"))["files"]          # core data intact

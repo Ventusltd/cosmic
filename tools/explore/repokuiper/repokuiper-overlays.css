@@ -1,0 +1,42 @@
+/* repokuiper-overlays.css (K3, ALBEDO-47): mode picker (#kp-ov), legend content (.ov-leg) and card lines (.ov-card).
+   Site palette only; 44px taps on phones; nothing wider than the screen. */
+#kp-ov { background: #0b0e14; border: 1px solid #2f343d; border-radius: 8px; padding: 8px 10px; color: #fff;
+  max-width: min(340px, calc(100vw - 16px)); max-height: 60vh; overflow-y: auto; box-sizing: border-box; }
+#kp-ov .ov-h { margin: 0 0 6px; color: #a6adbb; font-size: 13px; }
+#kp-ov .ov-modes { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: 1fr; gap: 4px; }
+#kp-ov .ov-modes button { width: 100%; min-height: 44px; text-align: left; padding: 8px 10px; font: inherit; font-size: 14px;
+  color: #fff; background: #000; border: 1px solid #2f343d; border-radius: 6px; cursor: pointer; }
+#kp-ov .ov-modes button[aria-pressed="true"] { border-color: #00ffff; color: #00ffff; }
+#kp-ov .ov-modes button:focus-visible, .ov-leg button:focus-visible { outline: 2px solid #66ccff; outline-offset: 1px; }
+#kp-ov .ov-note { margin: 8px 0 0; color: #a6adbb; font-size: 12px; line-height: 1.35; }
+
+.ov-leg { color: #fff; font-size: 12px; line-height: 1.3; max-width: min(320px, calc(100vw - 16px)); box-sizing: border-box; }
+.ov-leg b { color: #00ffff; font-weight: 600; }
+.ov-leg .ov-state { color: #a6adbb; }
+.ov-leg ol { list-style: none; margin: 4px 0; padding: 0; max-height: 34vh; overflow-y: auto; }
+.ov-leg li { display: flex; align-items: center; gap: 6px; }
+.ov-leg li.ov-off { opacity: 0.45; }
+.ov-leg li.ov-on button { color: #00ffff; }
+.ov-leg button { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; min-height: 32px; padding: 2px 4px;
+  font: inherit; color: inherit; background: none; border: 0; text-align: left; cursor: pointer; overflow-wrap: anywhere; }
+.ov-leg button:disabled { cursor: default; }
+.ov-leg i { flex: none; width: 12px; height: 12px; border-radius: 50%; border: 1px solid #2f343d; }
+.ov-leg .ov-n { color: #a6adbb; margin-left: auto; padding-left: 6px; }
+.ov-leg .ov-hub, .ov-leg .ov-key a { color: #66ccff; }
+.ov-key { margin: 4px 0 0; color: #a6adbb; font-size: 11px; overflow-wrap: anywhere; }
+
+.ov-card { border-top: 1px solid #2f343d; margin-top: 8px; padding-top: 6px; font-size: 13px; color: #fff; }
+.ov-card ul { list-style: none; margin: 0; padding: 0; }
+.ov-card li { margin: 3px 0; color: #a6adbb; overflow-wrap: anywhere; }
+.ov-card li b { color: #fff; }
+.ov-card li.ov-cur { color: #fff; border-left: 2px solid #00ffff; padding-left: 6px; }
+.ov-card a { color: #66ccff; cursor: pointer; }
+.ov-card .ov-id { color: #66ccff; font-size: 11px; }
+.ov-card code { color: #00ffff; font-size: 12px; }
+.ov-card .ov-state { color: #a6adbb; font-size: 11px; letter-spacing: 0.04em; }
+
+@media (max-width: 759px) {
+  .ov-leg button { min-height: 44px; }
+  .ov-leg ol { max-height: 26vh; }
+}
+@media (prefers-reduced-motion: reduce) { #kp-ov * { transition: none !important; } }
