@@ -23,6 +23,17 @@ are null and pattern is the file name when the same name appears in 3+ files.
 
 Same graph in, byte-identical files out: no clocks, no randomness, all orders sorted, coordinates
 rounded to integers.
+
+Optional overlays (generator 2.x). Each is read only when its flag is given and its data loads and lines
+up with the graph; otherwise a warning is printed and the overlay, and its button, are left out:
+
+  --lab DIR        lab output (tools/explore/lab/run.py): communities.json (community colour mode),
+                   drift.json (near-copy edges + "safe review" filter), wafer.json (permanent repo numbers
+                   for the Wafer view, whose positions the browser computes from each file's repo/path key).
+                   Files are matched by key (repo/path) through DIR/keys.json, else by id when the cut matches.
+  --clarity FILE   clarity.json (translator Clarity group: unique and in use | copy | via copies | not reached)
+  --periodic FILE  periodic.json (explore-periodic-v1: each file's element, coloured by period)
+  --laws PATH      a laws overlay file, or a directory of them (per-file law classes, see read_categorical)
 """
 import argparse
 import colorsys
@@ -37,6 +48,11 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ASSETS = os.path.join(HERE, 'visual')
+
+# 1.x: Pipeline / Estate / Flow. 2.0.0: phone-first page (Estate default on phones, folded controls,
+# collapsed legend, zoom to matches, pushState trail, loading bar, plain list for screen readers) and the
+# optional overlays community, drift, wafer, clarity, periodic, laws. See tools/explore/CHANGELOG.md.
+GENERATOR_VERSION = '2.0.0'
 
 STAGES = ['ingest', 'transform', 'output', 'unknown']
 STAGE_TITLES = ['Ingest', 'Transform', 'Engineering output', 'Unknown']
@@ -424,8 +440,9 @@ def layout_map(files, order_key):
 
 
 # ---------------------------------------------------------------- compile
-def compile_visual(g, scale=1.0):
-    """scale < 1 shortens the text fields (achieves, why, title, defines) to keep graph.json under budget."""
+def compile_visual(g, scale=1.0, ov_manifest=None):
+    """ov_manifest: {overlay name: bytes of its ov-<name>.json}, the only overlay data in graph.json.
+    scale < 1 shortens the text fields (achieves, why, title, defines) to keep graph.json under budget."""
     files = [dict(f) for f in g['files']]
     tmax = {k: max(40, int(n * scale)) for k, n in TEXT_MAX.items()}
     dmax = max(3, int(DEFINES_MAX * scale))
@@ -524,7 +541,8 @@ def compile_visual(g, scale=1.0):
     for a, b in sorted(edges):
         flat += [a, b]
     return {
-        'schema': 'explore-visual-v1', 'cut': g.get('cut', ''), 'base': g.get('base', ''),
+        'schema': 'explore-visual-v1', 'gen': GENERATOR_VERSION, 'ov': ov_manifest or {},
+        'cut': g.get('cut', ''), 'base': g.get('base', ''),
         'adapter': g.get('adapter', ''), 'sw': width,
         'roles': roles, 'topics': topics,
         'stages': [[STAGES[i], STAGE_TITLES[i], STAGE_COLOURS[i]] for i in range(4)],
@@ -534,13 +552,273 @@ def compile_visual(g, scale=1.0):
     }
 
 
+# ---------------------------------------------------------------- optional overlays (lazy files)
+# Each overlay becomes visual/ov-<name>.json: a small id -> value map (arrays indexed by graph.json file
+# id, -1 = no value) plus its own legend. graph.json carries only a manifest {name: bytes}; the page
+# fetches an overlay the first time its control is used. No overlay copies graph data or code.
+CLARITY_COLOURS = {'core': '#00ff88', 'copy': '#ffae00', 'via': '#66ccff', 'unreached': '#4c5a65'}
+PERIOD_COLOURS = ['#00ffff', '#66ccff', '#00ff88', '#ffff00', '#ffae00', '#ff6666', '#ffd24a', '#a6adbb']
+LAW_COLOURS = TOPIC_COLOURS
+
+
+def warn(msg):
+    print('WARNING: visual overlay: %s (skipped)' % msg, file=sys.stderr)
+
+
+def _load_json(p):
+    with open(p, encoding='utf-8') as fh:
+        return json.load(fh)
+
+
+def key_index(g):
+    return {(f['repo'], f['path']): i for i, f in enumerate(g['files'])}
+
+
+def aligner(g, cut, n, keys=None):
+    """A function overlay-id -> graph-id (or None), or None when the overlay cannot be lined up.
+
+    keys: list of 'repo@commit:path' per overlay id (lab keys.json): matched by repo/path, any cut.
+    Without keys the overlay must come from the same cut and have the same file count."""
+    if keys:
+        kx = key_index(g)
+        m = []
+        for k in keys:
+            repo, _, rest = str(k).partition('@')
+            m.append(kx.get((repo, rest.partition(':')[2])))
+        return lambda i: m[i] if isinstance(i, int) and 0 <= i < len(m) else None
+    N = len(g['files'])
+    if cut and g.get('cut') and cut != g.get('cut'):
+        return None
+    if n is not None and n != N:
+        return None
+    return lambda i: i if isinstance(i, int) and 0 <= i < N else None
+
+
+def _remap_col(col, al, N, default=-1):
+    out = [default] * N
+    for i, v in enumerate(col):
+        j = al(i)
+        if j is not None:
+            out[j] = v
+    return out
+
+
+def read_lab(d, g):
+    """Lab directory -> {'community': ov, 'drift': ov, 'wafer': ov} for the parts that load and line up."""
+    out, N = {}, len(g['files'])
+    keys = None
+    try:
+        keys = _load_json(os.path.join(d, 'keys.json')).get('k')
+    except (OSError, ValueError) as e:
+        warn('lab keys.json not readable (%s); matching lab overlays by id' % e)
+    try:
+        c = _load_json(os.path.join(d, 'communities.json'))
+        al = aligner(g, c.get('cut'), c.get('n'), keys)
+        if al is None:
+            warn('communities.json is from another cut')
+        else:
+            col = _remap_col(c['cols']['c'], al, N)
+            hdr = c['legend']['c']
+            present = {}
+            for v in col:
+                if v >= 0:
+                    present[v] = present.get(v, 0) + 1
+            rows = []
+            for r in c['legend']['rows']:
+                r = dict(zip(hdr, r))
+                if r['id'] in present:
+                    hub = al(r.get('hub_file'))
+                    rows.append([r['id'], clip(r.get('label') or 'community %d' % r['id'], 60),
+                                 pattern_colour('community:%d' % r['id']), present[r['id']], -1 if hub is None else hub])
+            rows.sort(key=lambda r: (-r[3], r[0]))
+            ix = {r[0]: k for k, r in enumerate(rows)}
+            out['community'] = {'kind': 'community', 'rules': c.get('rules', ''), 'cut': c.get('cut', ''),
+                                'cats': [[r[1], r[2], r[4]] for r in rows],
+                                'v': [ix.get(v, -1) for v in col]}
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        warn('communities.json: %s' % e)
+    try:
+        dr = _load_json(os.path.join(d, 'drift.json'))
+        al = aligner(g, dr.get('cut'), dr.get('n'), keys)
+        if al is None:
+            warn('drift.json is from another cut')
+        else:
+            fam = _remap_col(dr['cols']['fam'], al, N)
+            e, flat = dr.get('edges') or [], []
+            for k in range(0, len(e) - 2, 3):
+                a, b = al(e[k]), al(e[k + 1])
+                if a is not None and b is not None and a != b:
+                    flat += [a, b, int(e[k + 2])]
+            safe = sorted(j for j in (al(i) for i in dr.get('safe_review') or []) if j is not None)
+            out['drift'] = {'kind': 'drift', 'rules': dr.get('rules', ''), 'cut': dr.get('cut', ''),
+                            'fam': fam, 'e': flat, 'safe': safe}
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        warn('drift.json: %s' % e)
+    try:
+        w = _load_json(os.path.join(d, 'wafer.json'))
+        hdr = w['legend']['dies']
+        nums = {}
+        for r in w['legend']['rows']:
+            r = dict(zip(hdr, r))
+            nums[r['repo']] = int(r['repo_number'])
+        out['wafer'] = {'kind': 'wafer', 'rules': w.get('rules', ''), 'cut': w.get('cut', ''), 'numbers': nums}
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        warn('wafer.json: %s' % e)
+    return out
+
+
+def wafer_numbers(g, lab_numbers):
+    """Permanent repo numbers: build_graph repos[].number wins, then the lab's; unseen repos are appended
+    after the highest number in name order (Modular Star: assigned once, never renumbered)."""
+    nums = dict(lab_numbers or {})
+    for r in g.get('repos') or []:
+        if isinstance(r.get('number'), int):
+            nums[r['repo']] = r['number']
+    if not nums:
+        return None
+    nxt = max(nums.values()) + 1
+    for repo in sorted({f['repo'] for f in g['files']} - set(nums)):
+        nums[repo] = nxt
+        nxt += 1
+    return {k: nums[k] for k in sorted({f['repo'] for f in g['files']})}
+
+
+def read_clarity(p, g):
+    c = _load_json(p)
+    al = aligner(g, c.get('cut'), len(c.get('file_category') or []))
+    if al is None:
+        warn('%s is from another cut or file count' % p)
+        return None
+    cats = list(c.get('categories') or sorted(set(c['file_category'])))
+    ix = {k: i for i, k in enumerate(cats)}
+    titles = c.get('titles') or {}
+    return {'kind': 'clarity', 'rules': c.get('schema', ''), 'cut': c.get('cut', ''),
+            'cats': [[titles.get(k, k), CLARITY_COLOURS.get(k, TOPIC_COLOURS[i % len(TOPIC_COLOURS)])]
+                     for i, k in enumerate(cats)],
+            'v': _remap_col([ix.get(x, -1) for x in c['file_category']], al, len(g['files']))}
+
+
+def read_periodic(p, g):
+    d = _load_json(p)
+    files = d.get('files') or {}
+    al = aligner(g, d.get('cut'), d.get('counts', {}).get('files'))
+    if al is None:
+        warn('%s is from another cut or file count' % p)
+        return None
+    by_key = {e['key']: e for e in d.get('elements') or []}
+    periods = {pp['n']: pp.get('title', str(pp['n'])) for pp in (d.get('axes') or {}).get('periods') or []}
+    used, col = [], [-1] * len(g['files'])
+    uix = {}
+    for sid in sorted(files, key=lambda s: int(s)):
+        j = al(int(sid))
+        ek = (files[sid] or {}).get('element')
+        if j is None or ek not in by_key:
+            continue
+        if ek not in uix:
+            uix[ek] = len(used)
+            used.append(ek)
+        col[j] = uix[ek]
+    els = []
+    for ek in used:
+        e = by_key[ek]
+        an = e.get('analogue') or {}
+        els.append([e.get('symbol') or '', e.get('number'), clip(e.get('title') or e.get('name') or ek, 60),
+                    int(e.get('period') or 0), e.get('status') or ('numbered' if e.get('number') else 'candidate'),
+                    an.get('symbol') or '', an.get('name') or ''])
+    pers = sorted({e[3] for e in els})
+    return {'kind': 'periodic', 'rules': d.get('schema', ''), 'cut': d.get('cut', ''),
+            'cats': [[('%d · %s' % (n, periods.get(n, 'period %d' % n))), PERIOD_COLOURS[(n - 1) % len(PERIOD_COLOURS)], n]
+                     for n in pers],
+            'els': els, 'v': col}
+
+
+def read_categorical(d, g, kind='laws'):
+    """Generic per-file classes. Accepted shapes (first that fits):
+      {"file_category"|"file_law": [class per file id], "titles"?: {class: title}, "cut"?}
+      {"files": {"<id>": "class" | {"law"|"class"|"category": "class"}}, "titles"?, "cut"?}
+      {"cols": {"<name>": [class per id]}, "cut"?, "n"?}   (lab overlay; first column)"""
+    col = d.get('file_category') or d.get('file_law')
+    if col is None and isinstance(d.get('files'), dict):
+        n = d.get('n') or (max(int(k) for k in d['files']) + 1 if d['files'] else 0)
+        col = [None] * n
+        for k, v in d['files'].items():
+            if isinstance(v, dict):
+                v = v.get('law') or v.get('class') or v.get('category')
+            col[int(k)] = v
+    if col is None and isinstance(d.get('cols'), dict) and d['cols']:
+        col = d['cols'][sorted(d['cols'])[0]]
+    if not isinstance(col, list):
+        return None
+    al = aligner(g, d.get('cut'), d.get('n', len(col)) if 'files' not in d else None)
+    if al is None:
+        return None
+    vals = sorted({str(x) for x in col if x is not None and x != -1 and x != ''})
+    ix = {k: i for i, k in enumerate(vals)}
+    titles = d.get('titles') or {}
+    return {'kind': kind, 'rules': d.get('rules') or d.get('schema', ''), 'cut': d.get('cut', ''),
+            'cats': [[str(titles.get(k, k)), LAW_COLOURS[i % len(LAW_COLOURS)]] for i, k in enumerate(vals)],
+            'v': _remap_col([ix.get(str(x), -1) if x is not None else -1 for x in col], al, len(g['files']))}
+
+
+def read_laws(p, g):
+    paths = sorted(glob.glob(os.path.join(p, '*.json'))) if os.path.isdir(p) else [p]
+    for q in paths:
+        try:
+            ov = read_categorical(_load_json(q), g)
+        except (OSError, ValueError, KeyError, TypeError) as e:
+            warn('%s: %s' % (q, e))
+            continue
+        if ov and ov['cats']:
+            ov['source'] = os.path.basename(q)
+            return ov
+    warn('no laws overlay with per-file classes for this cut in %s' % p)
+    return None
+
+
+def load_overlays(g, lab=None, clarity=None, periodic=None, laws=None):
+    ovs = {}
+    if lab:
+        if os.path.isdir(lab):
+            ovs.update(read_lab(lab, g))
+        else:
+            warn('lab directory %s not found' % lab)
+        if 'wafer' in ovs:
+            nums = wafer_numbers(g, ovs['wafer']['numbers'])
+            if nums:
+                ovs['wafer']['numbers'] = nums
+            else:
+                del ovs['wafer']
+    for name, p, fn in (('clarity', clarity, read_clarity), ('periodic', periodic, read_periodic),
+                        ('laws', laws, read_laws)):
+        if not p:
+            continue
+        if not os.path.exists(p):
+            warn('%s input %s not found' % (name, p))
+            continue
+        try:
+            ov = fn(p, g)
+        except (OSError, ValueError, KeyError, TypeError) as e:
+            warn('%s: %s' % (p, e))
+            ov = None
+        if ov:
+            ovs[name] = ov
+    return ovs
+
+
 # ---------------------------------------------------------------- page
 def read_asset(name):
     with open(os.path.join(ASSETS, name), encoding='utf-8') as fh:
         return fh.read()
 
 
-def render_page(v):
+OV_MODE_TITLES = {'community': 'community', 'clarity': 'clarity group', 'periodic': 'periodic element', 'laws': 'laws'}
+
+
+def human_bytes(n):
+    return '%.1f MB' % (n / 1048576.0) if n >= 1048576 else '%d KB' % max(1, round(n / 1024.0))
+
+
+def render_page(v, gbytes=0):
     E = lambda s: html.escape(str(s), quote=True)
     top_repos = sorted(v['repos'], key=lambda r: (-r[2], r[0]))[:30]
     repo_list = ''.join('<li><a href="../repos/%s.html">%s</a> (%d lines, %d files)</li>' % (E(r[1]), E(r[0]), r[2], r[3])
@@ -548,62 +826,101 @@ def render_page(v):
     topic_list = ''.join('<li><a href="../topics/%s.html">%s</a></li>' % (E(t[0]), E(t[1])) for t in v['topics'] if t[0])
     legend = ''.join('<li data-k="%d"><i style="background:%s"></i>%s</li>' % (i, E(r[2]), E(r[1]))
                      for i, r in enumerate(v['roles']))
+    ov = v.get('ov') or {}
+    # Overlay controls exist in the page only when their file was written (missing data -> no button).
+    ov_options = ''.join('<option value="%s">%s</option>' % (k, E(OV_MODE_TITLES[k])) for k in
+                         ('community', 'clarity', 'periodic', 'laws') if k in ov)
+    ov_controls = ''
+    if 'drift' in ov:
+        ov_controls = ('<label class="more" title="Near-copy edges, copy to canonical (d)"><input type="checkbox" id="tdrift"> near copies</label>'
+                       '<label class="more" title="Only files not reached from an entry point that have a reachable near copy">'
+                       '<input type="checkbox" id="tsafe"> safe review</label>')
+    wafer_tab = ('<button role="tab" data-view="wafer" title="Wafer: positions from each file\'s permanent key (4)">4 Wafer</button>'
+                 if 'wafer' in ov else '')
     page = read_asset('template.html')
     for k, val in (('{{CSS}}', read_asset('app.css')), ('{{JS}}', read_asset('app.js')),
                    ('{{REPO_LIST}}', repo_list), ('{{TOPIC_LIST}}', topic_list), ('{{LEGEND}}', legend),
+                   ('{{OV_OPTIONS}}', ov_options), ('{{OV_CONTROLS}}', ov_controls), ('{{WAFER_TAB}}', wafer_tab),
+                   ('{{GBYTES}}', '%d' % gbytes), ('{{GSIZE}}', human_bytes(gbytes)), ('{{GEN}}', E(v.get('gen', ''))),
                    ('{{NFILES}}', '%d' % len(v['n']['r'])), ('{{NREPOS}}', '%d' % len(v['repos'])),
                    ('{{NEDGES}}', '%d' % (len(v['e']) // 2)), ('{{CUT}}', E(v['cut']))):
         page = page.replace(k, val)
     return page
 
 
-README = """# Explore Code visualiser
+README = """# Explore Code visualiser (generator {gen})
 
 `index.html` draws the GlobalGrid2050 code estate ({nfiles} files, {nrepos} repositories, {nedges} resolved
 imports) on one canvas, from `graph.json`, which `tools/explore/visualise.py` computes from `../build_graph.json`
 (cut {cut}{adapter}). Every coordinate is computed in Python, deterministically; the browser only draws.
 
-Views (keys 1, 2, 3):
+Views (keys 1, 2, 3, 4). On phones the page opens on the Estate map, with the legend and the filters folded.
 
 - **Pipeline**: columns Ingest | Transform | Engineering output | Unknown (the build's stage rule), repositories
   stacked inside each column, files as dots. Edges of the hovered or selected file are drawn; "all edges"
   draws them bundled repository to repository.
 - **Estate map**: repositories as circles sized by lines, top-level folders inside, files as dots.
 - **Flow**: a matrix of import counts between categories of the current colour mode, plus stage to stage.
+- **Wafer** (when the lab's permanent repo numbers are given): one die per repository on a hex spiral by its
+  permanent number; inside the die each file sits where its own key `repo/path` puts it (first 32 bits of
+  sha256, r = sqrt(u), golden-angle theta). The browser computes these positions; nothing per file is stored,
+  so an unchanged file never moves when the estate changes.
 
 Colour modes (key c): **role** (default; the palette in build_graph.json `roles`, from the website and Pipeline
 News scheme), topic, stage, and **pattern**: files sharing a pattern key get the same stable colour, unique files
 are grey, so repeated logic shows as repeated colour across repositories. Legend entries filter.
 
+Optional overlays, each a small file loaded only when its control is first used: community, clarity group,
+periodic element and laws colour modes; near-copy (drift) edges and a "safe review" filter (unreached files
+that have a reachable near copy: candidates for review, never a deletion list). In this build: {overlays}.
+
 Reachability (key r): entry points are drawn as bright rings and files not reached from any entry point are
 hollow and counted as "candidates for review". This is a static reading, never a deletion list.
 
 Search/command bar (key /): a file name, path, repository or defined name; or `repo:NAME`, `topic:ID`,
-`role:ID`, `pipeline`, `map`, `flow`, `colour pattern`. The URL hash keeps the view, selection, colour mode and
-filters, so links can be shared. Click a file to list what it uses and what uses it, and open its section page.
-No script: the page still lists repositories and topics as plain links.
+`role:ID`, `pipeline`, `map`, `flow`, `colour pattern`. Enter, a repository or a topic zooms to the matches.
+The URL hash keeps the view, selection, colour mode and filters, so links can be shared, and each selection or
+view change is a history step, so Back walks your trail. Click a file to list what it uses and what uses it,
+and open its section page. The plain list of topics and repositories stays in the page under the drawing for
+screen readers and for no-script browsers.
 """
 
 
 BUDGET = 1900 * 1024  # bytes of graph.json; text is shortened step by step (deterministically) to fit
 
 
-def write_outputs(g, out):
+OV_NAMES = ('community', 'drift', 'wafer', 'clarity', 'periodic', 'laws')
+
+
+def write_outputs(g, out, overlays=None):
+    overlays = overlays or {}
+    os.makedirs(out, exist_ok=True)
+    manifest = {}
+    for stale in glob.glob(os.path.join(out, 'ov-*.json')):  # same inputs -> same file set
+        os.remove(stale)
+    for name in OV_NAMES:
+        if name not in overlays:
+            continue
+        data = json.dumps(overlays[name], separators=(',', ':'), ensure_ascii=False, sort_keys=True)
+        with open(os.path.join(out, 'ov-%s.json' % name), 'w', encoding='utf-8', newline='\n') as fh:
+            fh.write(data)
+        manifest[name] = len(data.encode('utf-8'))
     for scale in (1.0, 0.8, 0.6, 0.45, 0.3, 0.0):
-        v = compile_visual(g, scale)
+        v = compile_visual(g, scale, manifest)
         data = json.dumps(v, separators=(',', ':'), ensure_ascii=False)
         if len(data.encode('utf-8')) <= BUDGET:
             break
-    os.makedirs(out, exist_ok=True)
+    size = len(data.encode('utf-8'))
     with open(os.path.join(out, 'graph.json'), 'w', encoding='utf-8', newline='\n') as fh:
         fh.write(data)
     with open(os.path.join(out, 'index.html'), 'w', encoding='utf-8', newline='\n') as fh:
-        fh.write(render_page(v))
+        fh.write(render_page(v, size))
     with open(os.path.join(out, 'README.md'), 'w', encoding='utf-8', newline='\n') as fh:
         fh.write(README.format(nfiles=len(v['n']['r']), nrepos=len(v['repos']), nedges=len(v['e']) // 2,
-                               cut=v['cut'] or 'unknown',
-                               adapter='; synthesised from the Parquet tables' if v['adapter'] == 'parquet' else ''))
-    return v, len(data.encode('utf-8'))
+                               cut=v['cut'] or 'unknown', gen=GENERATOR_VERSION,
+                               adapter='; synthesised from the Parquet tables' if v['adapter'] == 'parquet' else '',
+                               overlays=', '.join('ov-%s.json (%d bytes)' % (k, b) for k, b in manifest.items()) or 'none in this build'))
+    return v, size
 
 
 def main(argv=None):
@@ -613,6 +930,11 @@ def main(argv=None):
     src.add_argument('--from-parquet', metavar='DIR', help='explore-code/data directory (adapter)')
     ap.add_argument('--out', required=True, help='output directory, e.g. explore-code/visual')
     ap.add_argument('--dump-graph', help='with --from-parquet: also write the synthesised graph here')
+    ap.add_argument('--lab', metavar='DIR', help='optional: lab output dir (communities, drift, wafer, keys.json)')
+    ap.add_argument('--clarity', metavar='FILE', help='optional: translator clarity.json')
+    ap.add_argument('--periodic', metavar='FILE', help='optional: periodic.json (explore-periodic-v1)')
+    ap.add_argument('--laws', metavar='PATH', help='optional: laws overlay file or directory')
+    ap.add_argument('--version', action='version', version='visualise.py ' + GENERATOR_VERSION)
     a = ap.parse_args(argv)
     if a.graph:
         with open(a.graph, encoding='utf-8') as fh:
@@ -624,9 +946,11 @@ def main(argv=None):
         if a.dump_graph:
             with open(a.dump_graph, 'w', encoding='utf-8') as fh:
                 json.dump(g, fh, separators=(',', ':'), ensure_ascii=False)
-    v, size = write_outputs(g, a.out)
-    print('visual: %d files, %d edges, %d repos, graph.json %.0f KB -> %s'
-          % (len(v['n']['r']), len(v['e']) // 2, len(v['repos']), size / 1024, a.out))
+    ovs = load_overlays(g, a.lab, a.clarity, a.periodic, a.laws)
+    v, size = write_outputs(g, a.out, ovs)
+    print('visual %s: %d files, %d edges, %d repos, graph.json %.0f KB, overlays: %s -> %s'
+          % (GENERATOR_VERSION, len(v['n']['r']), len(v['e']) // 2, len(v['repos']), size / 1024,
+             ' '.join('%s %.0f KB' % (k, b / 1024) for k, b in v['ov'].items()) or 'none', a.out))
 
 
 if __name__ == '__main__':
