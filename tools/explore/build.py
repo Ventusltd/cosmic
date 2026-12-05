@@ -2372,7 +2372,7 @@ ul.cards .n{display:block;margin-top:8px;font-size:11px;letter-spacing:.1em;text
 @media (max-width:600px){header,nav,main,footer{padding-left:14px;padding-right:14px}
  nav{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}nav a{flex:none}
  dl.v{grid-template-columns:1fr;gap:0}dl.v dt{margin-top:10px}
- ul.links{columns:1}main li{margin:0;padding:2px 0}main li a,main h3 a,.crumbs a,footer a{display:inline-block;padding:10px 0}
+ ul.links{columns:1}main li{margin:0;padding:2px 0}main li a,main h3 a,.crumbs a,footer a{display:inline-block;padding:10px 0;min-height:44px}
  section.file{margin-left:0;padding-left:10px}pre{font-size:12px}}
 """
 
