@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Explore Code visualiser — GlobalGrid2050</title>
+<meta name="author" content="Ventus Ltd — GlobalGrid2050">
+<meta name="description" content="The GlobalGrid2050 code estate drawn as a pipeline (ingest, transform, engineering output), an estate map and an import flow matrix, coloured by function.">
+<style>
+{{CSS}}
+</style>
+</head>
+<body>
+<header id="bar">
+  <a class="brand" href="../index.html" title="Explore Code home">EXPLORE CODE</a>
+  <nav id="tabs" role="tablist" aria-label="Views">
+    <button role="tab" data-view="pipeline" title="Pipeline (1)">1 Pipeline</button>
+    <button role="tab" data-view="map" title="Estate map (2)">2 Estate</button>
+    <button role="tab" data-view="flow" title="Flow matrix (3)">3 Flow</button>
+  </nav>
+  <div id="cmd"><input id="q" type="search" autocomplete="off" spellcheck="false" placeholder="/ search file, repo, path, function, or repo: topic: role:" aria-label="Search or command"><div id="sug" role="listbox" hidden></div></div>
+  <label>colour <select id="mode" aria-label="Colour mode"><option value="role">role</option><option value="topic">topic</option><option value="stage">stage</option><option value="pattern">pattern</option></select></label>
+  <select id="ftopic" aria-label="Filter by topic"><option value="">all topics</option></select>
+  <select id="frepo" aria-label="Filter by repository"><option value="">all repos</option></select>
+  <label title="All edges (e)"><input type="checkbox" id="tedges"> all edges</label>
+  <label title="Reachability overlay (r)"><input type="checkbox" id="treach"> reachability</label>
+  <label title="Show only files not reached from an entry point"><input type="checkbox" id="tonly"> only candidates for review</label>
+  <button id="fit" title="Fit (0)">fit</button>
+</header>
+<main id="stage">
+  <canvas id="cv" aria-label="Code estate drawing; use the search bar or the lists below to navigate"></canvas>
+  <div id="flow" hidden></div>
+  <div id="tip" hidden></div>
+  <aside id="legendbox"><div id="legtitle">role</div><ul id="legend">{{LEGEND}}</ul><div id="legnote"></div></aside>
+  <aside id="info" hidden></aside>
+  <div id="status">{{NFILES}} files · {{NREPOS}} repos · {{NEDGES}} imports · cut {{CUT}}</div>
+</main>
+<noscript><p class="ns">This visualiser draws with JavaScript. Without it, browse the code by <a href="../index.html">topic</a>, <a href="../search.html">search</a>, or the lists below.</p></noscript>
+<section id="plain">
+  <h1>Explore Code visualiser — GlobalGrid2050</h1>
+  <p>{{NFILES}} files in {{NREPOS}} repositories, drawn as an Ingest → Transform → Engineering output pipeline, an estate map and an import flow matrix. Plain navigation:</p>
+  <h2>Topics</h2><ul>{{TOPIC_LIST}}</ul>
+  <h2>Largest repositories</h2><ul>{{REPO_LIST}}</ul>
+  <p><a href="../index.html">All topics</a> · <a href="../search.html">Search</a> · <a href="README.md">About this page</a></p>
+</section>
+<script>
+{{JS}}
+</script>
+</body>
+</html>

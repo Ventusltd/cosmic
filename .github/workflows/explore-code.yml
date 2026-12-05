@@ -70,8 +70,16 @@ jobs:
           tar --exclude=./.git --exclude=./.github -C cosmic -cf - . | tar -C _site -xf -
           python cosmic/tools/explore/build.py --src clones --out _site/explore-code \
             --base "$EXPLORE_BASE" --kuiper-tools kuiper/tools
+          if [ -f cosmic/tools/explore/visualise.py ] && [ -f _site/explore-code/build_graph.json ]; then
+            python cosmic/tools/explore/visualise.py --graph _site/explore-code/build_graph.json --out _site/explore-code/visual
+          fi
           if [ ! -f _site/robots.txt ]; then
-            printf 'User-agent: *\nAllow: /\nSitemap: %ssitemap.xml\n' "$EXPLORE_BASE" > _site/robots.txt
+            printf 'User-agent: *\nAllow: /\n' > _site/robots.txt
+            if [ -f _site/explore-code/robots-sitemaps.txt ]; then
+              sed 's/^/Sitemap: /' _site/explore-code/robots-sitemaps.txt >> _site/robots.txt
+            else
+              printf 'Sitemap: %ssitemap.xml\n' "$EXPLORE_BASE" >> _site/robots.txt
+            fi
           fi
           touch _site/.nojekyll
           du -sh _site _site/explore-code

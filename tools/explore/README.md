@@ -28,3 +28,19 @@ One-time settings (repository admin):
     gh api -X PUT repos/Ventusltd/cosmic/pages -f cname=code.globalgrid2050.com   # after the DNS record exists
 
 DNS: a CNAME record `code` → `ventusltd.github.io`.
+
+## Since 5 December 2026 (overnight build)
+
+- Titles come from folder and file names (abbreviations expanded, stamps dropped, common misspellings fixed);
+  each file has a deterministic synopsis (data sources, layers and labels, domain terms, verb, published
+  address), "What it achieves" and "Why it matters" with provenance (comment, code, readme, name).
+- Nearest README context per folder; essays written by people in `essays/` override everything (see
+  `essays/README.md`). Index: purpose statement, topics, core production engines (`CORE_REPOS`), supporting
+  repos by topic with README descriptors and licence badges, full A–Z list.
+- Every file has a role colour (GlobalGrid2050 / Pipeline News palette), a shared pattern key, and
+  entry-point / reachability marks ("candidate for review", never deletion).
+- SEO and provenance: unique titles and descriptions, author meta, JSON-LD, split sitemaps, attribution
+  header in llms.txt, detected licences per repository (warnings for none found).
+- `build_graph.json` (see `GRAPH-CONTRACT.md`) feeds `visualise.py`, which writes `visual/index.html`: pipeline
+  (Ingest / Transform / Output), estate map and topic flow, coloured by role, topic, stage or pattern, with a
+  reachability overlay. Tests: `python tools/explore/test_build.py`, `python -m unittest tools/explore/test_visualise.py`.

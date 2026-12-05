@@ -13,15 +13,64 @@ pages and tables are published straight to GitHub Pages, so the repository does 
   6. Each section is one static page with its code as plain text, so Gemini and other agents can
      read it with no script. Every file block is keyed repo@commit path:from-to with its blob SHA
      and a link to GitHub at those lines.
-  7. Each file gets a VEDIC statement (docs/VEDIC-LANGUAGE.md in vedic-): Application, Capability,
-     Uses, Produces, Cannot conclude, Evidence, State. Capability comes from a matching VEDIC
-     dictionary meaning where one exists, otherwise from the file's own leading comment. It is a
-     static reading and says so.
-  8. The journey is computed, not designed: breadcrumbs (Explore Code > topic > repository >
-     folder), previous/next, imports and imported-by, every definition linked to the dictionary,
+  7. Each file gets a VEDIC statement (docs/VEDIC-LANGUAGE.md in vedic-): What it achieves, Why it
+     matters, Application, Uses, Used by, Produces, Cannot conclude, Evidence, State. It is a static
+     reading and says so.
+  8. The journey is computed, not designed: breadcrumbs ("Part of: topic / repository / folder /
+     essay"), previous/next, imports and imported-by, every definition linked to the dictionary,
      topic and repository pages linking down, every page linking back up.
   9. Parquet tables (code, files, sections, words) are the compact master copy. search.html runs
      DuckDB in the browser against code.parquet: full-text search with no search algorithm to tune.
+
+Context, in strict priority (top of each page, above the code):
+  Tier 1  Human essays (--essays, default the cosmic repository's essays/ folder; see essays/README.md):
+          essays/<repo>/index.md (the repository page), essays/<repo>/<folder path>.md (that folder and
+          below) and essays/<repo>/<file path>.essay.md (one file). Optional front matter "title:".
+          Rendered as written, labelled "Written by people"; essay_status = human. Never generated.
+  Tier 2  Plain-English titles from folder + file name (title_of: timestamps and extensions dropped,
+          an abbreviation dictionary, OHL -> "Overhead Line (OHL)" on first use), and the nearest
+          README (README*, .md/.txt/none, case-insensitive) walking up from the file's folder to the
+          repository root: its opening summary (first real paragraph, badges/headings/lists/tables
+          skipped, markdown stripped, <= 400 characters) is shown once per folder per page as
+          "Environment and domain context"; essay_status = readme_derived.
+  Tier 3  Per file, "What it achieves" (first of: a matching VEDIC dictionary meaning, the file's own
+          leading comment, the names it defines) and "Why it matters" (built only from the files that
+          import it). Otherwise essay_status = auto. Nothing is invented: absent evidence says so.
+
+Licences come only from the text of a LICENSE/LICENCE/COPYING file at the repository root, matched on
+SPDX-identifying phrases (license_of); anything else is "other (see LICENSE)", and no file is "none
+found" plus a WARNING line in the build log. CITATION.cff presence is reported per repository.
+
+Side effects (effects_of) are regular expressions over the file text, by kind: dom, network, storage,
+filesystem, process. HTML/CSS count as dom; shell, PowerShell, batch and workflow files as process.
+A file with none is "pure".
+
+Stage rule (build_graph.json "stage", deterministic, evidence only):
+  output     touches the DOM, draws, renders, or writes outputs (files, Parquet, figures);
+  ingest     otherwise, reads from network, files, storage or a data source;
+  transform  otherwise, pure (no side effects; its calls go only to its own code, estate files or
+             libraries) and defines at least one function or class;
+  unknown    everything else (e.g. process-only scripts, data-only config).
+
+Role rule (one of ROLES, first match wins, in this order of precedence):
+  1 test         path words test/tests/spec/smoke, test_*.py, *_test.*, *.test.*, *.spec.*
+  2 automation   .github/ files, shell/PowerShell/batch, path words ci/workflow/deploy/release
+  3 docs-config  TOML, non-workflow YAML, file names config/settings/manifest
+  4 geodesy / electrical / energy-data   domain keyword score >= 2, from the words of defined names
+                 (1 each), the file name (2 each) and any matched VEDIC meaning (2 each); highest
+                 wins, ties in that order
+  5 render / interaction   HTML/CSS, or DOM/drawing evidence: interaction when event-handling
+                 matches outnumber drawing matches, otherwise render
+  6 storage      storage effects or file writes
+  7 ingest       network or file reads, or a defined name starting fetch/load/parse/read/decode
+  8 transform    pure and defines something
+  9 other
+Pattern: the most specific defined-name family (name minus trailing version digits, >= 5 characters,
+not a generic name) shared by 2..100 files; fewest files wins, then longest name; '' if none.
+Entry points: HTML pages, GitHub workflows, Python with `if __name__ == "__main__"`, shebang scripts,
+package.json main/bin/exports targets, and files referenced by an HTML <script src>. "Reachable" is a
+breadth-first walk from entry points over resolved imports (incl. <script src>, stylesheet links and
+workers). It is a candidate signal for review, never a reason to delete.
 
 Usage: python tools/explore/build.py --src CLONES --out _site/explore-code --base https://.../explore-code/
 """
@@ -47,6 +96,8 @@ LANG = {'py': 'Python', 'js': 'JavaScript', 'mjs': 'JavaScript', 'cjs': 'JavaScr
         'ps1': 'PowerShell', 'bat': 'Batch', 'yml': 'YAML', 'yaml': 'YAML', 'sql': 'SQL', 'toml': 'TOML'}
 LINE_CAP = 400  # characters shown per line on a page; the Parquet table and GitHub keep every line whole
 JSX = ('js', 'mjs', 'cjs', 'ts', 'tsx', 'jsx', 'html', 'htm', 'vue', 'svelte')
+SITE = 'GlobalGrid2050 Explore Code'
+AUTHOR = 'Ventus Ltd — GlobalGrid2050'
 # Topics are assigned from whole words of the repository name and path (camelCase, snake_case and
 # kebab-case split), first match wins, so "star" never matches "start". A word matches a keyword when it
 # equals it, or, for keywords of 5+ letters, starts with it ("cables", "substations"). Order matters.
@@ -69,6 +120,26 @@ TOPICS = [
      'github workflow workflows test tests ci check checks proof tools scripts automation build'),
     ('web-apps', 'Websites and apps', 'Homepages, interfaces and the remaining applications.', ''),
 ]
+# One palette for the site and the visualiser (GRAPH-CONTRACT.md "Palette": homepage + Pipeline News).
+ROLES = [
+    ('geodesy', 'Geodesy and coordinates', '#00ffff'),
+    ('electrical', 'Electrical engineering', '#ffae00'),
+    ('energy-data', 'Energy data and markets', '#ffff00'),
+    ('ingest', 'Ingest (fetch, load, parse)', '#66ccff'),
+    ('transform', 'Transform (pure maths and conversion)', '#00ff88'),
+    ('render', 'Render (DOM, canvas, maps, HTML)', '#ff6666'),
+    ('interaction', 'Interaction (events, input, navigation)', '#ffd24a'),
+    ('storage', 'Storage (browser, DuckDB, files written)', '#86e1d1'),
+    ('test', 'Tests and checks', '#aef7d1'),
+    ('automation', 'Automation and CI', '#8d95a3'),
+    ('docs-config', 'Configuration and manifests', '#a6adbb'),
+    ('other', 'Other', '#4c5a65'),
+]
+ROLE_TITLE = {k: t for k, t, c in ROLES}
+# Owner-curated (editable): the repositories shown first on the index as core production engines.
+CORE_REPOS = ['gridatlas', 'ventus-grid-engine', 'globalgrid2050', 'satnav',
+              'solar-electrical-topology-analysis-engine-text-based', 'pipelinenews']
+ROLE_COLOUR = {k: c for k, t, c in ROLES}
 
 
 def words_of(s):
@@ -87,7 +158,9 @@ PY_DEF = [(re.compile(r'^\s*(?:async\s+)?def\s+([A-Za-z_]\w*)'), 'function'),
 SH_DEF = [(re.compile(r'^\s*(?:function\s+)?([A-Za-z_][\w-]*)\s*\(\)\s*\{'), 'function')]
 YML_DEF = [(re.compile(r'^name:\s*["\']?([^"\'#\n]{2,80})'), 'workflow')]
 JS_IMPORT = re.compile(r'''(?:^|\s)(?:import\s[^'"]*?from\s*|import\s*\(?\s*|require\(\s*)['"]([^'"]+)['"]''')
+JS_WORKER = re.compile(r'''(?:new\s+(?:Shared)?Worker\(\s*|importScripts\(\s*)['"]([^'"]+)['"]''')
 HTML_SRC = re.compile(r'''<script[^>]+src=["']([^"']+)["']''', re.I)
+HTML_CSS = re.compile(r'''<link[^>]+rel=["']?stylesheet["']?[^>]*href=["']([^"']+)["']|<link[^>]+href=["']([^"']+\.css)["']''', re.I)
 PY_IMPORT = re.compile(r'^\s*(?:from\s+([\w.]+)\s+import|import\s+([\w.]+))')
 JS_EXPORT = re.compile(r'^\s*export\s+(?:default\s+)?(?:async\s+)?(?:function\s*\*?|class|const|let|var)\s+([A-Za-z_$][\w$]*)')
 
@@ -114,10 +187,447 @@ def load_leaks(kuiper_tools):
     return lambda text: 0
 
 
+# ---------------------------------------------------------------- titles (Tier 2)
+# Abbreviations: (shown form, expansion or None). Expanded on first use in a title: "Overhead Line (OHL)".
+TERMS = {
+    'ohl': ('OHL', 'Overhead Line'), 'sld': ('SLD', 'Single-Line Diagram'),
+    'bess': ('BESS', 'Battery Energy Storage System'), 'pv': ('PV', 'Photovoltaic'),
+    'dno': ('DNO', 'Distribution Network Operator'), 'tso': ('TSO', 'Transmission System Operator'),
+    'repd': ('REPD', 'Renewable Energy Planning Database'), 'ugc': ('UGC', 'Underground Cable'),
+}
+for _w in ('gis ukpn ssen hv lv mv ac dc api csv json ui ci ux html css js url uk gb gpu ai llm svg pdf kml osm '
+           'bmrs id cli http https sql xml dem dtm dsm crs wgs84 osgb utm rgb mcp ip mac cvaa dpu iso iec bs '
+           'npm pr qa cd os neso cfd ppa ev cad bom').split():
+    TERMS[_w] = (_w.upper(), None)
+for _w in ('LiDAR SatNav GridAtlas Kuiper GeoJSON WebGL DuckDB GitHub MapLibre Elexon JavaScript TypeScript '
+           'GlobalGrid2050 OpenStreetMap PipelineNews Parquet WebGPU Leaflet ChatGPT Gemini Claude Codex Vedic').split():
+    TERMS[_w.lower()] = (_w, None)
+TERMS['vedic'] = ('VEDIC', None)
+UNITS = {'v': 'V', 'kv': 'kV', 'va': 'VA', 'kva': 'kVA', 'mva': 'MVA', 'w': 'W', 'kw': 'kW', 'mw': 'MW', 'gw': 'GW',
+         'wh': 'Wh', 'kwh': 'kWh', 'mwh': 'MWh', 'gwh': 'GWh', 'km': 'km', 'mm': 'mm', 'mm2': 'mm²', 'hz': 'Hz'}
+UNIT_RX = re.compile(r'^(\d+(?:\.\d+)?)(%s)$' % '|'.join(sorted(UNITS, key=len, reverse=True)), re.I)
+SMALL = {'of', 'and', 'to', 'for', 'in', 'on', 'the', 'a', 'an', 'by', 'with', 'or', 'at', 'from', 'vs'}
+GENERIC_DIRS = {'src', 'lib', 'libs', 'js', 'css', 'scripts', 'script', 'tools', 'tool', 'app', 'apps', 'public',
+                'static', 'assets', 'asset', 'docs', 'doc', '.github', 'github', 'workflows', 'components', 'component',
+                'utils', 'util', 'modules', 'module', 'pages', 'page', 'core', 'common', 'shared', 'www', 'web',
+                'site', 'code', 'source', 'sources', 'bin', 'includes', 'inc', 'helpers', 'styles', 'style',
+                'frontend', 'backend', 'server', 'client', 'files', 'misc', 'main'}
+
+
+def _tokens(s):
+    """Plain-English word tokens of a path component: (shown, expansion or None)."""
+    s = STAMP.sub(' ', s)
+    out = []
+    for raw in re.split(r'[_\-\s./()\[\]+,]+', s):
+        if not raw or (raw.isdigit() and len(raw) >= 6) or re.match(r'^[0-9a-f]{12,}$', raw, re.I):
+            continue  # timestamps, long numbers and commit hashes say nothing about purpose
+        lo = raw.lower()
+        if lo in TERMS:
+            out.append(TERMS[lo])
+            continue
+        m = UNIT_RX.match(raw)
+        if m:
+            out.append((m.group(1) + UNITS[m.group(2).lower()], None))
+            continue
+        sub = re.sub(r'([a-z])([A-Z])', r'\1 \2', raw)
+        sub = re.sub(r'([A-Z]+)([A-Z][a-z])', r'\1 \2', sub)
+        for t in sub.split():
+            tl = t.lower()
+            if tl in TERMS:
+                out.append(TERMS[tl])
+            elif UNIT_RX.match(t):
+                m = UNIT_RX.match(t)
+                out.append((m.group(1) + UNITS[m.group(2).lower()], None))
+            elif t.isupper() and len(t) <= 5:
+                out.append((t, None))
+            else:
+                out.append((t[:1].upper() + t[1:].lower() if (t.islower() or t.isupper()) else t[:1].upper() + t[1:], None))
+    return out
+
+
+def humanise(*parts):
+    """Join token lists into a title: small words lower-case, abbreviations expanded on first use."""
+    toks = []
+    for p in parts:
+        for t in _tokens(p):
+            if not toks or toks[-1][0].lower() != t[0].lower():
+                toks.append(t)
+    used, words = set(), []
+    for i, (shown, long_) in enumerate(toks):
+        if long_ and shown not in used:
+            used.add(shown)
+            words.append('%s (%s)' % (long_, shown))
+        elif i and shown.lower() in SMALL:
+            words.append(shown.lower())
+        else:
+            words.append(shown)
+    return ' '.join(words)
+
+
+# Estate misspellings seen in paths; the raw path is never changed, only the title.
+SPELLING = {'requirments': 'requirements', 'distibution': 'distribution', 'hompage': 'homepage',
+            'storeage': 'storage', 'sorage': 'storage'}
+# Multi-word phrases, matched on lower-case word runs after spelling: shown form.
+PHRASES = [(('employers', 'requirements'), "Employers' Requirements"), (('large', 'scale'), 'Large-Scale'),
+           (('single', 'line', 'diagram'), 'Single-Line Diagram'), (('off', 'grid'), 'Off-Grid'),
+           (('on', 'road'), 'On-Road'), (('off', 'road'), 'Off-Road')]
+GENERIC_STEMS = {'index', 'main', 'app', 'package', 'default', 'home', 'init', 'mod', 'utils', 'util', 'helpers',
+                 'helper', 'script', 'scripts', 'style', 'styles', 'common', 'lib', 'core', 'module', 'readme', 'run',
+                 'cli', 'setup', 'config', 'settings', 'constants', 'types', 'globals', 'shared', 'base', 'data'}
+
+
+def kind_of(path, lines=None):
+    """Kind of file from its name and extension (name evidence)."""
+    e = ext(path)
+    name = path.rsplit('/', 1)[-1].lower()
+    if re.search(r'(^test_|_test\.|\.test\.|\.spec\.)', name):
+        return 'test'
+    if path.startswith('.github/workflows/') and e in ('yml', 'yaml'):
+        return 'workflow'
+    if e in ('html', 'htm'):
+        return 'page'
+    if e == 'css':
+        return 'style sheet'
+    if e == 'py':
+        text = '\n'.join(lines or [])
+        return 'Python CLI' if re.search(r"""if\s+__name__\s*==\s*['"]__main__['"]""", text) else 'Python module'
+    if e in ('mjs', 'ts', 'tsx'):
+        return 'TypeScript module' if e in ('ts', 'tsx') else 'JavaScript module'
+    if e in ('js', 'cjs', 'jsx'):
+        text = '\n'.join((lines or [])[:400])
+        return 'JavaScript module' if re.search(r'^\s*(import\s|export\s)|module\.exports|require\(', text, re.M) \
+            else 'script'
+    return {'sh': 'shell script', 'ps1': 'PowerShell script', 'bat': 'batch script', 'yml': 'configuration',
+            'yaml': 'configuration', 'toml': 'configuration', 'sql': 'SQL query', 'vue': 'component',
+            'svelte': 'component', 'glsl': 'shader', 'wgsl': 'shader'}.get(e, (LANG.get(e) or e.upper() or 'text') + ' file')
+
+
+def _spell(s):
+    return re.sub(r'[A-Za-z]+', lambda m: SPELLING.get(m.group(0).lower(), m.group(0)), s)
+
+
+def name_words(path):
+    """Words of the folder and file names, timestamps and extension dropped, spelling corrected."""
+    p = STAMP.sub(' ', path)
+    p = p.rsplit('.', 1)[0] if '.' in p.rsplit('/', 1)[-1].lstrip('.') else p
+    return [SPELLING.get(w, w) for w in words_of(p) if not w.isdigit()]
+
+
+def stamp_note(path):
+    m = STAMP.findall(path.rsplit('/', 1)[-1]) or STAMP.findall(path)
+    if not m:
+        return ''
+    s = re.sub(r'\D', '', m[-1])
+    out = 'version %s-%s-%s' % (s[:4], s[4:6], s[6:8])
+    return out + (' %s:%s' % (s[8:10], s[10:12]) if len(s) >= 12 else '')
+
+
+def _phrased(title):
+    for words, shown in PHRASES:
+        rx = r'\b' + r'[\s-]+'.join(w.capitalize() for w in words) + r'\b'
+        title = re.sub(rx, shown, title, flags=re.I)
+    # "Employers' Requirements Large-Scale Solar" -> comma after a possessive phrase that is followed by more words
+    return re.sub(r"(Employers' Requirements) (?=\w)", r'\1, ', title)
+
+
+def _is_term(s):
+    toks = _tokens(s)
+    return bool(toks) and all(UNIT_RX.match(t[0]) or t[0] in {v[0] for v in TERMS.values()} for t in toks)
+
+
+def title_parts(repo, path, lines=None):
+    """(title, subject, qualifier, kind) from folder + file name."""
+    path_t = _spell(path)
+    name = path_t.rsplit('/', 1)[-1]
+    stem = name.rsplit('.', 1)[0] if '.' in name.lstrip('.') else name
+    if stem == '__init__':
+        stem = 'package'
+    kind = kind_of(path, lines)
+    folders = [d for d in path_t.split('/')[:-1] if d.lower() not in GENERIC_DIRS and humanise(d)]
+    stem_h = humanise(stem)
+    generic = not stem_h or stem_h.lower() in GENERIC_STEMS or STAMP.sub('', stem).strip('-_ ').lower() in GENERIC_STEMS
+    if generic:
+        leaf = folders[-1] if folders else ''
+        parent = folders[-2] if len(folders) >= 2 else (repo if leaf else repo)
+        kword = {'page': 'Page', 'style sheet': 'Style Sheet', 'workflow': 'Workflow'}.get(kind, '')
+        qual = ' '.join(x for x in (humanise(leaf or stem), kword) if x).strip()
+        subject = _phrased(humanise(_spell(parent)))
+        if qual.lower() == subject.lower():
+            qual = kword or humanise(stem)
+        title = '%s — %s' % (subject, qual)
+    else:
+        context = folders[-1] if folders else repo
+        subject = _phrased(humanise(context, stem) if _is_term(context) and context.lower() not in stem.lower() else stem_h)
+        subject = _phrased(subject)
+        qual = 'Workflow' if kind == 'workflow' else ''
+        title = subject + (' Workflow' if qual and not subject.lower().endswith('workflow') else '')
+    if len(title) > 110:
+        title = title[:107].rsplit(' ', 1)[0] + '…'
+    return title, subject, qual, kind
+
+
+def title_of(repo, path, lines=None):
+    """Folder + file name -> plain-English title, e.g. 132kV/ohl_coordinates.py -> 132kV Overhead Line (OHL) Coordinates."""
+    return title_parts(repo, path, lines)[0]
+
+
+def repo_title(repo):
+    return humanise(repo) or repo
+
+
+# ---------------------------------------------------------------- READMEs, licences, essays
+README_RX = re.compile(r'(^|/)readme(\.(md|markdown|txt))?$', re.I)
+LICENSE_RX = re.compile(r'^(licen[cs]e|copying)([.\-][\w.\-]*)?$', re.I)
+
+
+def md_strip(t):
+    t = re.sub(r'\[!\[[^\]]*\]\([^)]*\)\]\([^)]*\)', ' ', t)
+    t = re.sub(r'!\[[^\]]*\]\([^)]*\)', ' ', t)
+    t = re.sub(r'\[([^\]]*)\]\([^)]*\)', r'\1', t)
+    t = re.sub(r'\[([^\]]*)\]\[[^\]]*\]', r'\1', t)
+    t = re.sub(r'<[^>]+>', ' ', t)
+    t = re.sub(r'`([^`]*)`', r'\1', t)
+    t = re.sub(r'(\*\*|__)(.+?)\1', r'\2', t)
+    t = re.sub(r'(?<![\w*])\*(?!\s)(.+?)(?<!\s)\*(?![\w*])', r'\1', t)
+    t = re.sub(r'(?<![\w])_(?!\s)(.+?)(?<!\s)_(?![\w])', r'\1', t)
+    return re.sub(r'\s+', ' ', html.unescape(t)).strip()
+
+
+def trim(t, n=400):
+    if len(t) <= n:
+        return t
+    cut = t[:n]
+    m = re.match(r'(.{80,}[.!?])\s', cut + ' ')
+    return m.group(1) if m else cut[:n - 1].rsplit(' ', 1)[0] + '…'
+
+
+def front_matter(text):
+    meta = {}
+    text = text.lstrip('﻿')
+    m = re.match(r'---\s*\n(.*?)\n---\s*\n', text, re.S)
+    if m:
+        for line in m.group(1).split('\n'):
+            if ':' in line:
+                k, v = line.split(':', 1)
+                meta[k.strip().lower()] = v.strip().strip('"\'')
+        text = text[m.end():]
+    return meta, text
+
+
+def readme_summary(text):
+    """Opening summary of a README: first real paragraph(s), badges, headings, lists and tables skipped."""
+    _, text = front_matter(re.sub(r'<!--.*?-->', '', text, flags=re.S))
+    paras, cur, fence = [], [], False
+
+    def flush():
+        if cur:
+            paras.append(' '.join(cur))
+        cur.clear()
+    for line in text.split('\n'):
+        s = line.strip()
+        if s.startswith(('```', '~~~')):
+            flush()
+            fence = not fence
+            continue
+        if fence:
+            continue
+        if not s or s.startswith('#'):
+            flush()
+            continue
+        if re.match(r'^(=+|-{2,})$', s):
+            cur.clear()
+            continue
+        if s.startswith(('|', '- ', '* ', '+ ', '[!', '![')) or re.match(r'^\d+[.)]\s', s) or line.startswith(('    ', '\t')):
+            flush()
+            continue
+        if s.startswith('<') and not re.sub(r'<[^>]+>', '', s).strip():
+            continue
+        cur.append(s.lstrip('>').strip())
+    flush()
+    out = ''
+    for p in paras:
+        plain = md_strip(p)
+        links = len(re.findall(r'\]\(', p))
+        nonlink = md_strip(re.sub(r'\[[^\]]*\]\([^)]*\)', ' ', p))
+        if len(plain) < 25 or not re.search(r'[A-Za-z]{3,}(\W+[A-Za-z0-9]{1,}){2,}', plain):
+            continue
+        if links >= 3 and len(nonlink.split()) < 8:
+            continue
+        if re.match(r'^(status|version|license|licence|copyright|built with|last updated)\b', plain, re.I):
+            continue
+        # Housekeeping banners for agents and generators are not a description of the code.
+        if re.search(r'^(ai\b|agents?\b|for (ai|agents|llms?)\b|read (this )?first|this (block|file|section) is '
+                     r'(generated|maintained|written)|generated (by|from)|do not edit|auto-?generated|note to|warning\b|'
+                     r'before (you|proposing|editing)|dated\b|date:|comparison hash|sha-?256|hash:|commit:)|\bread first\b|\bai read\b|'
+                     r'\b[0-9a-f]{40,64}\b', plain, re.I):
+            continue
+        out = (out + ' ' + plain).strip()
+        if len(out) >= 80:
+            break
+    return trim(out, 400)
+
+
+def readme_sentences(text, cap=300):
+    """Plain sentences of a README (paragraphs and list items; code, tables and headings skipped)."""
+    _, text = front_matter(re.sub(r'<!--.*?-->', '', text, flags=re.S))
+    out, fence = [], False
+    for line in text.split('\n'):
+        s = line.strip()
+        if s.startswith(('```', '~~~')):
+            fence = not fence
+            continue
+        if fence or not s or s.startswith(('#', '|')) or line.startswith(('    ', '\t')):
+            continue
+        s = md_strip(re.sub(r'^([-*+]|\d+[.)])\s+', '', s.lstrip('>').strip()))
+        for sent in re.split(r'(?<=[.!?])\s+(?=[A-Z0-9`"(])', s):
+            if 30 <= len(sent) <= 240 and len(sent.split()) >= 5:
+                out.append(sent)
+                if len(out) >= cap:
+                    return out
+    return out
+
+
+LICENCE_RULES = [
+    ('AGPL-3.0', r'GNU AFFERO GENERAL PUBLIC LICENSE'),
+    ('LGPL-2.1', r'GNU LESSER GENERAL PUBLIC LICENSE[\s\S]{0,200}Version 2\.1'),
+    ('LGPL-3.0', r'GNU LESSER GENERAL PUBLIC LICENSE[\s\S]{0,200}Version 3'),
+    ('LGPL', r'GNU LESSER GENERAL PUBLIC LICENSE'),
+    ('GPL-3.0', r'GNU GENERAL PUBLIC LICENSE[\s\S]{0,200}Version 3'),
+    ('GPL-2.0', r'GNU GENERAL PUBLIC LICENSE[\s\S]{0,200}Version 2'),
+    ('Apache-2.0', r'Apache License[\s\S]{0,200}Version 2\.0'),
+    ('MPL-2.0', r'Mozilla Public License,?\s+(Version|v\.?)\s*2\.0'),
+    ('MIT', r'\bMIT License\b|Permission is hereby granted, free of charge'),
+    ('BSD-3-Clause', r'Redistribution and use in source and binary forms[\s\S]*Neither the name'),
+    ('BSD-2-Clause', r'Redistribution and use in source and binary forms'),
+    ('CC-BY-4.0', r'Attribution 4\.0 International'),
+    ('CC0-1.0', r'CC0 1\.0 Universal'),
+    ('Unlicense', r'This is free and unencumbered software released into the public domain'),
+]
+
+
+def license_of(text):
+    """SPDX id from a licence file's own text; never assumed."""
+    if text is None:
+        return 'none found'
+    for spdx, rx in LICENCE_RULES:
+        if re.search(rx, text, re.I if spdx in ('MIT', 'Unlicense') else 0):
+            return spdx
+    return 'other (see LICENSE)'
+
+
+def load_essays(essays_dir):
+    """Tier 1: {(repo, kind, path): essay}; kind is 'repo', 'folder' or 'file'."""
+    out = {}
+    if not essays_dir or not os.path.isdir(essays_dir):
+        return out
+    for root, dirs, names in os.walk(essays_dir):
+        dirs.sort()
+        for n in sorted(names):
+            if not n.lower().endswith('.md'):
+                continue
+            full = os.path.join(root, n)
+            rel = os.path.relpath(full, essays_dir).replace(os.sep, '/')
+            if '/' not in rel:
+                continue  # essays/README.md and other top-level notes describe the format
+            repo, rest = rel.split('/', 1)
+            if rest == 'index.md':
+                key = (repo, 'repo', '')
+            elif rest.endswith('.essay.md'):
+                key = (repo, 'file', rest[:-len('.essay.md')])
+            else:
+                key = (repo, 'folder', rest[:-3])
+            meta, body = front_matter(open(full, encoding='utf-8').read())
+            m = re.search(r'^#\s+(.+)$', body, re.M)
+            title = meta.get('title') or (md_strip(m.group(1)) if m else '') or \
+                (repo_title(repo) if key[1] == 'repo' else title_of(repo, key[2] if key[1] == 'file' else key[2] + '/x')
+                 .replace(' X', '').strip())
+            out[key] = {'key': key, 'title': title, 'body': body, 'source': 'essays/' + rel, 'id': 'essay-' + slug(rel[:-3])}
+    return out
+
+
+def md_inline(t):
+    out = []
+    for p in re.split(r'(`[^`\n]+`)', t):
+        if len(p) > 1 and p.startswith('`') and p.endswith('`'):
+            out.append('<code>%s</code>' % E(p[1:-1]))
+            continue
+        p = E(p, quote=False)
+
+        def link(m):
+            url = html.unescape(m.group(2))
+            if re.match(r'(https?://|mailto:)', url):
+                return '<a href="%s">%s</a>' % (E(url), m.group(1))
+            return m.group(1)
+        p = re.sub(r'\[([^\]]+)\]\(([^)\s]+)\)', link, p)
+        p = re.sub(r'\*\*(.+?)\*\*', r'<strong>\1</strong>', p)
+        p = re.sub(r'(?<![\w*])\*(?!\s)(.+?)(?<!\s)\*(?![\w*])', r'<em>\1</em>', p)
+        out.append(p)
+    return ''.join(out)
+
+
+def md_html(text):
+    """Minimal markdown: headings, paragraphs, lists, links, inline and fenced code."""
+    out, para, items, fence, code = [], [], [], None, []
+    lt = [None]
+
+    def flush():
+        if para:
+            out.append('<p>%s</p>' % md_inline(' '.join(para)))
+            para.clear()
+        if items:
+            out.append('<%s>%s</%s>' % (lt[0], ''.join('<li>%s</li>' % md_inline(i) for i in items), lt[0]))
+            items.clear()
+    for line in text.split('\n'):
+        s = line.strip()
+        if fence is not None:
+            if s.startswith(fence):
+                out.append('<pre><code>%s</code></pre>' % E('\n'.join(code)))
+                fence, code = None, []
+            else:
+                code.append(line)
+            continue
+        if s.startswith(('```', '~~~')):
+            flush()
+            fence, code = s[:3], []
+            continue
+        h = re.match(r'^(#{1,6})\s+(.*)$', s)
+        lm = re.match(r'^([-*+]|\d+[.)])\s+(.*)$', s)
+        if not s:
+            flush()
+        elif h:
+            flush()
+            lv = min(6, len(h.group(1)) + 1)
+            out.append('<h%d>%s</h%d>' % (lv, md_inline(h.group(2).strip('# ')), lv))
+        elif lm:
+            if para:
+                flush()
+            kind = 'ol' if lm.group(1)[0].isdigit() else 'ul'
+            if items and lt[0] != kind:
+                flush()
+            lt[0] = kind
+            items.append(lm.group(2))
+        elif items and line.startswith((' ', '\t')):
+            items[-1] += ' ' + s
+        else:
+            if items:
+                flush()
+            para.append(s)
+    if fence is not None:
+        out.append('<pre><code>%s</code></pre>' % E('\n'.join(code)))
+    flush()
+    return ''.join(out)
+
+
+def essay_html(es):
+    return ('<article class="essay" id="%s"><p class="prov">Written by people · provenance: human · '
+            '<span class="k">%s</span></p>%s</article>' % (es['id'], E(es['source']), md_html(es['body'])))
+
+
 # ---------------------------------------------------------------- reading
 def scan(src, leaks):
     files, left = [], collections.Counter()
     seen = set()
+    metas = {}
     for repo_dir in sorted(os.listdir(src), key=str.lower):
         d = os.path.join(src, repo_dir)
         if not os.path.isdir(os.path.join(d, '.git')):
@@ -131,25 +641,82 @@ def scan(src, leaks):
             continue
         commit = git(d, 'rev-parse', 'HEAD')
         listing = git(d, 'ls-tree', '-r', '-l', '-z', 'HEAD', binary=True).decode('utf-8', 'replace')
-        items = []
+        items, extra = [], []
+        meta = {'repo': repo, 'commit': commit, 'readmes': {}, 'license_text': None, 'license_file': None,
+                'citation': False, 'packages': {}}
         for ent in listing.split('\0'):
             if '\t' not in ent:
                 continue
-            meta, path = ent.split('\t', 1)
-            mode, typ, sha, size = meta.split()
-            if typ == 'blob' and size != '-' and 0 < int(size) <= 1_000_000 and EXT.search(path) and not SKIP.search(path):
+            m_, path = ent.split('\t', 1)
+            mode, typ, sha, size = m_.split()
+            if typ != 'blob' or size == '-':
+                continue
+            if path == '.nojekyll':
+                meta['nojekyll'] = True
+            elif path == 'CNAME' and 0 < int(size) < 300:
+                extra.append(('cname', path, sha))
+            if 0 < int(size) <= 1_000_000 and EXT.search(path) and not SKIP.search(path):
                 items.append((path, sha))
+            if SKIP.search(path) or not 0 < int(size) <= 1_000_000:
+                continue
+            base_ = path.rsplit('/', 1)[-1]
+            if README_RX.search(path):
+                extra.append(('readme', path, sha))
+            elif '/' not in path and LICENSE_RX.match(base_):
+                if meta['license_file'] is None or len(path) < len(meta['license_file']):
+                    meta['license_file'] = path
+                    meta['_license_sha'] = sha
+            elif path.lower() == 'citation.cff':
+                meta['citation'] = True
+            elif base_ == 'package.json':
+                extra.append(('package', path, sha))
+        if meta.get('_license_sha'):
+            extra.append(('license', meta['license_file'], meta.pop('_license_sha')))
         p = subprocess.Popen(['git', '-C', d, 'cat-file', '--batch'], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
-        for path, sha in items:
+
+        def blob(sha):
             p.stdin.write((sha + '\n').encode())
             p.stdin.flush()
             hdr = p.stdout.readline().split()
             if len(hdr) < 3 or hdr[1] == b'missing':
+                return None
+            data = p.stdout.read(int(hdr[2]))
+            p.stdout.read(1)
+            return data
+        for kind, path, sha in extra:
+            data = blob(sha)
+            if data is None:
+                continue
+            text = data.decode('utf-8', 'replace')
+            if kind == 'readme':
+                folder = posixpath.dirname(path)
+                prev = meta['readmes'].get(folder)
+                if prev and prev[0].lower().endswith('.md') and not path.lower().endswith('.md'):
+                    continue
+                s = readme_summary(text)
+                if s and leaks(s):
+                    s = ''
+                meta['readmes'][folder] = (path, s)
+                meta.setdefault('readme_sentences', {})[folder] = readme_sentences(text)
+            elif kind == 'cname':
+                cn = text.strip().split('\n')[0].strip()
+                if re.match(r'^[a-z0-9.-]+\.[a-z]{2,}$', cn, re.I):
+                    meta['cname'] = cn
+            elif kind == 'license':
+                meta['license_text'] = text
+            elif kind == 'package':
+                try:
+                    meta['packages'][path] = json.loads(text)
+                except ValueError:
+                    pass
+        meta['license'] = license_of(meta['license_text'])
+        metas[repo] = meta
+        for path, sha in items:
+            data = blob(sha)
+            if data is None:
                 left['not fetched'] += 1
                 continue
-            n = int(hdr[2])
-            data = p.stdout.read(n)
-            p.stdout.read(1)
+            n = len(data)
             if sha in seen or b'\0' in data[:8000]:
                 continue
             seen.add(sha)
@@ -175,7 +742,7 @@ def scan(src, leaks):
             left['matches a non-public digest'] += 1
             continue
         kept.append(f)
-    return kept, left
+    return kept, left, metas
 
 
 # ---------------------------------------------------------------- understanding
@@ -253,9 +820,10 @@ def imports_of(path, lines):
     out = []
     text = '\n'.join(lines[:400])
     if e in JSX:
-        out += JS_IMPORT.findall(text)
+        out += JS_IMPORT.findall(text) + JS_WORKER.findall(text)
         if e in ('html', 'htm'):
             out += HTML_SRC.findall(text)
+            out += [a or b for a, b in HTML_CSS.findall(text)]
     elif e == 'py':
         for line in lines[:200]:
             m = PY_IMPORT.match(line)
@@ -319,22 +887,433 @@ def topic_of(f):
 
 
 def resolve_import(f, spec, by_path):
-    """A relative import resolved to another file in the same repository, or None."""
+    """An import resolved to another file in the same repository, or None."""
     if f['path'].endswith('.py'):
-        cand = spec.replace('.', '/')
+        dots = len(spec) - len(spec.lstrip('.'))
+        cand = spec.lstrip('.').replace('.', '/')
         base = posixpath.dirname(f['path'])
-        for c in (posixpath.join(base, cand + '.py'), cand + '.py', posixpath.join(cand, '__init__.py')):
+        for _ in range(max(0, dots - 1)):
+            base = posixpath.dirname(base)
+        cands = [posixpath.join(base, cand + '.py'), posixpath.join(base, cand, '__init__.py')] if cand else \
+            [posixpath.join(base, '__init__.py')]
+        if not dots:
+            cands += [cand + '.py', posixpath.join(cand, '__init__.py')]
+        for c in cands:
             if (f['repo'], c) in by_path:
                 return by_path[(f['repo'], c)]
         return None
-    if not spec.startswith(('.', '/')) or spec.startswith('//'):
-        return None
     spec = spec.split('?')[0].split('#')[0]
+    if not spec or spec.startswith('//') or re.match(r'^[a-z][a-z0-9+.-]*:', spec, re.I):
+        return None
+    if not spec.startswith(('.', '/')):
+        # In HTML a bare src/href is a relative path; in JS it names a package.
+        if ext(f['path']) not in ('html', 'htm'):
+            return None
+        spec = './' + spec
     target = posixpath.normpath(posixpath.join(posixpath.dirname(f['path']), spec)) if spec.startswith('.') else spec.lstrip('/')
     for c in (target, target + '.js', target + '.mjs', target + '.ts', target + '/index.js'):
         if (f['repo'], c) in by_path:
             return by_path[(f['repo'], c)]
     return None
+
+
+# ---------------------------------------------------------------- function: effects, stage, role, pattern, entry
+EFFECTS = {
+    'dom': re.compile(r'\bdocument\.|\bwindow\.|\.innerHTML\b|getElementById|querySelector|createElement\(|appendChild\(|'
+                      r'\.getContext\(|\bd3\.select|\bL\.map\(|maplibregl\.|new\s+THREE\.|<canvas|<svg\b'),
+    'network': re.compile(r'\bfetch\(|XMLHttpRequest|\baxios\b|new\s+WebSocket|EventSource\(|\brequests\.(?:get|post|put|Session)|'
+                          r'urllib\.request|urlopen\(|http\.client|\baiohttp\b|\bhttpx\b|(?:^|\s)curl\s|(?:^|\s)wget\s|sendBeacon'),
+    'storage': re.compile(r'localStorage|sessionStorage|indexedDB|\bduckdb\b|\bsqlite3\b|\.parquet\b|caches\.open|document\.cookie'),
+    'filesystem': re.compile(r'(?<![\w.])open\(|\bos\.(?:remove|unlink|makedirs|mkdir|rename|walk|listdir)\b|\bshutil\.|\bpathlib\b|'
+                             r'readFileSync|writeFileSync|\breadFile\(|\bwriteFile\(|require\([\'"](?:node:)?fs[\'"]\)|'
+                             r'from\s+[\'"](?:node:)?fs(?:/promises)?[\'"]|json\.(?:dump|load)\(|\.to_csv\(|read_csv\(|np\.(?:save|load)\('),
+    'process': re.compile(r'\bsubprocess\b|os\.system\(|child_process|process\.exit\(|sys\.exit\(|\bspawn\(|\bexecSync\(|Popen\('),
+}
+WRITES = re.compile(r'(?<![\w.])open\([^)\n]*[\'"][wax]b?\+?[\'"]|writeFileSync|\bwriteFile\(|json\.dump\(|\.to_csv\(|'
+                    r'\.to_parquet\(|\.write_text\(|\.write_bytes\(|\bCOPY\b[^\n]*\bTO\b|np\.save\(|savefig\(')
+READS = re.compile(r'(?<![\w.])open\(|readFileSync|\breadFile\(|json\.load\(|read_csv\(|read_parquet|pd\.read_|np\.load\(|'
+                   r'\.read_text\(|\bfetch\(|XMLHttpRequest|urlopen\(|requests\.get')
+DRAW = re.compile(r'\.getContext\(|<canvas|<svg\b|\.fillRect\(|\.stroke\(|\.fill\(|drawArrays|drawElements|'
+                  r'\.beginPath\(|\bmatplotlib\b|\bplt\.|\.innerHTML\b|createElement\(|addLayer\(|maplibregl\.|\bL\.map\(')
+EVENTS = re.compile(r'addEventListener\(|\bon(?:click|change|input|key\w+|mouse\w+|pointer\w+|touch\w+|submit)\b|'
+                    r'history\.pushState|hashchange|popstate|\brouter\b|\bnavigate\(')
+DOMAIN = [
+    ('geodesy', set('haversine bearing bearings geodesy geodesic geodetic latlon latlng lat lng lon longitude latitude coord '
+                    'coords coordinate coordinates projection utm wgs84 osgb bng easting northing distance distances geohash '
+                    'mercator vincenty azimuth geojson km elevation terrain lidar polygon geodesic'.split())),
+    ('electrical', set('voltage volt volts kv ampacity amps amp cable cables conductor derating impedance resistance reactance '
+                       'ohm ohms transformer busbar fault earthing kva mva inverter sld substation switchgear feeder '
+                       'vdrop electrical current watts phase harmonic rating'.split())),
+    ('energy-data', set('generation prices price market markets repd elexon bmrs tariff demand interconnector interconnectors '
+                        'carbon intensity mwh capacity dno tso neso ukpn ssen datacentre auction fuelinst wind solar '
+                        'register pipeline'.split())),
+]
+# Cheap substring gates (on lower-case text) before each costly expression: same results, much faster.
+GATES = {
+    'dom': ('document.', 'window.', 'innerhtml', 'getelementbyid', 'queryselector', 'createelement', 'appendchild',
+            'getcontext', 'd3.select', 'l.map(', 'maplibregl', 'three', '<canvas', '<svg'),
+    'network': ('fetch(', 'xmlhttprequest', 'axios', 'websocket', 'eventsource', 'requests.', 'urllib', 'urlopen',
+                'http.client', 'aiohttp', 'httpx', 'curl', 'wget', 'sendbeacon'),
+    'storage': ('localstorage', 'sessionstorage', 'indexeddb', 'duckdb', 'sqlite3', '.parquet', 'caches.open', 'document.cookie'),
+    'filesystem': ('open(', 'os.', 'shutil', 'pathlib', 'readfile', 'writefile', 'fs', 'json.dump', 'json.load', 'to_csv',
+                   'read_csv', 'np.save', 'np.load'),
+    'process': ('subprocess', 'os.system', 'child_process', 'process.exit', 'sys.exit', 'spawn(', 'execsync', 'popen('),
+    'writes': ('open(', 'writefile', 'json.dump', 'to_csv', 'to_parquet', 'write_text', 'write_bytes', 'copy', 'np.save', 'savefig'),
+    'reads': ('open(', 'readfile', 'json.load', 'read_csv', 'read_parquet', 'pd.read_', 'np.load', 'read_text', 'fetch(',
+              'xmlhttprequest', 'urlopen', 'requests.get'),
+    'draw': ('getcontext', '<canvas', '<svg', 'fillrect', '.stroke(', '.fill(', 'drawarrays', 'drawelements', 'beginpath',
+             'matplotlib', 'plt.', 'innerhtml', 'createelement', 'addlayer', 'maplibregl', 'l.map('),
+    'events': ('addeventlistener', 'onclick', 'onchange', 'oninput', 'onkey', 'onmouse', 'onpointer', 'ontouch', 'onsubmit',
+               'pushstate', 'hashchange', 'popstate', 'router', 'navigate('),
+}
+
+
+def gate(f, key):
+    low = f['low']
+    return any(t in low for t in (GATES[key] if isinstance(key, str) else key))
+
+
+GENERIC_NAMES = set('main init setup render update run test get set handler constructor start draw resize onload tostring '
+                    'apply build create load parse fetch reset clear close open show hide toggle format process handle '
+                    'helper wrapper default index value values items element elements status error errors config '
+                    'options callback listener refresh redraw remove append insert select filter search compute '
+                    'calculate validate normalize normalise convert transform write read save print debug log '
+                    'escape escapehtml sleep delay noop'.split())
+
+
+def effects_of(f):
+    e = ext(f['path'])
+    text = f['text']
+    eff = {k for k, rx in EFFECTS.items() if gate(f, k) and rx.search(text)}
+    if e in ('html', 'htm', 'css', 'vue', 'svelte'):
+        eff.add('dom')
+    if e in ('sh', 'ps1', 'bat') or f['path'].startswith('.github/workflows/'):
+        eff.add('process')
+    f['effects'] = sorted(eff)
+    f['writes'] = gate(f, 'writes') and bool(WRITES.search(text))
+    f['reads'] = (gate(f, 'reads') and bool(READS.search(text))) or bool(eff & {'network', 'storage'})
+    f['draw_n'] = (len(DRAW.findall(text)) if gate(f, 'draw') else 0) + (5 if e in ('html', 'htm', 'css') else 0)
+    f['event_n'] = len(EVENTS.findall(text)) if gate(f, 'events') else 0
+    f['entry_main'] = bool(re.search(r'''if\s+__name__\s*==\s*['"]__main__['"]''', text)) or \
+        bool(f['lines'] and f['lines'][0].startswith('#!'))
+
+
+def stage_of(f):
+    """The documented stage rule (module docstring)."""
+    if 'dom' in f['effects'] or f['draw_n'] or f['writes']:
+        return 'output'
+    if f['reads'] or set(f['effects']) & {'network', 'storage', 'filesystem'}:
+        return 'ingest'
+    if not f['effects'] and f['defs'] and any(k != 'workflow' for n, k, i in f['defs']):
+        return 'transform'
+    return 'unknown'
+
+
+def role_of(f):
+    """The documented role rule (module docstring): first match wins."""
+    path = f['path']
+    e = ext(path)
+    name = path.rsplit('/', 1)[-1].lower()
+    pw = set(words_of(path))
+    kind = f.get('kind') or kind_of(path, f['lines'])
+    if kind == 'test' or pw & {'test', 'tests', 'spec', 'specs', 'smoke'}:
+        return 'test'
+    if kind == 'workflow' or path.startswith('.github/') or e in ('sh', 'ps1', 'bat') or pw & {'ci', 'workflow', 'workflows', 'deploy', 'release'}:
+        return 'automation'
+    if e in ('toml', 'yml', 'yaml') or re.match(r'(config|settings|manifest)\b', name):
+        return 'docs-config'
+    stem_words = name_words(name)
+    folder_words = name_words(path.rsplit('/', 1)[0]) if '/' in path else []
+    def_words = set()
+    for n, k, i in f['defs']:
+        def_words.update(words_of(n))
+    vw = []
+    for v in f.get('vedic') or []:
+        vw += words_of(' '.join(str(v.get(x) or '') for x in ('periodic_category', 'estate_group', 'discipline')))
+    best, best_s = None, 1
+    for role, kws in DOMAIN:
+        s = sum(1 for w in def_words if w in kws) + 2 * sum(1 for w in set(stem_words) if w in kws) + \
+            sum(1 for w in set(folder_words[-1:]) if w in kws) + 2 * sum(1 for w in set(vw) if w in kws)
+        if s > best_s:
+            best, best_s = role, s
+    if best:
+        return best
+    if kind in ('page', 'style sheet'):
+        return 'render'
+    if 'dom' in f['effects'] or f['draw_n']:
+        return 'interaction' if f['event_n'] > f['draw_n'] else 'render'
+    if 'storage' in f['effects'] or f['writes']:
+        return 'storage'
+    if f['reads'] or 'network' in f['effects'] or \
+            any(re.match(r'(fetch|load|parse|read|decode)', n, re.I) for n, k, i in f['defs']):
+        return 'ingest'
+    if not f['effects'] and f['defs']:
+        return 'transform'
+    return 'other'
+
+
+def family_of(name):
+    fam = re.sub(r'(?:[_\-]?[vV]?\d+)+$', '', name)
+    return fam if len(fam) >= 5 and fam.lower().replace('_', '') not in GENERIC_NAMES else ''
+
+
+def assign_patterns(files, leaks):
+    holders = collections.defaultdict(set)
+    for i, f in enumerate(files):
+        for n, k, ln in f['defs']:
+            if k in ('function', 'class'):
+                fam = family_of(n)
+                if fam:
+                    holders[fam].add(i)
+    for i, f in enumerate(files):
+        best = None
+        for fam in {family_of(n) for n, k, ln in f['defs'] if k in ('function', 'class')}:
+            c = len(holders.get(fam, ()))
+            if fam and 2 <= c <= 100 and not leaks(fam):
+                key = (c, -len(fam), fam)
+                if best is None or key < best[0]:
+                    best = (key, fam)
+        f['pattern'] = best[1] if best else ''
+        f['pattern_n'] = best[0][0] if best else 0
+
+
+def package_entries(metas, by_path):
+    """Files named as main, bin or exports in any package.json."""
+    out = set()
+    for repo, meta in metas.items():
+        for ppath, pkg in meta['packages'].items():
+            if not isinstance(pkg, dict):
+                continue
+            base = posixpath.dirname(ppath)
+            targets = []
+            for key in ('main', 'module', 'browser', 'bin', 'exports'):
+                v = pkg.get(key)
+                stack = [v]
+                while stack:
+                    x = stack.pop()
+                    if isinstance(x, str):
+                        targets.append(x)
+                    elif isinstance(x, dict):
+                        stack += list(x.values())
+                    elif isinstance(x, list):
+                        stack += x
+            for t in targets:
+                p = posixpath.normpath(posixpath.join(base, t))
+                for c in (p, p + '.js', p + '/index.js'):
+                    if (repo, c) in by_path:
+                        out.add(by_path[(repo, c)])
+                        break
+    return out
+
+
+# ---------------------------------------------------------------- synopsis (evidence only)
+# Known hosts -> plain names. A URL to an unknown host counts only where it is fetched, and then by host name.
+HOSTS = [
+    (r'raw\.githubusercontent\.com/ventusltd/([\w.-]+)', lambda m: '%s data' % m.group(1)),
+    (r'ventusltd\.github\.io/([\w.-]+)', lambda m: '%s data' % m.group(1)),
+    (r'api\.postcodes\.io', 'postcodes.io'), (r'overpass', 'OpenStreetMap (Overpass)'),
+    (r'environment\.data\.gov\.uk', 'Environment Agency'), (r'basemaps\.cartocdn\.com', 'CARTO basemap'),
+    (r'nominatim', 'OpenStreetMap Nominatim'), (r'elexon|bmrs', 'Elexon BMRS'),
+    (r'nationalgrideso\.com|neso\.energy', 'NESO data portal'),
+    (r'ukpowernetworks\.opendatasoft\.com|ukpowernetworks', 'UK Power Networks open data'),
+    (r'ssen\.co\.uk|ssen-', 'SSEN'), (r'tile\.openstreetmap\.org', 'OpenStreetMap tiles'),
+    (r'api\.github\.com', 'GitHub API'), (r'carbonintensity\.org\.uk', 'Carbon Intensity API'),
+    (r'api\.os\.uk', 'Ordnance Survey'), (r'opentopodata|open-elevation', 'open elevation data'),
+]
+NOT_DATA = re.compile(r'cdn\.|jsdelivr|unpkg|cdnjs|fonts\.(googleapis|gstatic)|w3\.org|schema\.org|^github\.com|'
+                      r'shields\.io|googletagmanager|creativecommons|spdx\.org|example\.(com|org)|localhost', re.I)
+URL_RX = re.compile(r'''https?://[^\s'"`)<>{}\\]+''')
+FETCH_URL = re.compile(r'''(?:fetch|axios(?:\.get)?|requests\.(?:get|post)|urlopen|read_csv|read_json|read_parquet|'''
+                       r'''read_file|getJSON|\.load)\(\s*[fr]?[`'"](https?://[^`'"\s]+)''')
+DATA_FILE = re.compile(r'''[`'"/]([\w.\-]+\.(?:geojson|topojson|json|csv|parquet|pmtiles|xlsx|gpkg|kml|gpx))(?:\?[^`'"]*)?[`'"]''', re.I)
+LAYER_ID = re.compile(r'''add(?:Layer|Source)\(\s*(?:\{[^}]{0,200}?\bid\s*:\s*)?['"]([\w\- ]{3,40})['"]''')
+UI_TEXT = re.compile(r'<(h[1-3]|button|label|title)\b[^>]*>([^<]{3,60})</\1>', re.I)
+DATA_STOP = {'data', 'latest', 'final', 'new', 'old', 'index', 'all', 'export', 'output', 'out', 'tmp', 'test',
+             'sample', 'demo', 'package', 'lock', 'manifest', 'config', 'settings', 'tsconfig', 'src', 'layer', 'source',
+             'json', 'geojson', 'csv', 'parquet', 'min', 'v', 'file', 'files'}
+NOUNS = [(r'\b(?:a)[-_ ]roads?\b', 'A roads'), (r'\b(?:b)[-_ ]roads?\b', 'B roads'), (r'\bmotorways?\b', 'motorways'),
+         (r'\bsubstations?\b', 'substations'), (r'\boverhead[-_ ]lines?\b|\bohl\b', 'overhead lines (OHL)'),
+         (r'\bunderground[-_ ]cables?\b', 'underground cables'), (r'\bcables?\b', 'cables'), (r'\bsolar\b', 'solar'),
+         (r'\bbess\b|\bbattery[-_ ]storage\b', 'battery storage (BESS)'), (r'\brepd\b', 'the REPD register'),
+         (r'\binterconnectors?\b', 'interconnectors'), (r'\btransformers?\b', 'transformers'),
+         (r'\bwind\b', 'wind'), (r'\blidar\b', 'LiDAR terrain'), (r'\bpostcodes?\b', 'postcodes')]
+NOUN_RX = [(re.compile(r), p) for r, p in NOUNS]
+NOUN_ANY = re.compile('|'.join('(?:%s)' % r for r, p in NOUNS))
+VOLT_RX = re.compile(r'(?<![\w.])(\d{2,3})\s?kv(?:\s?/\s?(\d{3})\s?v)?\b')
+KIND_LABEL = {'page': 'Page', 'style sheet': 'Style sheet', 'workflow': 'Workflow', 'test': 'Test',
+              'Python CLI': 'Python tool', 'Python module': 'Python module', 'JavaScript module': 'JavaScript module',
+              'TypeScript module': 'TypeScript module', 'script': 'Script', 'shell script': 'Shell script',
+              'PowerShell script': 'PowerShell script', 'batch script': 'Batch script', 'configuration': 'Configuration',
+              'SQL query': 'SQL query', 'component': 'Component', 'shader': 'Shader'}
+LAYER_STOP = {'style', 'source', 'data', 'layer', 'base', 'basemap', 'background', 'find', 'main', 'default', 'points',
+              'lines', 'polygons', 'labels', 'highlight', 'selected', 'hover', 'temp', 'tmp', 'osm', 'tiles', 'raster'}
+MAP_RX = re.compile(r'maplibregl\.|\bL\.map\(|addLayer\(|new\s+ol\.Map|mapboxgl\.|leaflet', re.I)
+
+
+def data_phrase(name):
+    """A data file or layer name in words: 132kv_ohl.geojson -> 132kV overhead lines; a_roads -> A roads."""
+    ws = name_words(name)
+    out, i = [], 0
+    while i < len(ws):
+        w = ws[i]
+        nxt = ws[i + 1] if i + 1 < len(ws) else ''
+        if w in ('a', 'b') and nxt in ('road', 'roads'):
+            out.append(w.upper() + ' roads')
+            i += 2
+            continue
+        i += 1
+        if w in DATA_STOP or w.isdigit() or re.match(r'^v\d+$', w):
+            continue
+        m = UNIT_RX.match(w)
+        if m:
+            out.append(m.group(1) + UNITS[m.group(2).lower()])
+        elif w == 'ohl':
+            out.append('overhead lines')
+        elif w == 'ugc':
+            out.append('underground cables')
+        elif w in TERMS:
+            out.append(TERMS[w][0])
+        else:
+            out.append(w)
+    return ' '.join(out)
+
+
+def pages_url(meta, path, has_index):
+    """Public address of a page, only where the repository shows Pages evidence (CNAME, .nojekyll, a Pages
+    workflow, or its own files naming ventusltd.github.io/<repo>)."""
+    base = meta.get('pages')
+    if not base:
+        return ''
+    e = ext(path)
+    d = posixpath.dirname(path)
+    if e in ('html', 'htm'):
+        name = path.rsplit('/', 1)[-1]
+        return base + (d + '/' if d else '') if name.lower() in ('index.html', 'index.htm') else base + path
+    if has_index(meta['repo'], d):
+        return base + (d + '/' if d else '')
+    return ''
+
+
+def join_words(xs):
+    xs = list(xs)
+    return xs[0] if len(xs) == 1 else ', '.join(xs[:-1]) + ' and ' + xs[-1] if xs else ''
+
+
+def synopsis_of(f, meta, has_index, repo_t):
+    """One or two sentences: kind + subject, verb, key elements, sources, where it runs. Evidence only."""
+    text = f['text']
+    sources, seen_src = [], set()
+    fetched = FETCH_URL.findall(text) if gate(f, ('fetch', 'axios', 'requests.', 'urlopen', 'read_', 'getjson', '.load(')) else []
+    fetched_set = set(fetched)
+    for u in fetched + (URL_RX.findall(text) if 'http' in f['low'] else []):
+        host = re.sub(r'^https?://(www\.)?', '', u)
+        if NOT_DATA.search(host):
+            continue
+        name = None
+        for rx, nm in HOSTS:
+            m = re.search(rx, host, re.I)
+            if m:
+                name = nm(m) if callable(nm) else nm
+                break
+        if name is None and u in fetched_set:
+            name = host.split('/')[0]
+        if name and name.lower() != ('%s data' % f['repo']).lower() and name.lower() not in seen_src:
+            seen_src.add(name.lower())
+            sources.append(name)
+    objects = []
+
+    def add(p):
+        p = p.strip()
+        if len(p) < 2 or len(p) > 50:
+            return
+        lo = p.lower()
+        for i, o in enumerate(objects):
+            if lo in o.lower():
+                return
+            if o.lower() in lo:
+                objects[i] = p
+                return
+        objects.append(p)
+    for fn in (DATA_FILE.findall(text)[:20] if gate(f, ('.json', '.geojson', '.csv', '.parquet', '.pmtiles', '.xlsx', '.gpkg', '.kml', '.gpx')) else []):
+        if fn.lower() not in ('package.json', 'package-lock.json', 'tsconfig.json', 'manifest.json'):
+            add(data_phrase(fn))
+    for lid in (LAYER_ID.findall(text)[:20] if gate(f, ('addlayer', 'addsource')) else []):
+        if lid.lower() not in LAYER_STOP:
+            add(data_phrase(lid))
+    hay = ' '.join(name_words(f['path'])) + '\n' + f['low'][:200000]
+    counts = []
+    if 'kv' in hay:
+        for m in VOLT_RX.finditer(hay):
+            counts.append(m.group(1) + 'kV' + ('/' + m.group(2) + 'V' if m.group(2) else ''))
+    vc = collections.Counter(counts)
+    nc = collections.Counter()
+    for m in NOUN_ANY.finditer(hay):
+        w = m.group(0)
+        for rx, p in NOUN_RX:
+            if rx.fullmatch(w):
+                nc[p] += 1
+                break
+    ranked = [(c, v) for v, c in vc.items()] + [(c, p) for p, c in nc.items()]
+    for c, p in sorted(ranked, key=lambda x: -x[0]):
+        if c >= 2 and len(objects) < 5:
+            add(p)
+    ui = 0
+    for tag, label in (UI_TEXT.findall(text)[:8] if gate(f, ('<h1', '<h2', '<h3', '<button', '<label', '<title')) else []):
+        label = re.sub(r'\s+', ' ', html.unescape(label)).strip()
+        if ui < 2 and len(objects) < 5 and re.search(r'[A-Za-z]{3,}', label) and '{' not in label and '$' not in label \
+                and label.lower() != f['subject'].lower():
+            n0 = len(objects)
+            add('"%s"' % label)
+            ui += len(objects) - n0
+    objects = objects[:5]
+    kind = f['kind']
+    label = KIND_LABEL.get(kind, kind[:1].upper() + kind[1:])
+    has_map = gate(f, ('maplibregl', 'l.map(', 'addlayer', 'ol.map', 'mapboxgl', 'leaflet')) and bool(MAP_RX.search(text))
+    if kind == 'page' and has_map:
+        label = 'Map page'
+    if f['role'] == 'test' or kind == 'test':
+        verb = 'tests'
+    elif kind == 'workflow':
+        verb = 'builds and publishes' if re.search(r'deploy-pages|upload-pages-artifact|gh-pages|publish', text) else 'runs'
+    elif has_map:
+        verb = 'maps'
+    elif 'dom' in f['effects'] and f['draw_n'] and kind != 'style sheet':
+        verb = 'draws'
+    elif 'network' in f['effects']:
+        verb = 'fetches'
+    elif f['reads']:
+        verb = 'loads'
+    elif not f['effects'] and f['role'] in ('geodesy', 'electrical', 'transform', 'energy-data') and f['defs']:
+        verb = 'calculates'
+    elif re.search(r'\b(search|filter)\w*\(', text):
+        verb = 'lists and searches'
+    else:
+        verb = ''
+    f['syn_parts'] = (verb, list(objects), list(sources))
+    s = '%s for %s' % (label, f['subject']) if f['subject'] else label
+    if verb and objects:
+        s += ' that %s %s' % (verb, join_words(objects))
+    elif objects:
+        s += ', covering %s' % join_words(objects)
+    elif verb and verb != 'runs':
+        s += (' that %s %s' % (verb, 'data' if verb in ('fetches', 'loads') else 'its inputs' if verb == 'calculates' else '')).rstrip()
+    if sources:
+        s += ' from %s' % join_words(sources[:3])
+    s += '.'
+    tail = ['Part of %s' % repo_t]
+    url = pages_url(meta, f['path'], has_index)
+    if url:
+        tail.append('published at %s' % url)
+        f['published'] = url
+    links = []
+    for u in re.findall(r'''href=["'](https?://(?:globalgrid2050\.com|ventusltd\.github\.io)[^"'#?]*)''', text):
+        u = u.rstrip('/') + '/'
+        short = re.sub(r'^https?://', '', u).rstrip('/')
+        if short not in links and u != url:
+            links.append(short)
+    if links:
+        tail.append('links to %s' % join_words(links[:3]))
+    return trim(s + ' ' + '; '.join(tail) + '.', 420)
 
 
 # ---------------------------------------------------------------- cutting
@@ -372,64 +1351,217 @@ def sectionise(files, lo, hi):
 
 
 # ---------------------------------------------------------------- writing
-CSS = """body{background:#000;color:#e8e8e8;font:15px/1.55 ui-monospace,Menlo,Consolas,monospace;margin:0}
+CSS = """body{background:#000;color:#fff;font:15px/1.55 ui-monospace,Menlo,Consolas,monospace;margin:0}
 header,nav,main,footer{max-width:1100px;margin:0 auto;padding:0 18px}a{color:#66ccff}
-.brand{color:#66ccff;margin:20px 0 2px;font-size:13px;letter-spacing:.06em}h1{font-size:22px;margin:4px 0 8px}
-h2{font-size:16px;margin:28px 0 6px;overflow-wrap:anywhere}h3{font-size:14px;margin:18px 0 4px}
-nav{display:flex;gap:16px;flex-wrap:wrap;padding-top:10px;padding-bottom:10px;border-bottom:1px solid #333}
-.crumbs{font-size:13px;color:#aaa;margin:6px 0}.k{color:#999;font-size:12px;overflow-wrap:anywhere}
-pre{background:#0b0b0b;border:1px solid #222;padding:12px;overflow-x:auto;font-size:13px;line-height:1.5;tab-size:4}
+.brand{color:#00ffff;margin:20px 0 2px;font-size:13px;letter-spacing:.06em}h1{font-size:22px;margin:4px 0 8px}
+h2{font-size:16px;margin:28px 0 4px;overflow-wrap:anywhere}h3{font-size:14px;margin:18px 0 4px}
+nav{display:flex;gap:16px;flex-wrap:wrap;padding-top:10px;padding-bottom:10px;border-bottom:1px solid #2f343d}
+.crumbs{font-size:13px;color:#a6adbb;margin:6px 0}.k{color:#a6adbb;font-size:12px;overflow-wrap:anywhere}
+pre{background:#0b0e14;border:1px solid #2f343d;padding:12px;overflow-x:auto;font-size:13px;line-height:1.5;tab-size:4}
 dl.v{display:grid;grid-template-columns:max-content 1fr;gap:2px 14px;font-size:13px;margin:8px 0}dl.v dt{color:#66ccff}
 dl.v dd{margin:0;overflow-wrap:anywhere}table{border-collapse:collapse;width:100%;font-size:13px}
-td,th{border-bottom:1px solid #222;padding:5px 8px;text-align:left;vertical-align:top}th{color:#66ccff}
-input,button{background:#111;color:#eee;border:1px solid #444;padding:7px;font:inherit}p{max-width:900px}
-:target{outline:1px solid #66ccff}ul.links{columns:2 320px}li{margin:4px 0}
-"""
+td,th{border-bottom:1px solid #2f343d;padding:5px 8px;text-align:left;vertical-align:top}th{color:#00ffff}
+input,button{background:#0b0e14;color:#fff;border:1px solid #2f343d;padding:7px;font:inherit}p{max-width:900px}
+:target{outline:1px solid #0066ff}ul.links{columns:2 320px}li{margin:4px 0}
+section.file{border-left:4px solid #4c5a65;padding-left:12px;margin-left:-16px}
+.syn{background:#0b0e14;border-left:2px solid #00ffff;padding:6px 10px;margin:4px 0 6px;max-width:none}
+.badge{display:inline-block;color:#000;border-radius:3px;padding:0 6px;font-size:11px;margin-right:6px}
+.ctx,.essay{background:#0b0e14;border:1px solid #2f343d;padding:8px 14px;margin:14px 0}
+.ctx h3{margin-top:4px;color:#00ffff}.prov{color:#00ff88;font-size:12px;margin:2px 0 6px}
+.flag{color:#ffd24a}.entry{color:#00ff88}
+.lic{display:inline-block;border:1px solid #00ffff;color:#00ffff;border-radius:3px;padding:0 5px;font-size:11px}
+.lic.none{border-color:#ffd24a;color:#ffd24a}details summary{cursor:pointer;color:#66ccff}
+""" + ''.join('section.r-%s{border-left-color:%s}.badge.r-%s{background:%s}\n' % (k, c, k, c) for k, t, c in ROLES)
 
 
 class Site:
     def __init__(self, out, base):
         self.out, self.base = out, base
+        self.titles = collections.Counter()
 
-    def write(self, rel, title, desc, body, depth):
+    def write(self, rel, title, desc, body, depth, jsonld=None):
         up = '../' * depth
+        self.titles[title] += 1
+        ld = ('<script type="application/ld+json">%s</script>' % json.dumps(jsonld, ensure_ascii=False).replace('</', '<\\/')
+              if jsonld else '')
         doc = ('<!doctype html><html lang="en"><head><meta charset="utf-8">'
                '<meta name="viewport" content="width=device-width,initial-scale=1"><title>%s</title>'
-               '<meta name="description" content="%s"><link rel="canonical" href="%s">'
-               '<link rel="stylesheet" href="%sexplore.css"></head><body>%s'
+               '<meta name="description" content="%s"><meta name="author" content="%s"><link rel="canonical" href="%s">'
+               '<link rel="stylesheet" href="%sexplore.css">%s</head><body>%s'
                '<footer><p class="k">GlobalGrid2050 Explore Code · funded by VENTUS LTD · code under each repository\'s '
                'own licence · <a href="%sindex.html">index</a> · <a href="%ssearch.html">search</a> · '
                '<a href="%sllms.txt">llms.txt</a></p></footer></body></html>\n'
-               % (E(title), E(desc[:300]), self.base + rel, up, body, up, up, up))
+               % (E(title), E(desc[:300]), E(AUTHOR), self.base + rel, up, ld, body, up, up, up))
         p = os.path.join(self.out, rel)
         os.makedirs(os.path.dirname(p), exist_ok=True)
         with open(p, 'w', encoding='utf-8', newline='\n') as fh:
             fh.write(doc)
 
 
-def build(src, out, base, lo, hi, kuiper_tools):
+def ventus_org():
+    return {'@type': 'Organization', 'name': 'Ventus Ltd'}
+
+
+def badge(role):
+    return '<span class="badge r-%s">%s</span>' % (role, role)
+
+
+def build(src, out, base, lo, hi, kuiper_tools, essays_dir=None):
     leaks = load_leaks(kuiper_tools)
-    files, left = scan(src, leaks)
+    files, left, metas = scan(src, leaks)
     vedic = load_vedic(src)
+    essays = load_essays(essays_dir)
     for f in files:
         f['topic'] = topic_of(f)
     order = {k: i for i, (k, *_r) in enumerate(TOPICS)}
     files.sort(key=lambda f: (order[f['topic']], f['repo'].lower(), f['path']))
     by_path = {(f['repo'], f['path']): i for i, f in enumerate(files)}
+    index_dirs = {(f['repo'], posixpath.dirname(f['path'])) for f in files
+                  if f['path'].rsplit('/', 1)[-1].lower() in ('index.html', 'index.htm')}
+    has_index = lambda repo, d: (repo, d) in index_dirs
     for f in files:
         f['defs'] = definitions(f['path'], f['lines'])
         f['cap'] = capability_of(f['path'], f['lines'])
         f['imports'] = imports_of(f['path'], f['lines'])
         f['exports'] = exports_of(f['path'], f['lines'], f['defs'])
         f['vedic'] = vedic_matches(f, vedic)
+        f['title'], f['subject'], f['qual'], f['kind'] = title_parts(f['repo'], f['path'], f['lines'])
+        f['name_words'] = name_words(f['path'])
+        f['version'] = stamp_note(f['path'])
+        f['text'] = '\n'.join(f['lines'])
+        f['low'] = f['text'].lower()
+        effects_of(f)
     imported_by = collections.defaultdict(list)
     for i, f in enumerate(files):
-        f['links'] = []
+        f['links'], f['ext_imports'] = [], []
         for spec in f['imports']:
             j = resolve_import(f, spec, by_path)
             if j is not None and j != i:
-                f['links'].append(j)
-                imported_by[j].append(i)
+                if j not in f['links']:
+                    f['links'].append(j)
+                    imported_by[j].append(i)
+            elif j is None:
+                f['ext_imports'].append(spec)
+
+    # Pages evidence per repository, for "published at"
+    for r, meta in metas.items():
+        own = 'ventusltd.github.io/%s' % r.lower()
+        if meta.get('cname'):
+            meta['pages'] = 'https://%s/' % meta['cname']
+        elif meta.get('nojekyll') or any(
+                f['repo'] == r and ((f['path'].startswith('.github/workflows/') and
+                                     re.search(r'deploy-pages|upload-pages-artifact', f['text']))
+                                    or own in f['low']) for f in files):
+            meta['pages'] = 'https://ventusltd.github.io/%s/' % r
+        else:
+            meta['pages'] = ''
+
+    # Function: role, stage, pattern, entry points, reachability
+    pkg_entries = package_entries(metas, by_path)
+    script_targets = set()
+    for i, f in enumerate(files):
+        if ext(f['path']) in ('html', 'htm'):
+            script_targets.update(f['links'])
+    for i, f in enumerate(files):
+        f['role'] = role_of(f)
+        f['stage'] = stage_of(f)
+        f['entry'] = (f['kind'] == 'page' or f['kind'] == 'workflow' or f['kind'] == 'Python CLI' or f['entry_main']
+                      or i in pkg_entries or i in script_targets)
+    assign_patterns(files, leaks)
+    reach = set(i for i, f in enumerate(files) if f['entry'])
+    queue = collections.deque(reach)
+    while queue:
+        i = queue.popleft()
+        for j in files[i]['links']:
+            if j not in reach:
+                reach.add(j)
+                queue.append(j)
+    for i, f in enumerate(files):
+        f['reachable'] = i in reach
+
+    # Context tiers: essays (human), nearest README (readme_derived), else auto
+    for f in files:
+        meta = metas[f['repo']]
+        d = posixpath.dirname(f['path'])
+        f['essay'] = essays.get((f['repo'], 'file', f['path']))
+        f['context'], f['context_src'] = '', ''
+        chain = []
+        while True:
+            chain.append(d)
+            if not d:
+                break
+            d = posixpath.dirname(d)
+        if not f['essay']:
+            for c in chain:
+                if c and (f['repo'], 'folder', c) in essays:
+                    f['essay'] = essays[(f['repo'], 'folder', c)]
+                    break
+        f['repo_essay'] = essays.get((f['repo'], 'repo', ''))
+        for c in chain:
+            rd = meta['readmes'].get(c)
+            if rd and rd[1]:
+                f['context'], f['context_src'] = rd[1], rd[0]
+                break
+        f['essay_status'] = 'human' if (f['essay'] or f['repo_essay']) else 'readme_derived' if f['context'] else 'auto'
+
+    # Tier 3: what it achieves (provenance: comment | readme | name | code), why it matters; synopsis
+    STOPW = {'index', 'main', 'app', 'apps', 'page', 'pages', 'script', 'scripts', 'module', 'utils', 'util', 'core',
+             'data', 'file', 'files', 'test', 'tests', 'tools', 'tool', 'github', 'workflows', 'src', 'lib', 'html',
+             'style', 'styles', 'assets', 'docs', 'readme', 'version', 'final', 'copy', 'with', 'from', 'this', 'that'}
+    for f in files:
+        meta = metas[f['repo']]
+        label = KIND_LABEL.get(f['kind'], f['kind'])
+        names = [n for n, k, i in f['defs'] if k != 'workflow' and not leaks(n)]
+        if f['qual'] and f['qual'].lower().endswith(' page'):
+            lead = '%s page for %s' % (f['qual'][:-5], f['subject'])
+        else:
+            lead = '%s for %s' % (label, f['subject'])
+        lead = lead[:1].upper() + lead[1:]
+        named = lead + (': defines %s%s' % (', '.join(names[:5]), ', …' if len(names) > 5 else '') if names else '') + '.'
+        if f['cap']:
+            f['achieves'], f['achieves_src'] = f['cap'], 'comment'
+        elif f['vedic']:
+            e = f['vedic'][0]
+            fn = (e.get('translation_ref') or '').split(':')[-1].strip()
+            f['achieves'] = '%s. Contains %s, which produces %s from %s (VEDIC meaning %s, %s).' % (
+                lead, fn, str(e.get('output') or 'a result').replace('_', ' '),
+                join_words([str(x).replace('_', ' ') for x in (e.get('inputs') or [])]) or 'its inputs',
+                e['word'], e.get('estate_group') or e.get('discipline') or 'curated')
+            f['achieves_src'] = 'code'
+        else:
+            stem_w = [w for w in name_words(f['path'].rsplit('/', 1)[-1]) if len(w) >= 4 and w not in STOPW]
+            fold_w = [w for w in name_words(posixpath.dirname(f['path'])).__reversed__() if len(w) >= 4 and w not in STOPW][:2]
+            found = ''
+            d = posixpath.dirname(f['path'])
+            while not found:
+                for sent in meta.get('readme_sentences', {}).get(d, []):
+                    lw = set(words_of(sent))
+                    hit = [w for w in stem_w if w in lw]
+                    if (len(hit) >= 2 or (hit and len(stem_w) == 1 and len(hit[0]) >= 5) or
+                            (hit and any(w in lw for w in fold_w))) and not leaks(sent):
+                        found = sent
+                        break
+                if not d:
+                    break
+                d = posixpath.dirname(d)
+            if found:
+                f['achieves'], f['achieves_src'] = '%s The nearest README says: "%s"' % (named, found), 'readme'
+            else:
+                f['achieves'], f['achieves_src'] = named, 'name'
+    for i, f in enumerate(files):
+        deps = imported_by.get(i, [])
+        if deps:
+            feeds = []
+            for j in deps:
+                g = files[j]
+                if g['achieves_src'] in ('code', 'comment') and len(feeds) < 2:
+                    feeds.append(g['achieves'].rstrip('.')[:110])
+            f['why'] = 'Used by %d file%s in the estate, including %s%s.' % (
+                len(deps), '' if len(deps) == 1 else 's', join_words([files[j]['title'] for j in deps[:3]]),
+                ('; feeds: ' + '; '.join(feeds)) if feeds else '')
+        else:
+            f['why'] = ''
+        f['synopsis'] = synopsis_of(f, metas[f['repo']], has_index, repo_title(f['repo']))
 
     sections = sectionise(files, lo, hi)
     width = max(4, len(str(len(sections))))
@@ -443,25 +1575,58 @@ def build(src, out, base, lo, hi, kuiper_tools):
     os.makedirs(out, exist_ok=True)
     open(os.path.join(out, 'explore.css'), 'w').write(CSS)
     topic_title = {k: t for k, t, d, _ in TOPIC_RX}
-    topic_desc = {k: d for k, t, d, _ in TOPIC_RX}
+    all_names = {n for f in files for n, k, i in f['defs'] if not leaks(n)}
+
+    # Section titles: from the file holding most lines; repeated titles get "part k"
+    sec_titles, seen_t = [], collections.Counter()
+    for parts in sections:
+        dom = max(parts, key=lambda p: p[2] - p[1] + 1)[0]
+        others = len({fi for fi, a, b in parts}) - 1
+        t = files[dom]['title'] + (' and %d more file%s' % (others, '' if others == 1 else 's') if others else '')
+        seen_t[t] += 1
+        sec_titles.append((t, dom, seen_t[t]))
+    totals = collections.Counter(t for t, d, k in sec_titles)
+    sec_titles = [t + (' (part %d)' % k if totals[t] > 1 else '') for t, d, k in sec_titles], [d for t, d, k in sec_titles]
+    sec_title, sec_dom = sec_titles
+
+    # Essays: the first section holding any file each folder/file essay covers
+    essay_home = {}
+    for si, parts in enumerate(sections, 1):
+        for fi, a, b in parts:
+            es = files[fi]['essay']
+            if es and es['id'] not in essay_home:
+                essay_home[es['id']] = si
 
     def flink(fi, up):
         si, bi = first_section[fi]
         f = files[fi]
-        return '<a href="%s%s#f%d">%s / %s</a>' % (up, sname(si), bi, E(f['repo']), E(f['path']))
+        return '<a href="%s%s#f%d">%s</a>' % (up, sname(si), bi, E(f['title']))
 
-    def crumbs(topic, repo=None, folder=None, up=''):
+    def crumbs(topic, repo=None, folder=None, up='', essay=None):
         c = ['<a href="%sindex.html">Explore Code</a>' % up,
              '<a href="%stopics/%s.html">%s</a>' % (up, topic, E(topic_title[topic]))]
         if repo:
             c.append('<a href="%srepos/%s.html">%s</a>' % (up, slug(repo), E(repo)))
         if folder:
-            c.append(E(folder))
-        return '<p class="crumbs">%s</p>' % ' › '.join(c)
+            c.append('<a href="%srepos/%s.html#d-%s">%s</a>' % (up, slug(repo), slug(folder), E(folder)) if repo else E(folder))
+        if essay:
+            c.append(essay)
+        return '<p class="crumbs">Part of: %s</p>' % ' / '.join(c)
+
+    def lic_of(repo):
+        m = metas[repo]
+        return m['license']
+
+    def lic_url(repo):
+        m = metas[repo]
+        if not m['license_file']:
+            return None
+        return 'https://github.com/Ventusltd/%s/blob/%s/%s' % (repo, m['commit'], urllib.parse.quote(m['license_file']))
 
     words = []
     code_rows = []
     section_meta = []
+    readme_files = set()
     for si, parts in enumerate(sections, 1):
         tcount = collections.Counter(files[fi]['topic'] for fi, a, b in parts)
         topic = tcount.most_common(1)[0][0]
@@ -469,8 +1634,12 @@ def build(src, out, base, lo, hi, kuiper_tools):
         lines_n = sum(b - a + 1 for fi, a, b in parts)
         langs = collections.Counter()
         blocks, toc = [], []
+        shown_ctx = set()
+        essays_here = []
         for bi, (fi, a, b) in enumerate(parts, 1):
             f = files[fi]
+            if f['essay'] and f['essay'] not in essays_here:
+                essays_here.append(f['essay'])
             langs[LANG.get(ext(f['path']), ext(f['path']).upper() or 'text')] += b - a + 1
             q = urllib.parse.quote(f['path'])
             gh = 'https://github.com/Ventusltd/%s/blob/%s/%s#L%d-L%d' % (f['repo'], f['commit'], q, a, b)
@@ -482,6 +1651,16 @@ def build(src, out, base, lo, hi, kuiper_tools):
                 code_rows.append((f['repo'], f['path'], i, f['lines'][i - 1], si, bi))
             cont = '' if a == 1 else ' (continued from <a href="../%s#f%d">section %d</a>)' % (
                 sname(first_section[fi][0]), first_section[fi][1], first_section[fi][0])
+            ctx = ''
+            if f['context'] and (f['repo'], f['context_src']) not in shown_ctx:
+                shown_ctx.add((f['repo'], f['context_src']))
+                readme_files.add(fi)
+                ctx = ('<aside class="ctx"><h3>Environment and domain context</h3><p>%s</p><p class="k">From the nearest '
+                       'README: <a href="https://github.com/Ventusltd/%s/blob/%s/%s">%s/%s</a></p></aside>'
+                       % (E(f['context']), E(f['repo']), f['commit'], urllib.parse.quote(f['context_src']),
+                          E(f['repo']), E(f['context_src'])))
+            elif f['context']:
+                readme_files.add(fi)
             ved = ''
             if f['vedic']:
                 ved = ''.join('<dt>VEDIC</dt><dd><strong>%s</strong> (%s): %s%s. %s → %s</dd>'
@@ -490,55 +1669,86 @@ def build(src, out, base, lo, hi, kuiper_tools):
                                  E(', '.join(e.get('inputs') or [])), E(str(e.get('output') or '')))
                               for e in f['vedic'][:3])
             uses = [flink(j, '../') for j in f['links'][:8]]
-            ext_uses = [E(s) for s in f['imports'] if resolve_import(f, s, by_path) is None][:8]
+            ext_uses = [E(s) for s in f['ext_imports']][:8]
             usedby = [flink(j, '../') for j in imported_by.get(fi, [])[:8]]
             defs_html = ', '.join('<a href="../words/%s.html#%s">%s</a>' % (word_page_of(n), slug(n), E(n))
                                   for n, k, i in local_defs[:30])
             folder = posixpath.dirname(f['path']) or '/'
+            flags = []
+            if f['entry']:
+                flags.append('<span class="entry">Entry point</span>')
+            elif not f['reachable']:
+                flags.append('<span class="flag">Not reached from any entry point (candidate for review)</span>')
+            if f['pattern']:
+                pt = E(f['pattern'])
+                if f['pattern'] in all_names:
+                    pt = '<a href="../words/%s.html#%s">%s</a>' % (word_page_of(f['pattern']), slug(f['pattern']), pt)
+                flags.append('pattern %s (shared by %d files)' % (pt, f['pattern_n']))
+            why = E(f['why']) if f['why'] else (
+                'No other file in the estate was found to import it' + ('; it is an entry point.' if f['entry'] else '.'))
             blocks.append(
-                '<section id="f%d"><h2>%s / %s · lines %d–%d of %d</h2>%s'
-                '<dl class="v"><dt>Application</dt><dd><a href="../repos/%s.html">%s</a> · %s</dd>'
-                '<dt>Capability</dt><dd>%s</dd>%s'
+                '%s<section id="f%d" class="file r-%s"><h2>%s</h2><p class="syn">%s</p>'
+                '<p class="k">%s%s / %s · lines %d–%d of %d%s%s%s</p>'
+                '<dl class="v"><dt>What it achieves</dt><dd>%s</dd><dt>Why it matters</dt><dd>%s</dd>'
+                '<dt>Application</dt><dd><a href="../repos/%s.html">%s</a> · %s · %s</dd>%s'
                 '<dt>Uses</dt><dd>%s</dd><dt>Used by</dt><dd>%s</dd><dt>Produces</dt><dd>%s</dd>'
                 '<dt>Defines here</dt><dd>%s</dd>'
                 '<dt>Cannot conclude</dt><dd>Whether this code runs, is used by a live app today, or is correct. '
                 'This is a static reading.</dd>'
                 '<dt>Evidence</dt><dd>%s@%s %s:%d-%d · blob %s · <a href="%s">GitHub at these lines</a></dd>'
                 '<dt>State</dt><dd>%s</dd></dl><pre><code>%s</code></pre></section>'
-                % (bi, E(f['repo']), E(f['path']), a, b, len(f['lines']), cont,
-                   slug(f['repo']), E(f['repo']), E(folder),
-                   E(f['cap']) if f['cap'] else 'Not stated in the file. ' + (
-                       'Defines ' + ', '.join(E(n) for n, k, i in f['defs'][:6]) + '.' if f['defs'] else ''),
-                   ved, ', '.join(uses + ext_uses) or 'none found', ', '.join(usedby) or 'none found',
+                % (ctx, bi, f['role'], E(f['title']), E(f['synopsis']),
+                   badge(f['role']), E(f['repo']), E(f['path']), a, b, len(f['lines']),
+                   (' · ' + E(f['version'])) if f['version'] else '', cont,
+                   (' · ' + ' · '.join(flags)) if flags else '',
+                   E(f['achieves']), why,
+                   slug(f['repo']), E(f['repo']), E(folder), E(f['kind']), ved,
+                   ', '.join(uses + ext_uses) or 'none found', ', '.join(usedby) or 'none found',
                    E(', '.join(f['exports'][:12])) or 'none declared', defs_html or 'none',
                    E(f['repo']), f['commit'], E(f['path']), a, b, f['blob'], E(gh),
-                   ('VEDIC meaning matched by function name; ' if f['vedic'] else '') +
-                   ('capability from the file\'s own comment' if f['cap'] else 'no stated capability'),
+                   'achieves: %s · context: %s · stage: %s · effects: %s'
+                   % (f['achieves_src'], f['essay_status'], f['stage'], ', '.join(f['effects']) or 'none found'),
                    E('\n'.join(l if len(l) <= LINE_CAP else l[:LINE_CAP] + '  … [line shortened here: %s characters; full line on GitHub]' % format(len(l), ',')
-                                for l in f['lines'][a - 1:b]))))
-            toc.append('<li><a href="#f%d">%s / %s</a> lines %d–%d%s</li>'
-                       % (bi, E(f['repo']), E(f['path']), a, b, (' · ' + E(f['cap'][:90])) if f['cap'] else ''))
-        caps = [files[fi]['cap'] for fi, a, b in parts if files[fi]['cap']]
+                               for l in f['lines'][a - 1:b]))))
+            toc.append('<li><a href="#f%d">%s</a> %s · %s / %s lines %d–%d</li>'
+                       % (bi, E(f['title']), badge(f['role']), E(f['repo']), E(f['path']), a, b))
+        dom = files[sec_dom[si - 1]]
         summary = '%s lines of %s from %s, in %d file%s.' % (
             format(lines_n, ','), ' and '.join('%s' % l for l, c in langs.most_common(3)),
             ', '.join(repos[:3]) + (' and %d more' % (len(repos) - 3) if len(repos) > 3 else ''),
             len(parts), '' if len(parts) == 1 else 's')
-        if caps:
-            summary += ' ' + caps[0]
+        title = sec_title[si - 1]
+        desc = '%s %s' % (dom['synopsis'], summary)
         section_meta.append({'section': si, 'topic': topic, 'repos': repos, 'lines': lines_n, 'summary': summary,
-                             'parts': parts})
+                             'parts': parts, 'title': title, 'synopsis': dom['synopsis']})
         prev = '<a href="../%s" rel="prev">← Section %d</a>' % (sname(si - 1), si - 1) if si > 1 else ''
         nxt = '<a href="../%s" rel="next">Section %d →</a>' % (sname(si + 1), si + 1) if si < len(sections) else ''
-        nav = '<nav>%s<a href="../topics/%s.html">%s</a><a href="../index.html">All topics</a><a href="../search.html">Search</a>%s</nav>' % (
-            prev, topic, E(topic_title[topic]), nxt)
+        nav = ('<nav>%s<a href="../topics/%s.html">%s</a><a href="../repos/%s.html">%s</a><a href="../index.html">All topics</a>'
+               '<a href="../search.html">Search</a>%s</nav>' % (prev, topic, E(topic_title[topic]), slug(dom['repo']),
+                                                                E(dom['repo']), nxt))
         f0 = files[parts[0][0]]
-        body = ('<header><p class="brand">GLOBALGRID2050 / EXPLORE CODE</p>%s<h1>Section %d of %d: %s</h1>'
-                '<p>%s</p><p class="k">Cut %s. A copy for reading; the repository at the stated commit is the source.</p>'
-                '</header>%s<main><h2>In this section</h2><ol>%s</ol>%s</main>%s'
-                % (crumbs(topic, f0['repo'], posixpath.dirname(f0['path']) or '/', '../'), si, len(sections),
-                   E(topic_title[topic]), E(summary), stamp, nav, ''.join(toc), ''.join(blocks), nav))
-        site.write(sname(si), 'Explore Code %d: %s (%s)' % (si, ', '.join(repos[:2]), topic_title[topic]),
-                   summary, body, 1)
+        ess_link = None
+        if f0['essay']:
+            ess_link = '<a href="../%s#%s">%s</a>' % (sname(essay_home[f0['essay']['id']]), f0['essay']['id'], E(f0['essay']['title']))
+        elif f0['repo_essay']:
+            ess_link = '<a href="../repos/%s.html#%s">%s</a>' % (slug(f0['repo']), f0['repo_essay']['id'], E(f0['repo_essay']['title']))
+        essays_html = ''.join(essay_html(es) for es in essays_here if essay_home.get(es['id']) == si) + \
+            ''.join('<p class="prov">Written by people: <a href="../%s#%s">%s</a> (essay on this folder)</p>'
+                    % (sname(essay_home[es['id']]), es['id'], E(es['title'])) for es in essays_here if essay_home.get(es['id']) != si)
+        langs1 = langs.most_common(1)[0][0]
+        ld = {'@context': 'https://schema.org', '@type': 'SoftwareSourceCode', 'name': title, 'description': desc[:300],
+              'url': base + sname(si), 'codeRepository': 'https://github.com/Ventusltd/%s' % f0['repo'],
+              'programmingLanguage': langs1, 'author': ventus_org(), 'provider': ventus_org(),
+              'isPartOf': {'@type': 'WebSite', 'name': SITE, 'url': base}}
+        if lic_url(f0['repo']) and lic_of(f0['repo']) != 'none found':
+            ld['license'] = lic_url(f0['repo'])
+        body = ('<header><p class="brand">GLOBALGRID2050 / EXPLORE CODE</p>%s<h1>%s</h1><p class="syn">%s</p>'
+                '<p>%s Topic: %s. Section %d of %d.</p><p class="k">Cut %s. A copy for reading; the repository at the stated commit is the source.</p>'
+                '</header>%s<main>%s<h2>In this section</h2><ol>%s</ol>%s</main>%s'
+                % (crumbs(topic, f0['repo'], posixpath.dirname(f0['path']) or '/', '../', ess_link), E(title),
+                   E(dom['synopsis']), E(summary), E(topic_title[topic]), si, len(sections), stamp, nav, essays_html,
+                   ''.join(toc), ''.join(blocks), nav))
+        site.write(sname(si), '%s — %s' % (title, SITE), desc, body, 1, ld)
 
     # Repository pages
     by_repo = collections.defaultdict(list)
@@ -548,25 +1758,141 @@ def build(src, out, base, lo, hi, kuiper_tools):
     repo_files = collections.defaultdict(list)
     for fi, f in enumerate(files):
         repo_files[f['repo']].append(fi)
+
+    # Cross-repository use: other repositories' files that load this one's published data or code by URL
+    xref = collections.defaultdict(set)
+    XREF = re.compile(r'(?:ventusltd\.github\.io|raw\.githubusercontent\.com/ventusltd|cdn\.jsdelivr\.net/gh/ventusltd)/([\w.-]+)')
+    lower_repo = {r.lower(): r for r in metas}
+    for i, f in enumerate(files):
+        if 'ventusltd' in f['low']:
+            for m in set(XREF.findall(f['low'])):
+                r = lower_repo.get(m.rstrip('.'))
+                if r and r != f['repo']:
+                    xref[r].add(i)
+
+    def repo_story(r):
+        fis = repo_files[r]
+        verbs, objs, srcs = collections.Counter(), collections.Counter(), collections.Counter()
+        for fi in fis:
+            v, o, sr = files[fi].get('syn_parts', ('', [], []))
+            if v:
+                verbs[v] += 1
+            objs.update(set(o))
+            srcs.update(set(sr))
+        roles = collections.Counter(files[fi]['role'] for fi in fis)
+        top_o = [o for o, c in objs.most_common(5) if c >= 2] or [o for o, c in objs.most_common(3)]
+        ach = 'Across its %d file%s' % (len(fis), '' if len(fis) == 1 else 's')
+        vs = [v for v, c in verbs.most_common(3)]
+        ach += (', the code mostly %s.' % join_words(vs)) if vs else ':'
+        if top_o:
+            ach += ' Key elements: %s.' % join_words(top_o)
+        if srcs:
+            ach += ' Data sources: %s.' % join_words([x for x, c in srcs.most_common(4)])
+        ach += ' Main functions: %s.' % ', '.join('%s (%d files)' % (ROLE_TITLE[k].split(' (')[0].lower(), c)
+                                                 for k, c in roles.most_common(3))
+        users = xref.get(r, set())
+        inner = sum(1 for fi in fis if imported_by.get(fi))
+        why = []
+        if users:
+            ur = collections.Counter(files[i]['repo'] for i in users)
+            why.append('Loaded by URL from %d file%s in %d other repositor%s: %s.' % (
+                len(users), '' if len(users) == 1 else 's', len(ur), 'y' if len(ur) == 1 else 'ies',
+                join_words(['%s (%d)' % (x, c) for x, c in ur.most_common(5)])))
+        if inner:
+            most = sorted(fis, key=lambda fi: -len(imported_by.get(fi, [])))[:3]
+            why.append('%d of its files %s imported by other files in the repository; most used: %s.' % (
+                inner, 'is' if inner == 1 else 'are', join_words(['%s (%d)' % (files[fi]['title'], len(imported_by[fi])) for fi in most if imported_by.get(fi)])))
+        return ach, ' '.join(why), users
+
+    def descriptor(r, n=160):
+        root = metas[r]['readmes'].get('', ('', ''))[1]
+        if root:
+            m = re.match(r'(.{20,}?[.!?])(\s|$)', root)
+            return trim(m.group(1) if m else root, n)
+        fis = repo_files[r]
+        tops = collections.Counter(files[fi]['path'].split('/')[0] for fi in fis if '/' in files[fi]['path'])
+        roles = collections.Counter(files[fi]['role'] for fi in fis)
+        return trim('Code%s; mostly %s.' % (
+            (' in ' + join_words([humanise(t) or t for t, c in tops.most_common(3)])) if tops else '',
+            join_words([ROLE_TITLE[k].split(' (')[0].lower() for k, c in roles.most_common(2)])), n)
+
+    def lic_badges(r):
+        m = metas[r]
+        out = '<span class="lic">%s</span>' % E(m['license']) if m['license_file'] else '<span class="lic none">no licence found</span>'
+        return out + (' <span class="lic">CITATION</span>' if m['citation'] else '')
+
+    def lic_html(r, up):
+        m = metas[r]
+        lic = m['license']
+        if m['license_file']:
+            lic = '<a href="%s">%s</a> (from %s)' % (E(lic_url(r)), E(lic), E(m['license_file']))
+        else:
+            lic = '<span class="flag">none found</span> (no LICENSE file at the repository root)'
+        return 'Licence: %s · CITATION.cff: %s' % (lic, 'present' if m['citation'] else 'not found')
+
     for r, ms in by_repo.items():
+        meta = metas[r]
         folders = collections.defaultdict(list)
         for fi in repo_files[r]:
             folders[posixpath.dirname(files[fi]['path']) or '/'].append(fi)
         main_topic = collections.Counter(files[fi]['topic'] for fi in repo_files[r]).most_common(1)[0][0]
-        fl = ''.join('<h3>%s</h3><ul class="links">%s</ul>' % (
-            E(folder), ''.join('<li>%s%s</li>' % (flink(fi, '../'), (' · ' + E(files[fi]['cap'][:80])) if files[fi]['cap'] else '')
-                               for fi in fis)) for folder, fis in sorted(folders.items()))
+
+        def folder_block(folder, fis):
+            rd = meta['readmes'].get('' if folder == '/' else folder)
+            ctx = ('<p class="k">README: %s</p>' % E(rd[1])) if rd and rd[1] and folder != '/' else ''
+            return '<h3 id="d-%s">%s</h3>%s<ul>%s</ul>' % (
+                slug(folder), E(folder), ctx,
+                ''.join('<li>%s %s<br><span class="k">%s</span></li>' % (flink(fi, '../'), badge(files[fi]['role']),
+                                                                         E(files[fi]['synopsis'])) for fi in fis))
+        fl = ''.join(folder_block(folder, fis) for folder, fis in sorted(folders.items()))
         n_lines = sum(len(files[fi]['lines']) for fi in repo_files[r])
-        body = ('<header><p class="brand">GLOBALGRID2050 / EXPLORE CODE</p>%s<h1>%s</h1><p>%s lines of unique code in %d '
-                'files, across %d sections. <a href="https://github.com/Ventusltd/%s">Repository on GitHub</a>.</p></header>'
+        root = meta['readmes'].get('', ('', ''))
+        tier = ''
+        if (r, 'repo', '') in essays:
+            tier = essay_html(essays[(r, 'repo', '')])
+        elif root[1]:
+            tier = ('<p class="k">Descriptor above: the opening of <a href="https://github.com/Ventusltd/%s/blob/%s/%s">%s</a> '
+                    '(environment and domain context, readme_derived).</p>' % (E(r), meta['commit'], urllib.parse.quote(root[0]), E(root[0])))
+        ess_list = [es for k, es in sorted(essays.items()) if k[0] == r and k[1] != 'repo' and es['id'] in essay_home]
+        ess_html = ('<h2>Written by people</h2><ul>%s</ul>' % ''.join(
+            '<li><a href="../%s#%s">%s</a> · %s</li>' % (sname(essay_home[es['id']]), es['id'], E(es['title']), E(es['source']))
+            for es in ess_list)) if ess_list else ''
+        rt = repo_title(r)
+        n_entry = sum(1 for fi in repo_files[r] if files[fi]['entry'])
+        n_unr = sum(1 for fi in repo_files[r] if not files[fi]['reachable'])
+        syn = ('%s: %s lines of unique code in %d files.' % (rt, format(n_lines, ','), len(repo_files[r])) +
+               (' Published at %s.' % meta['pages'] if meta['pages'] else ''))
+        ach, why, users = repo_story(r)
+        users_html = ''
+        if users:
+            seen_u, links_u = set(), []
+            for i in sorted(users, key=lambda i: (files[i]['repo'], files[i]['title'])):
+                key = (files[i]['repo'], files[i]['title'])
+                if key not in seen_u and len(links_u) < 12:
+                    seen_u.add(key)
+                    si_, bi_ = first_section[i]
+                    links_u.append('<a href="../%s#f%d">%s / %s</a>' % (sname(si_), bi_, E(files[i]['repo']), E(files[i]['title'])))
+            users_html = '<p class="k">Used from: %s</p>' % ', '.join(links_u)
+        body = ('<header><p class="brand">GLOBALGRID2050 / EXPLORE CODE</p>%s<h1>%s</h1><p class="syn">%s</p>'
+                '<dl class="v"><dt>What it achieves</dt><dd>%s</dd><dt>Why it matters</dt><dd>%s</dd></dl>%s'
+                '<p class="k">%s</p>'
+                '<p>%s lines of unique code in %d files, across %d sections. %d entry points; %d files not reached from any '
+                'entry point (candidates for review, not deletion). <a href="https://github.com/Ventusltd/%s">Repository on '
+                'GitHub</a> at %s.%s</p></header>'
                 '<nav><a href="../index.html">All topics</a><a href="../topics/%s.html">%s</a><a href="../search.html">Search</a></nav>'
-                '<main><h2>Sections</h2><ul class="links">%s</ul><h2>Files by folder</h2>%s</main>'
-                % (crumbs(main_topic, r, None, '../'), E(r), format(n_lines, ','), len(repo_files[r]), len(ms), E(r),
-                   main_topic, E(topic_title[main_topic]),
-                   ''.join('<li><a href="../%s">Section %d</a> · %s</li>' % (sname(m['section']), m['section'], E(m['summary'][:120]))
+                '<main>%s%s<h2>Sections</h2><ul class="links">%s</ul><h2>Files by folder</h2>%s</main>'
+                % (crumbs(main_topic, r, None, '../'), E('%s (%s)' % (rt, r) if rt != r else r),
+                   E(root[1] or descriptor(r, 400)), E(ach),
+                   E(why) or 'No other repository was found loading it by URL, and no file inside it is imported by another.',
+                   users_html, lic_html(r, '../'),
+                   format(n_lines, ','), len(repo_files[r]), len(ms), n_entry, n_unr, E(r), meta['commit'][:12],
+                   (' Published at <a href="%s">%s</a>.' % (E(meta['pages']), E(meta['pages']))) if meta['pages'] else '',
+                   main_topic, E(topic_title[main_topic]), tier, ess_html,
+                   ''.join('<li><a href="../%s">%s</a> · section %d</li>' % (sname(m['section']), E(m['title']), m['section'])
                            for m in ms), fl))
-        site.write('repos/%s.html' % slug(r), '%s: code explained (Explore Code)' % r,
-                   'Every unique code file in the %s repository, by folder, with plain-English capabilities.' % r, body, 1)
+        desc = (root[1] or 'Every unique code file in the %s repository, by folder, with plain-English titles and synopses.' % r)
+        site.write('repos/%s.html' % slug(r), '%s (%s): code explained — %s' % (rt, r, SITE) if rt != r else
+                   '%s: code explained — %s' % (r, SITE), desc, body, 1)
 
     # Topic pages
     for k, t, d, _ in TOPIC_RX:
@@ -582,9 +1908,9 @@ def build(src, out, base, lo, hi, kuiper_tools):
                 % (crumbs(k, None, None, '../'), E(t), E(d), len(ms), format(sum(m['lines'] for m in ms), ','), len(rs),
                    ''.join('<li><a href="../repos/%s.html">%s</a> (%d files)</li>' % (slug(r), E(r), c) for r, c in rs.most_common()),
                    ''.join('<li>%s: %s</li>' % (flink(fi, '../'), E(c)) for fi, c in caps),
-                   ''.join('<li value="%d"><a href="../%s">Section %d</a> · %s</li>' % (m['section'], sname(m['section']), m['section'], E(m['summary']))
+                   ''.join('<li value="%d"><a href="../%s">%s</a> · %s</li>' % (m['section'], sname(m['section']), E(m['title']), E(m['summary']))
                            for m in ms)))
-        site.write('topics/%s.html' % k, '%s: GlobalGrid2050 code explained' % t, d, body, 1)
+        site.write('topics/%s.html' % k, '%s: GlobalGrid2050 code explained — %s' % (t, SITE), d, body, 1)
 
     # Words
     grouped = collections.OrderedDict()
@@ -593,22 +1919,36 @@ def build(src, out, base, lo, hi, kuiper_tools):
     pages = collections.defaultdict(list)
     for n, locs in grouped.items():
         pages[word_page_of(n)].append((n, locs))
+    wcrumb = '<p class="crumbs">Part of: <a href="../index.html">Explore Code</a> / <a href="index.html">Words A–Z</a></p>'
     for pg, entries in pages.items():
         tr = ''.join('<tr id="%s"><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>' % (
             slug(n), E(n), E(locs[0][1]),
             ' '.join(sorted({'<a href="../%s#f%d">%d</a>' % (sname(w[5]), w[6], w[5]) for w in locs})),
             ' · '.join(E(e['word']) for e in vedic.get(n, [])[:2] if len(n) >= 8 and re.search(r'[a-z][A-Z]', n))) for n, locs in entries)
-        body = ('<header><p class="brand">GLOBALGRID2050 / EXPLORE CODE / WORDS</p><h1>Words: %s</h1><p>Functions, classes and '
+        body = ('<header><p class="brand">GLOBALGRID2050 / EXPLORE CODE / WORDS</p>%s<h1>Words: %s</h1><p>Functions, classes and '
                 'workflows defined in the code. The numbers are sections; each opens at the defining file. VEDIC shows a curated '
                 'meaning where one exists.</p></header><nav><a href="index.html">Words A–Z</a><a href="../index.html">All topics</a>'
                 '<a href="../search.html">Search</a></nav><main><table><thead><tr><th>Word</th><th>Kind</th><th>Sections</th>'
-                '<th>VEDIC</th></tr></thead><tbody>%s</tbody></table></main>' % (E(pg), tr))
-        site.write('words/%s.html' % pg, 'Code words %s (Explore Code)' % pg, 'Defined functions and classes: %s.' % pg, body, 1)
-    body = ('<header><p class="brand">GLOBALGRID2050 / EXPLORE CODE</p><h1>Words A–Z</h1><p>%s distinct words naming %s '
+                '<th>VEDIC</th></tr></thead><tbody>%s</tbody></table></main>' % (wcrumb, E(pg), tr))
+        site.write('words/%s.html' % pg, 'Code words %s — %s' % (pg, SITE),
+                   'Defined functions and classes beginning %s: %s.' % (pg, ', '.join(n for n, l in entries[:8])), body, 1)
+    body = ('<header><p class="brand">GLOBALGRID2050 / EXPLORE CODE</p><p class="crumbs">Part of: <a href="../index.html">'
+            'Explore Code</a></p><h1>Words A–Z</h1><p>%s distinct words naming %s '
             'definitions.</p></header><nav><a href="../index.html">All topics</a><a href="../search.html">Search</a></nav><main><ul class="links">%s</ul></main>'
             % (format(len(grouped), ','), format(len(words), ','),
                ''.join('<li><a href="%s.html">%s</a> (%d)</li>' % (p, E(p), len(pages[p])) for p in sorted(pages))))
-    site.write('words/index.html', 'Code words A–Z (Explore Code)', 'Alphabetical dictionary of the code estate.', body, 1)
+    site.write('words/index.html', 'Code words A–Z — %s' % SITE, 'Alphabetical dictionary of the code estate.', body, 1)
+
+    # Licences, reachability
+    pub = sorted(by_repo, key=str.lower)
+    for r in pub:
+        if metas[r]['license'] == 'none found':
+            print('WARNING: %s: no LICENSE file found at the repository root' % r, file=sys.stderr)
+    lic_count = collections.Counter(metas[r]['license'] for r in pub)
+    n_entry = sum(1 for f in files if f['entry'])
+    n_reach = sum(1 for f in files if f['reachable'])
+    reach_line = 'Reachability: %d entry points, %d files reachable from them, %d files not reached (candidates for review, never deletion).' % (
+        n_entry, n_reach, len(files) - n_reach)
 
     # Index
     total = sum(len(f['lines']) for f in files)
@@ -616,20 +1956,73 @@ def build(src, out, base, lo, hi, kuiper_tools):
     tlist = ''.join('<li><a href="topics/%s.html"><strong>%s</strong></a>: %s (%d sections)</li>' % (
         k, E(t), E(d), sum(1 for m in section_meta if m['topic'] == k)) for k, t, d, _ in TOPIC_RX
         if any(m['topic'] == k for m in section_meta))
-    rlist = ''.join('<li><a href="repos/%s.html">%s</a> (%d sections)</li>' % (slug(r), E(r), len(ms))
-                    for r, ms in sorted(by_repo.items(), key=lambda x: x[0].lower()))
-    body = ('<header><p class="brand">GLOBALGRID2050</p><h1>Explore Code</h1><p>The open code behind GlobalGrid2050, built '
+    def repo_line(r):
+        rt = repo_title(r)
+        return '<li><a href="repos/%s.html"><strong>%s</strong></a>%s · %s · %d sections %s</li>' % (
+            slug(r), E(rt), (' <span class="k">(%s)</span>' % E(r)) if rt != r else '', E(descriptor(r)),
+            len(by_repo[r]), lic_badges(r))
+    core = [r for r in CORE_REPOS if r in by_repo]
+    support = collections.defaultdict(list)
+    for r in pub:
+        if r not in core:
+            support[collections.Counter(files[fi]['topic'] for fi in repo_files[r]).most_common(1)[0][0]].append(r)
+    rlist = ('<h2>Core production engines</h2><p class="k">Chosen by the owner (CORE_REPOS in build.py).</p><ul>%s</ul>'
+             '<h2>Supporting data, simulation and R&amp;D</h2>%s'
+             % (''.join(repo_line(r) for r in core),
+                ''.join('<h3>%s</h3><ul>%s</ul>' % (E(topic_title[k]), ''.join(repo_line(r) for r in support[k]))
+                        for k, *_x in TOPICS if support.get(k))))
+    azlist = ('<details><summary>All repositories A–Z (%d)</summary><ul class="links">%s</ul></details>'
+              % (len(pub), ''.join('<li><a href="repos/%s.html">%s</a> (%d sections)</li>' % (slug(r), E(r), len(by_repo[r])) for r in pub)))
+    role_n = collections.Counter(f['role'] for f in files)
+    legend = ''.join('<li>%s %s: %d files</li>' % (badge(k), E(t), role_n[k]) for k, t, c in ROLES)
+    ltable = ''.join('<tr><td><a href="repos/%s.html">%s</a></td><td>%s</td><td>%s</td><td>%s</td></tr>' % (
+        slug(r), E(r), E(metas[r]['license']) if metas[r]['license_file'] else '<span class="flag">none found</span>',
+        E(metas[r]['license_file'] or '—'), 'yes' if metas[r]['citation'] else 'no') for r in pub)
+    about = ('<h2>About this estate</h2><p>Ventus Ltd states its purpose for Explore Code as follows. It is a plain-English '
+             'translation layer and dependency map, so that people who do not use GitHub (energy professionals, planners, '
+             'landowners, procurement teams) and AI agents can read, search and understand this domain engineering code '
+             'without cloning each repository. Ventus Ltd describes the code volume as the byproduct of rapid, ground-up '
+             'application iteration and fine-tuning, and this map as the first step before dead-code distillation and '
+             'functional visualisation.</p><p>In Ventus Ltd\'s words, modelling the full upstream TSO/DNO network '
+             '(gridatlas, 132kV, data-interconnectors) provides upstream engineering foresight, while its commercial '
+             'execution is deliberately bounded to HV materials procurement and inside-the-fence electrical and civil design '
+             'below 33kV. Its on-road and off-road SatNav work (satnav, lidar, soil) starts from the observation, as Ventus '
+             'Ltd puts it, that about 92% of the UK landmass is off-road private land while roads and homes cover about 8%, '
+             'and that standard SatNavs fail at the farm gate: using open utility coordinates (for example UK Power Networks\' '
+             'secondary 11kV/400V substations), it aims to bridge the public road network to exact off-road coordinates, '
+             'access gates, terrain slope (LiDAR), ground-bearing limits (soil) and overhead or buried electrical hazards.</p>')
+    body = ('<header><p class="brand">GLOBALGRID2050</p><p class="crumbs">Part of: <a href="https://globalgrid2050.com/">'
+            'GlobalGrid2050</a></p><h1>Explore Code</h1><p>The open code behind GlobalGrid2050, built '
             'for the energy transition, explained in plain English and readable by people and AI agents. %s lines of unique '
-            'code from %d public repositories in %d sections, grouped by what the code is for. Each file carries a short '
-            'statement of what it does, what it uses and what uses it, and a link to the exact lines on GitHub.</p>'
-            '<p class="k">Cut %s. Left out: %s. Companion to <a href="https://globalgrid2050.com/kuiper/">Kuiper</a>.</p></header>'
-            '<nav><a href="https://globalgrid2050.com/">GlobalGrid2050</a><a href="search.html">Search all code</a>'
-            '<a href="words/index.html">Words A–Z</a><a href="llms.txt">llms.txt</a></nav>'
-            '<main><h2>Start with a topic</h2><ul>%s</ul><h2>Repositories</h2><ul class="links">%s</ul></main>'
-            % (format(total, ','), len(by_repo), len(sections), stamp, E(lefts), tlist, rlist))
+            'code from %d public repositories in %d sections, grouped by what the code is for. Each file carries a plain-English '
+            'title and synopsis, what it achieves, why it matters (what uses it), and a link to the exact lines on GitHub.</p>'
+            '<p class="syn">Ventus Ltd states that this estate is for engineers, developers, procurement teams, landowners and '
+            'planners, and AI agents who need to read the code without cloning it. In its words, it bridges upstream GB grid '
+            'topology (the TSO/DNO network) with sub-33kV inside-the-fence site design, HV materials procurement, and on-road '
+            'and off-road field SatNav.</p>'
+            '<p class="k">Cut %s. Left out: %s. %s Companion to <a href="https://globalgrid2050.com/kuiper/">Kuiper</a>.</p></header>'
+            '<nav><a href="https://globalgrid2050.com/">GlobalGrid2050</a><a href="visual/index.html">Visualiser</a><a href="search.html">Search all code</a>'
+            '<a href="words/index.html">Words A–Z</a><a href="llms.txt">llms.txt</a><a href="build_graph.json">build_graph.json</a></nav>'
+            '<main><h2>Start with a topic</h2><ul>%s</ul>%s<h2>Colours: what each file does</h2><p>Each file block on a '
+            'section page has a coloured stripe and badge for its function, decided by fixed rules from its names, '
+            'definitions and calls. The State line names where "What it achieves" came from: comment (the file\'s own '
+            'comment), code (a VEDIC meaning matched by function name), readme (file name plus a README sentence naming it) '
+            'or name (the file name alone).</p><ul class="links">%s</ul>%s'
+            '<h2>Licences</h2><p>Detected from each repository\'s own LICENSE file; code is under each repository\'s own '
+            'licence.</p><table><thead><tr><th>Repository</th><th>Licence</th><th>File</th><th>CITATION.cff</th></tr></thead>'
+            '<tbody>%s</tbody></table>%s</main>'
+            % (format(total, ','), len(by_repo), len(sections), stamp, E(lefts), E(reach_line), tlist, rlist, legend, about,
+               ltable, azlist))
+    ld = {'@context': 'https://schema.org', '@graph': [
+        {'@type': 'WebSite', '@id': base + '#site', 'name': SITE, 'url': base, 'publisher': ventus_org(), 'author': ventus_org(),
+         'potentialAction': {'@type': 'SearchAction', 'target': base + 'search.html'}},
+        {'@type': 'CollectionPage', 'name': 'Explore Code', 'url': base + 'index.html', 'isPartOf': {'@id': base + '#site'},
+         'about': 'Open energy-transition code from public Ventusltd repositories', 'author': ventus_org(),
+         'hasPart': [{'@type': 'CollectionPage', 'name': t, 'url': base + 'topics/%s.html' % k} for k, t, d, _ in TOPIC_RX
+                     if any(m['topic'] == k for m in section_meta)]}]}
     site.write('index.html', 'Explore Code: GlobalGrid2050 open energy-transition code, explained',
                'The open code behind GlobalGrid2050 in plain English: cables, solar and storage, grid networks, maps, '
-               'markets and AI agents, readable by people and AI.', body, 0)
+               'markets and AI agents, readable by people and AI.', body, 0, ld)
 
     # Search (DuckDB in the browser over code.parquet)
     search_js = r"""
@@ -648,7 +2041,7 @@ res.innerHTML=r.map(x=>`<li><a href="s/${String(x.section).padStart(WIDTH,'0')}.
 st.textContent=r.length+(r.length==300?'+':'')+' matches'}catch(err){st.textContent='Search failed: '+err.message}}
 document.getElementById('f').onsubmit=run;
 """
-    body = ('<header><p class="brand">GLOBALGRID2050 / EXPLORE CODE</p><p class="crumbs"><a href="index.html">Explore Code</a> › Search</p>'
+    body = ('<header><p class="brand">GLOBALGRID2050 / EXPLORE CODE</p><p class="crumbs">Part of: <a href="index.html">Explore Code</a> / Search</p>'
             '<h1>Search all code</h1><p>Searches every line of the %s with DuckDB running in your browser, reading the '
             '<a href="data/code.parquet">code.parquet</a> table (%s). The first search downloads the text column once.</p></header>'
             '<nav><a href="index.html">All topics</a><a href="words/index.html">Words A–Z</a></nav><main>'
@@ -657,33 +2050,82 @@ document.getElementById('f').onsubmit=run;
             'Browse by <a href="index.html">topic</a> or <a href="words/index.html">word</a> instead.</noscript></main>'
             '<script type="module">const NLINES=%s,WIDTH=%d;%s</script>'
             % (format(total, ',') + ' lines', 'about 16 MB', json.dumps(format(total, ',')), width, search_js))
-    site.write('search.html', 'Search the GlobalGrid2050 code', 'Full-text search over every line of the code estate.', body, 0)
+    site.write('search.html', 'Search the GlobalGrid2050 code — %s' % SITE, 'Full-text search over every line of the code estate.', body, 0)
 
     # Tables
     write_parquet(out, files, sections, section_meta, words, code_rows, stamp, topic_title)
 
-    # Crawl aids
-    urls = ['index.html', 'search.html', 'words/index.html'] + ['topics/%s.html' % k for k, *_ in TOPICS
+    # Machine-readable graph (GRAPH-CONTRACT.md)
+    graph = {
+        'schema': 'explore-build-graph-v1', 'cut': stamp, 'base': base,
+        'roles': [{'id': k, 'title': t, 'colour': c} for k, t, c in ROLES],
+        'topics': [{'id': k, 'title': t, 'sections': sum(1 for m in section_meta if m['topic'] == k)} for k, t, d, _ in TOPIC_RX
+                   if any(m['topic'] == k for m in section_meta)],
+        'repos': [{'repo': r, 'commit': metas[r]['commit'], 'license': metas[r]['license'],
+                   'license_file': metas[r]['license_file'], 'citation': metas[r]['citation'],
+                   'readme_summary': metas[r]['readmes'].get('', ('', ''))[1]} for r in pub],
+        'sections': [{'section': m['section'], 'url': sname(m['section']), 'topic': m['topic'], 'repos': m['repos'],
+                      'lines': m['lines'], 'title': m['title']} for m in section_meta],
+        'files': [{
+            'id': i, 'repo': f['repo'], 'path': f['path'],
+            'folder_hierarchy': [f['repo']] + f['path'].split('/')[:-1],
+            'lang': LANG.get(ext(f['path']), ext(f['path']).upper() or 'text'), 'lines': len(f['lines']),
+            'section': first_section[i][0], 'block': first_section[i][1], 'title': f['title'],
+            'synopsis': f['synopsis'], 'achieves': f['achieves'], 'achieves_provenance': f['achieves_src'], 'why': f['why'], 'context': f['context'],
+            'essay_status': f['essay_status'], 'stage': f['stage'], 'role': f['role'], 'pattern': f['pattern'],
+            'entry': f['entry'], 'reachable': f['reachable'], 'kind': f['kind'], 'name_words': f['name_words'],
+            'imports': f['links'], 'imports_external': f['ext_imports'], 'dependents': imported_by.get(i, []),
+            'defines': [n for n, k, ln in f['defs'] if not leaks(n)][:30], 'pure': not f['effects'],
+        } for i, f in enumerate(files)],
+    }
+    with open(os.path.join(out, 'build_graph.json'), 'w', encoding='utf-8') as fh:
+        json.dump(graph, fh, ensure_ascii=False, separators=(',', ':'))
+
+    # Crawl aids: sitemap index of an "essays" sitemap (hubs) and a "code" sitemap (sections)
+    hubs = ['index.html', 'search.html', 'words/index.html'] + ['topics/%s.html' % k for k, *_ in TOPICS
                                                                 if any(m['topic'] == k for m in section_meta)] + \
-           ['repos/%s.html' % slug(r) for r in by_repo] + [sname(i) for i in range(1, len(sections) + 1)] + \
-           ['words/%s.html' % p for p in sorted(pages)]
+           ['repos/%s.html' % slug(r) for r in pub] + ['words/%s.html' % p for p in sorted(pages)]
+    code = [sname(i) for i in range(1, len(sections) + 1)]
+    lastmod = stamp[:10]
+    for name, urls in (('sitemap-essays.xml', hubs), ('sitemap-code.xml', code)):
+        with open(os.path.join(out, name), 'w') as fh:
+            fh.write('<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
+                     + ''.join('<url><loc>%s%s</loc><lastmod>%s</lastmod></url>\n' % (base, E(u), lastmod) for u in urls)
+                     + '</urlset>\n')
     with open(os.path.join(out, 'sitemap.xml'), 'w') as fh:
-        fh.write('<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
-                 + ''.join('<url><loc>%s%s</loc></url>\n' % (base, u) for u in urls) + '</urlset>\n')
+        fh.write('<?xml version="1.0" encoding="UTF-8"?>\n<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
+                 + ''.join('<sitemap><loc>%s%s</loc><lastmod>%s</lastmod></sitemap>\n' % (base, n, lastmod)
+                           for n in ('sitemap-essays.xml', 'sitemap-code.xml')) + '</sitemapindex>\n')
+    with open(os.path.join(out, 'robots-sitemaps.txt'), 'w') as fh:
+        fh.write(''.join('Sitemap: %s%s\n' % (base, n) for n in ('sitemap.xml', 'sitemap-essays.xml', 'sitemap-code.xml')))
     with open(os.path.join(out, 'llms.txt'), 'w') as fh:
-        fh.write('# GlobalGrid2050 Explore Code\n\n> The open code behind GlobalGrid2050, for the energy transition: %s lines of '
+        fh.write('# GlobalGrid2050 Explore Code\n\nAttribution: %s. Source repositories: https://github.com/Ventusltd '
+                 '(%d public repositories, each read at its HEAD commit). Licences are per repository (see Licences below '
+                 'and each repository\'s LICENSE file). Cut %s.\n\n'
+                 '> The open code behind GlobalGrid2050, for the energy transition: %s lines of '
                  'unique code from %d public Ventusltd repositories, in %d static pages with the code as plain text. Each file '
-                 'has a plain-English statement (capability, uses, used by, produces) and is keyed repo@commit path:from-to with '
-                 'its blob SHA. Cut %s.\n\n## Topics\n\n%s\n## Data\n\n- Parquet for DuckDB: %sdata/code.parquet (every line), '
-                 '%sdata/files.parquet, %sdata/sections.parquet, %sdata/words.parquet\n- Sitemap: %ssitemap.xml\n\n## Sections\n\n%s'
-                 % (format(total, ','), len(by_repo), len(sections), stamp,
+                 'has a plain-English title, synopsis and statement (what it achieves, why it matters, uses, used by, produces) '
+                 'and is keyed repo@commit path:from-to with its blob SHA.\n\n%s\n\n## Topics\n\n%s\n## Data\n\n'
+                 '- Parquet for DuckDB: %sdata/code.parquet (every line), %sdata/files.parquet, %sdata/sections.parquet, '
+                 '%sdata/words.parquet\n- Graph (files, imports, dependents, roles, stages): %sbuild_graph.json\n'
+                 '- Sitemap index: %ssitemap.xml\n\n## Licences\n\n%s\n## Sections\n\n%s'
+                 % (AUTHOR, len(pub), stamp, format(total, ','), len(by_repo), len(sections), reach_line,
                     ''.join('- [%s](%stopics/%s.html): %s\n' % (t, base, k, d) for k, t, d, _ in TOPIC_RX
                             if any(m['topic'] == k for m in section_meta)),
-                    base, base, base, base, base,
-                    ''.join('- [Section %d](%s%s): %s\n' % (m['section'], base, sname(m['section']), m['summary'])
+                    base, base, base, base, base, base,
+                    ''.join('- %s: %s%s\n' % (r, metas[r]['license'], ' (CITATION.cff)' if metas[r]['citation'] else '') for r in pub),
+                    ''.join('- [Section %d: %s](%s%s): %s\n' % (m['section'], m['title'], base, sname(m['section']), m['synopsis'])
                             for m in section_meta)))
+    dup = sum(c - 1 for c in site.titles.values() if c > 1)
     print('%s lines, %d files, %d sections, %d repositories, %d words; left out: %s'
           % (format(total, ','), len(files), len(sections), len(by_repo), len(words), lefts))
+    print('Licences: %s' % ', '.join('%s %d' % (k, v) for k, v in lic_count.most_common()))
+    print('Context: %d files with README context, %d with human essays; %d duplicate page titles'
+          % (sum(1 for f in files if f['context']), sum(1 for f in files if f['essay_status'] == 'human'), dup))
+    print(reach_line)
+    return {'files': len(files), 'sections': len(sections), 'readme_context': sum(1 for f in files if f['context']),
+            'licences': {r: metas[r]['license'] for r in pub}, 'entry': n_entry, 'reachable': n_reach,
+            'duplicate_titles': dup}
 
 
 def word_page_of(n):
@@ -729,8 +2171,10 @@ def main():
     ap.add_argument('--min', type=int, default=350)
     ap.add_argument('--max', type=int, default=700)
     ap.add_argument('--kuiper-tools', default='', help='kuiper-belt/tools, for the non-public digest check')
+    ap.add_argument('--essays', default=os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'essays'),
+                    help='Tier 1 human essays folder (default: essays/ in this repository)')
     a = ap.parse_args()
-    build(a.src, a.out, a.base.rstrip('/') + '/', a.min, a.max, a.kuiper_tools)
+    build(a.src, a.out, a.base.rstrip('/') + '/', a.min, a.max, a.kuiper_tools, a.essays)
 
 
 if __name__ == '__main__':
