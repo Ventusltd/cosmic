@@ -8,7 +8,7 @@ Run: python3 -m pytest -q tools/explore/theme/test_pilot_browser.py
 """
 from __future__ import annotations
 
-import functools, http.server, importlib.util, os, shutil, socketserver, tempfile, threading
+import functools, http.server, importlib.util, json, os, shutil, socketserver, tempfile, threading
 from pathlib import Path
 
 import pytest
@@ -16,6 +16,7 @@ import pytest
 HERE = Path(__file__).resolve().parent
 SHOTS = Path(os.environ.get('PILOT_SHOTS', '/tmp/vk/pilot200/shots'))
 MOD_NAMES = sorted(p.stem[6:] for p in HERE.glob('pilot-*.js'))
+ORIGIN = (52.2053, 0.1218)
 CONTRACT_MEMBERS = ('cam', 'camLL', 'flyTo', 'stop', 'onFrame', 'on', 'off', 'emit', 'ready', 'module', 'modules',
                     'addLayer', 'removeLayer', 'layer', 'layers', 'setLayerVisible', 'registerMode', 'setMode', 'mode',
                     'hud', 'panel', 'openPanel', 'closePanel', 'card', 'note', 'esc', 'credit', 'toLatLon', 'fromLatLon',
@@ -46,6 +47,10 @@ def served():
     (tmp / 'index.html').write_text('<!doctype html><title>Explore Code</title><p>hub</p>')
     (tmp / 'favicon.ico').write_bytes(b'')
     (tmp / 'theme' / 'play-index.json').write_text('{}')
+    # REPD fixture for the vicinity query-contract tests: one project ~1 km north of ORIGIN (not real data; test only)
+    (tmp / 'pilot' / 'repd-fixture.json').write_text(json.dumps({'schema': 'gridatlas.browser-registry.v1', 'generation': 'test', 'source': {'dataset': 'test fixture'},
+        'records': [{'repd_ref': 'T1', 'name': 'Fixture project', 'technology': 'solar', 'status': 'operational', 'capacity_mw': 5,
+                     'latitude': ORIGIN[0] + 0.009, 'longitude': ORIGIN[1]}]}))
     handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(tmp))
     handler.log_message = lambda *a, **k: None
     srv = socketserver.ThreadingTCPServer(('127.0.0.1', 0), handler)
@@ -165,4 +170,34 @@ def test_module_smoke(served, browser, name):
     assert sw <= iw
     assert not errs, errs
     assert not ext, ext[:5]
+    ctx.close()
+
+
+def test_vicinity_query_contract_states(served, browser):
+    """Review finding 1: radius in metres end to end; loaded / empty / error / timeout are distinct and shown."""
+    ctx = browser.new_context(viewport={'width': 390, 'height': 844}, has_touch=True)
+    pg = ctx.new_page()
+    pg.route('**/*', lambda r: r.continue_() if r.request.url.startswith('http://127.0.0.1') else r.abort())
+    pg.goto(served + '?repdsrc=repd-fixture.json', wait_until='load')
+    pg.wait_for_timeout(800)
+    if not pg.evaluate('!!(window.PILOT && PILOT.vicinity && PILOT.layer && PILOT.layer("repd"))'):
+        ctx.close(); pytest.skip('vicinity or repd module not shipped')
+    pg.evaluate('PILOT.layer("repd")._api.load()')
+    lat, lon = ORIGIN
+    # 1) a project 1 km away in a 10 km search is found
+    r = pg.evaluate(f'PILOT.vicinity.deploy({lat}, {lon}, {{radiusKm: 10}}).then(x => ({{st: x.repd.status, n: x.repd.model && x.repd.model.count, km: x.repd.model && x.repd.model.rows[0] && x.repd.model.rows[0].km, ukpn: x.ukpn.status}}))')
+    assert r['st'] == 'ok' and r['n'] == 1 and 0.9 < r['km'] < 1.1, r
+    # 3) a failed fetch (UKPN archive unreachable) is an error, never "0 found"
+    assert r['ukpn'] == 'error', r
+    pg.evaluate('PILOT.openPanel && PILOT.openPanel("vicinity")')
+    pg.evaluate('document.querySelector(".p-vicinity-tab[data-tab=ukpn]") && document.querySelector(".p-vicinity-tab[data-tab=ukpn]").click()')
+    txt = pg.evaluate('(document.querySelector(".p-vicinity-list") || {}).textContent || ""')
+    assert 'not the same as none nearby' in txt, txt
+    # 2) an empty success says the data loaded
+    r = pg.evaluate('PILOT.vicinity.deploy(57.5, -4.5, {radiusKm: 10}).then(x => ({st: x.repd.status, n: x.repd.model && x.repd.model.count}))')
+    assert r == {'st': 'ok', 'n': 0}, r
+    # 4) a delayed reply is a timeout, not an empty result
+    pg.evaluate("""(() => { const o = PILOT.emit; PILOT.emit = function (n, d) { if (n === 'repd:query') { setTimeout(() => o.call(PILOT, n, d), 3000); return; } return o.apply(PILOT, arguments); }; })()""")
+    r = pg.evaluate(f'PILOT.vicinity.deploy({lat}, {lon}, {{radiusKm: 10}}).then(x => x.repd.status)')
+    assert r == 'timeout', r
     ctx.close()

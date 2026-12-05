@@ -496,8 +496,13 @@
   // ---- events for other modules (W07 vicinity, W09 nav): no extra globals
   P.on('grid:query', function (d) {
     if (!d || typeof d.reply !== 'function') return;
-    load('subs').then(function () { d.reply(nearest(d.lat, d.lon, d.n || 10, d.minKv || 0).map(function (o) { return { name: o.name, operator: o.operator, kv: o.kv, voltage: o.voltage, lat: o.lat, lon: o.lon, d: o.d }; })); },
-      function () { d.reply([]); });
+    // query contract v2: optional radius in metres (d.radiusM / d.maxM); failures reply with meta.state 'error'
+    var n = d.n || 10, rM = +d.radiusM || +d.maxM || 0;
+    load('subs').then(function () {
+      var got = nearest(d.lat, d.lon, n, d.minKv || 0);
+      var list = got.filter(function (o) { return !rM || o.d <= rM; });
+      d.reply(list.map(function (o) { return { name: o.name, operator: o.operator, kv: o.kv, voltage: o.voltage, lat: o.lat, lon: o.lon, d: o.d }; }), { loaded: true, state: 'ok', capped: got.length >= n && list.length === got.length, radiusM: rM });
+    }, function (e) { d.reply([], { loaded: false, state: 'error', error: String(e && e.message || e) }); });
   });
 
   // ---- wire up

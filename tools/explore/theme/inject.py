@@ -73,11 +73,29 @@ def pilot_modules(here: Path = HERE) -> list[tuple[str, str]]:
 
 
 def pilot_module_html(page: str, here: Path = HERE) -> str:
-    """Fill the module markers with tags (cache-busted by content hash); also version pilot.css / pilot.js."""
+    """Cache-bust the module tags written literally in pilot.html (so Explore Code's build sees the edges), drop a
+    tag whose file is missing, and add after the markers only modules found on disk but not tagged. Also versions
+    pilot.css / pilot.js."""
     mods = pilot_modules(here)
-    css = ''.join(f'<link rel="stylesheet" href="pilot-{n}.css?v={_ver(here / f"pilot-{n}.css")}">' for n, e in mods if e == 'css')
-    js = ''.join(f'<script src="pilot-{n}.js?v={_ver(here / f"pilot-{n}.js")}"></script>' for n, e in mods if e == 'js')
-    page = page.replace(PILOT_CSS_MARK, PILOT_CSS_MARK + css, 1).replace(PILOT_JS_MARK, PILOT_JS_MARK + js, 1)
+    have = {(n, e) for n, e in mods}
+    tag_re = re.compile(r'<link rel="stylesheet" href="pilot-([a-z0-9]+)\.css">|<script src="pilot-([a-z0-9]+)\.js"></script>\n?')
+    tagged = set()
+
+    def bust(m):
+        n, e = (m.group(1), 'css') if m.group(1) else (m.group(2), 'js')
+        if (n, e) not in have:
+            return ''
+        tagged.add((n, e))
+        v = _ver(here / f'pilot-{n}.{e}')
+        return (f'<link rel="stylesheet" href="pilot-{n}.css?v={v}">' if e == 'css'
+                else f'<script src="pilot-{n}.js?v={v}"></script>' + ('\n' if m.group(0).endswith('\n') else ''))
+    page = tag_re.sub(bust, page)
+    css = ''.join(f'<link rel="stylesheet" href="pilot-{n}.css?v={_ver(here / f"pilot-{n}.css")}">' for n, e in mods if e == 'css' and (n, e) not in tagged)
+    js = ''.join(f'<script src="pilot-{n}.js?v={_ver(here / f"pilot-{n}.js")}"></script>' for n, e in mods if e == 'js' and (n, e) not in tagged)
+    if css:
+        page = page.replace(PILOT_CSS_MARK, PILOT_CSS_MARK + css, 1)
+    if js:
+        page = page.replace(PILOT_JS_MARK, PILOT_JS_MARK + js, 1)
     for core in ('pilot.css', 'pilot.js'):
         if (here / core).is_file():
             page = re.sub(r'((?:href|src)=")' + re.escape(core) + '"', r'\g<1>' + core + '?v=' + _ver(here / core) + '"', page, count=1)

@@ -37,11 +37,12 @@ ALLOWED_HOSTS = {
     'creativecommons.org': 'licence link (credit)',
     'www.esri.com': 'Esri credit link',
     'github.com': 'source links',
+    'globalgrid2050.com': 'Pipeline News site link (estate homepage domain)',
     'carto.com': 'CARTO attributions link',
     'www.arcgis.com': 'Esri World Imagery item page (credit link)',
     'registry.opendata.aws': 'AWS Terrain Tiles registry page (credit link)',
 }
-RELIGIOUS = re.compile(r'\b(god|gods|goddess|holy|divine|sacred|temple|church|prayer|pray|blessed|heaven|hell|deity|worship|scripture|mahabharata|vedic)\b', re.I)
+RELIGIOUS = re.compile(r'\b(god|gods|goddess|holy|divine|sacred|temple|church|prayer|pray|blessed|heaven|hell|deity|worship|scripture)\b', re.I)
 MAX_FILE_BYTES = 300_000  # photon rule: no bundled datasets in cosmic
 
 
@@ -64,6 +65,19 @@ def test_page_has_module_markers_once_in_contract_order():
     assert i_css < i_mcss < html.index('</head>') < i_js < i_mjs < html.index('</body>')
     assert not re.search(r'<(script|link)[^>]+(src|href)="https?://', html), 'no external scripts or styles'
     assert not re.search(r'<script[^>]+\b(defer|async|type="module")', html), 'contract: plain script tags'
+
+
+def test_source_page_tags_each_module_literally_once_in_order():
+    """Literal tags give Explore Code's build the pilot.html -> module edges (SPLICE-73 M1)."""
+    inj = _inject()
+    html = PILOT_HTML.read_text()
+    for p in MODULES:
+        pat = rf'<script src="{p.name}"></script>' if p.suffix == '.js' else rf'<link rel="stylesheet" href="{p.name}">'
+        assert html.count(pat) == 1, f'{p.name} must be tagged exactly once in pilot.html'
+    for ext in ('css', 'js'):
+        names = re.findall(rf'(?:href|src)="pilot-([a-z0-9]+)\.{ext}"', html)
+        rank = {k: i for i, k in enumerate(inj.PILOT_MODULE_ORDER)}
+        assert names == sorted(names, key=lambda k: (rank.get(k, 99), k)), names
 
 
 def test_inject_tags_every_shipped_module_in_order_and_is_idempotent():

@@ -505,9 +505,13 @@
     // Other modules (vicinity, nav) ask for nearest secondaries without touching our internals.
     P.on('ukpn:query', function (q) {
       if (!q || typeof q.reply !== 'function') return;
+      // query contract v2: radius in metres as q.radiusM (q.maxM accepted); failures reply with meta.state 'error'
+      if (P.offline) { q.reply([], { loaded: false, state: 'error', error: 'offline' }); return; }
+      var n = Math.min(200, q.n || 10), rM = +q.radiusM || +q.maxM || 0;
       load().then(function () {
-        q.reply(near(+q.lat, +q.lon, Math.min(200, q.n || 10), q.maxM || 0).map(function (r) { var s = site(r.i); s.m = r.m; delete s.i; return s; }));
-      }, function (err) { q.reply([], String(err && err.message || err)); });
+        var got = near(+q.lat, +q.lon, n, rM);
+        q.reply(got.map(function (r) { var s = site(r.i); s.m = r.m; delete s.i; return s; }), { loaded: true, state: 'ok', capped: got.length >= n, radiusM: rM });
+      }, function (err) { q.reply([], { loaded: false, state: 'error', error: String(err && err.message || err) }); });
     });
     P.on('arrive', function () { refreshNear(true); if (ui && ui.input && !ui.input.value) renderList(); });
     P.on('panel', function (p) { if (p && p.name === 'ukpn' && p.open) load().then(renderList, function () {}); });

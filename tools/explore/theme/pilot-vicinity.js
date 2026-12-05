@@ -153,17 +153,28 @@
 
   var LIMIT = 30, REPD_MAX_KM = 40, WAIT_MS = 1500;
   // the result model for one kind: up to 30 nearest within the radius (REPD capped at 40 km as GridAtlas)
-  function model(kind, items, lat, lon, rKm) {
+  // capped: the source returned a full page (LIMIT) so more may exist; count is then "at least", never a total.
+  function model(kind, items, lat, lon, rKm, capped) {
     var maxKm = kind === 'repd' ? Math.min(rKm, REPD_MAX_KM) : rKm;
     var all = nearest(dedupe(items), lat, lon, { limit: Infinity, maxKm: maxKm });
-    return { kind: kind, count: all.length, maxKm: maxKm, rows: all.slice(0, LIMIT) };
+    return { kind: kind, count: Math.min(all.length, LIMIT), capped: !!capped || all.length > LIMIT, maxKm: maxKm, rows: all.slice(0, LIMIT) };
+  }
+  // Query contract (v2, CONTRACT.md section 12): every <kind>:query carries radiusM in metres; reply(list, meta) where
+  // meta.state is 'ok' | 'notloaded' | 'error' (meta.error text). A bare string meta is read as an error.
+  function replyState(answered, list, meta) {
+    if (!answered) return meta && meta.timeout ? 'timeout' : 'absent';
+    if (typeof meta === 'string') return 'error';
+    meta = meta || {};
+    if (meta.state === 'error' || meta.error) return 'error';
+    if (meta.loaded === false || meta.state === 'notloaded') return 'notloaded';
+    return 'ok';
   }
 
   var core = {
     EARTH_RADIUS_KM: EARTH_RADIUS_KM, distanceKm: distanceKm, destinationPoint: destinationPoint, initialBearingDeg: initialBearingDeg,
     destinationCirclePoints: destinationCirclePoints, circleVertexCount: circleVertexCount, nearest: nearest, radiusKm: radiusKm,
     compass: compass, fmtKm: fmtKm, fmtDistBrg: fmtDistBrg, fmtBearing: fmtBearing, validPoint: validPoint, parseLatLon: parseLatLon, kvList: kvList,
-    parseSubs: parseSubs, normItem: normItem, dedupe: dedupe, model: model, bandColour: bandColour, LIMIT: LIMIT, WAIT_MS: WAIT_MS
+    parseSubs: parseSubs, normItem: normItem, dedupe: dedupe, model: model, replyState: replyState, bandColour: bandColour, LIMIT: LIMIT, WAIT_MS: WAIT_MS
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = core;
 
@@ -197,11 +208,16 @@
   function ask(kind, lat, lon, rKm) {
     return new Promise(function (resolve) {
       var done = false, timer = null;
-      function finish(list, meta) { if (done) return; done = true; if (timer) clearTimeout(timer); resolve({ answered: !!list, list: list || [], meta: meta || {} }); }
+      function finish(list, meta) {
+        if (done) return; done = true; if (timer) clearTimeout(timer);
+        var answered = !!list, st = replyState(answered, list, meta);
+        resolve({ answered: answered, state: st, list: list || [], error: typeof meta === 'string' ? meta : (meta && meta.error) || '' });
+      }
       if (!hasModule(kind)) return finish(null);
-      timer = setTimeout(function () { finish(null, { late: true }); }, WAIT_MS);
-      try { P.emit(kind + ':query', { lat: lat, lon: lon, n: LIMIT, maxKm: rKm, radius: rKm, minKv: 0, reply: function (list, meta) { finish(Array.isArray(list) ? list : [], meta); } }); }
-      catch (e) { finish(null, { error: String(e && e.message || e) }); }
+      timer = setTimeout(function () { finish(null, { timeout: true }); }, WAIT_MS);
+      var rM = rKm * 1000;
+      try { P.emit(kind + ':query', { lat: lat, lon: lon, n: LIMIT, radiusM: rM, maxM: rM, minKv: 0, reply: function (list, meta) { finish(Array.isArray(list) ? list : [], meta); } }); }
+      catch (e) { finish([], { state: 'error', error: String(e && e.message || e) }); }
     });
   }
   function gather(lat, lon, rKm) {
@@ -209,17 +225,16 @@
       var out = {};
       return Promise.all(KINDS.map(function (k, i) {
         var a = ans[i];
-        var answeredWithData = a.answered && a.list.length;
+        var answeredWithData = a.state === 'ok' && a.list.length;
         if (k === 'grid' && !answeredWithData) {   // fallback: stream the substations once
           return loadSubs().then(function (subs) {
             out.grid = { status: 'ok', via: 'fallback', model: model('grid', subs.map(function (s) { return { kind: 'grid', name: s.name, kv: s.kv, lat: s.lat, lon: s.lon, id: s.id, sub: s.operator, credit: SUBS_CREDIT }; }), lat, lon, rKm) };
             if (P.credit) P.credit('vicinity-subs', SUBS_CREDIT);
           }, function (e) { out.grid = { status: P.offline ? 'offline' : 'failed', error: String(e && e.message || e) }; });
         }
-        if (!a.answered) { out[k] = { status: 'absent' }; return null; }
-        if (a.meta && a.meta.loaded === false) { out[k] = { status: 'notloaded' }; return null; }
+        if (a.state !== 'ok') { out[k] = { status: a.state, error: a.error }; return null; }
         var items = a.list.map(function (it) { return normItem(k, it); }).filter(Boolean);
-        out[k] = { status: 'ok', via: 'module', model: model(k, items, lat, lon, rKm) };
+        out[k] = { status: 'ok', via: 'module', model: model(k, items, lat, lon, rKm, a.list.length >= LIMIT) };
         return null;
       })).then(function () { return out; });
     });
@@ -286,7 +301,7 @@
       + '<label class="p-vicinity-check"><input type="checkbox" id="p-vicinity-follow"> Follow camera while flying</label>'
       + '<p class="p-vicinity-status" role="status" aria-live="polite"></p>'
       + '<div class="p-vicinity-tabs" role="tablist">' + TABS.map(function (t) { return '<button type="button" role="tab" class="p-vicinity-tab" data-tab="' + t[0] + '" aria-selected="' + (t[0] === S.tab) + '">' + t[1] + ' <span></span></button>'; }).join('') + '</div>'
-      + '<ol class="p-vicinity-list"></ol>'
+      + '<p class="p-vicinity-count" aria-live="polite"></p><ol class="p-vicinity-list"></ol>'
       + '<p class="p-vicinity-cap">' + esc(CAPTION) + '</p></div>';
   }
   function q(sel) { return body && body.querySelector(sel); }
@@ -297,8 +312,10 @@
     if (x.status === 'absent') return k === 'grid' ? 'Substation data unavailable.' : 'No ' + (k === 'ukpn' ? 'UKPN' : 'REPD') + ' data module loaded.';
     if (x.status === 'notloaded') return 'Turn on the ' + (k === 'ukpn' ? 'UKPN secondary substations' : 'REPD') + ' layer to include these.';
     if (x.status === 'offline') return 'Vicinity needs the network for asset data.';
+    if (x.status === 'timeout') return (KIND_NAME[k] || k) + ' did not answer within ' + (WAIT_MS / 1000) + ' s, so nothing is listed. This is not the same as none nearby. Deploy again to retry.';
+    if (x.status === 'error') return 'Could not load ' + (KIND_NAME[k] || k) + ' data' + (x.error ? ' (' + x.error + ')' : '') + '. This is not the same as none nearby.';
     if (x.status === 'failed') return 'Could not load substation data (offline?).';
-    return 'None within ' + x.model.maxKm + ' km.';
+    return 'None within ' + x.model.maxKm + ' km (data loaded).';
   }
   function rowHtml(r, idx) {
     var a = r.point, kv = a.kv && a.kv.length ? ' · ' + a.kv.join('/') + ' kV' : '';
@@ -314,11 +331,13 @@
     TABS.forEach(function (t) {
       var b = q('[data-tab="' + t[0] + '"]'); if (!b) return;
       var x = res && res[t[0]];
-      b.querySelector('span').textContent = x && x.model ? '(' + x.model.count + ')' : '';
+      b.querySelector('span').textContent = x && x.model ? '(' + x.model.count + (x.model.capped ? '+' : '') + ')' : x && x.status !== 'ok' && S.origin ? '(!)' : '';
       b.setAttribute('aria-selected', String(t[0] === S.tab));
     });
     var x = res && res[S.tab], ol = q('.p-vicinity-list');
     var rows = x && x.model ? x.model.rows : [];
+    var cnt = q('.p-vicinity-count');
+    if (cnt) cnt.textContent = x && x.model && rows.length ? 'Nearest ' + rows.length + ' within ' + x.model.maxKm + ' km' + (x.model.capped ? ' (capped at ' + LIMIT + '; more may exist, not a total)' : '') : '';
     ol.innerHTML = rows.length ? rows.map(rowHtml).join('') : '<li class="p-vicinity-empty">' + esc(emptyText(S.tab, x)) + '</li>';
     q('[data-vic="clear"]').disabled = !S.origin;
     if (!S.origin) renderStatus('');

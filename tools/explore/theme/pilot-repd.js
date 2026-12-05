@@ -435,8 +435,12 @@
   // ---- S18 events for other modules (never forces the register to load)
   P.on('repd:query', function (q) {
     if (!q || typeof q.reply !== 'function') return;
-    if (state !== 'ready') { q.reply([], { loaded: false, state: state }); return; }
-    q.reply(nearest(+q.lat, +q.lon, Math.min(+q.n || 10, 100), +q.radius || 0, !!q.all).map(brief), { loaded: true, count: N, credit: layer.credit });
+    // query contract v2: radius in metres as q.radiusM (q.maxM accepted); never a bare 'radius' of unknown unit
+    if (state === 'failed') { q.reply([], { loaded: false, state: 'error', error: err || 'REPD register failed to load' }); return; }
+    if (state !== 'ready') { q.reply([], { loaded: false, state: 'notloaded' }); return; }
+    var rM = +q.radiusM || +q.maxM || 0, n = Math.min(+q.n || 10, 100);
+    var got = nearest(+q.lat, +q.lon, n, rM, !!q.all);
+    q.reply(got.map(brief), { loaded: true, state: 'ok', count: N, capped: got.length >= n, radiusM: rM, credit: layer.credit });
   });
   P.on('repd:show', function (q) {
     var ref = q && String(q.ref); if (!ref) return;
