@@ -1,0 +1,27 @@
+/* Pilot module W06 (TURBINE-46): REPD sites panel and card. Every class prefixed p-repd-. */
+.p-repd-wrap { display: flex; flex-direction: column; gap: 8px; max-width: 100%; box-sizing: border-box; }
+.p-repd-tog { display: flex; align-items: center; gap: 10px; min-height: 44px; cursor: pointer; }
+.p-repd-tog input { width: 22px; height: 22px; margin: 0; flex: none; }
+.p-repd-state { margin: 0; font-size: 13px; opacity: .85; }
+.p-repd-q { width: 100%; min-height: 44px; box-sizing: border-box; padding: 8px 12px; font: inherit; font-size: 16px;
+  border-radius: 8px; border: 1px solid rgba(255,255,255,.35); background: rgba(0,0,0,.45); color: inherit; }
+.p-repd-chips, .p-repd-tabs, .p-repd-acts { display: flex; flex-wrap: wrap; gap: 6px; }
+.p-repd-chip, .p-repd-btn { min-height: 44px; min-width: 44px; padding: 0 12px; box-sizing: border-box; font: inherit; font-size: 14px;
+  border-radius: 22px; border: 1px solid rgba(255,255,255,.35); background: rgba(0,0,0,.4); color: inherit; cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
+.p-repd-btn[hidden], .p-repd-chip[hidden] { display: none; }
+.p-repd-chip[aria-pressed="true"] { background: #ffc21a; color: #111; border-color: #ffc21a; }
+.p-repd-btn:focus-visible, .p-repd-chip:focus-visible, .p-repd-row:focus-visible, .p-repd-q:focus-visible { outline: 2px solid #00ffff; outline-offset: 2px; }
+.p-repd-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.p-repd-row { display: grid; grid-template-columns: 14px 1fr; column-gap: 8px; align-items: center; width: 100%; min-height: 44px;
+  padding: 6px 10px; box-sizing: border-box; text-align: left; font: inherit; color: inherit; cursor: pointer;
+  background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.15); border-radius: 8px; }
+.p-repd-dot { width: 12px; height: 12px; border-radius: 50%; grid-row: span 2; border: 1px solid rgba(0,0,0,.6); }
+.p-repd-name { font-size: 14px; overflow-wrap: anywhere; }
+.p-repd-meta { font-size: 12px; opacity: .75; overflow-wrap: anywhere; }
+.p-repd-small { margin: 0; font-size: 12px; opacity: .75; overflow-wrap: anywhere; }
+.p-repd-dl { margin: 0 0 8px; display: grid; gap: 4px; }
+.p-repd-dl div { display: grid; grid-template-columns: minmax(84px, 38%) 1fr; gap: 8px; }
+.p-repd-dl dt { opacity: .7; font-size: 12px; overflow-wrap: anywhere; }
+.p-repd-dl dd { margin: 0; font-size: 13px; overflow-wrap: anywhere; }
+.p-repd-acts { margin: 8px 0; }

@@ -1,0 +1,15 @@
+/* Pilot MAP / SAT / STREET switch (Pilot-200 W03, BASEMAP-46). Every class prefixed p-modes-. */
+.p-modes-bar{display:flex;flex-wrap:wrap;gap:4px;max-width:100%;pointer-events:auto}
+.p-modes-btn{min-width:44px;min-height:44px;padding:0 10px;border:1px solid rgba(0,255,255,.35);border-radius:8px;
+  background:rgba(2,8,12,.78);color:#bfefff;font:600 12px/1 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.06em;cursor:pointer}
+.p-modes-btn[aria-pressed="true"]{background:rgba(0,255,255,.2);border-color:#00ffff;color:#fff}
+.p-modes-btn:focus-visible{outline:2px solid #ffae00;outline-offset:2px}
+.p-modes-relief[aria-pressed="false"]{opacity:.65}
+.p-modes-btn[hidden]{display:none}
+.p-modes-credits h3{margin:.6em 0 .2em;font-size:13px}
+.p-modes-credits p{margin:.2em 0;font-size:12px;line-height:1.4}
+.p-modes-credits ul{margin:.2em 0 .6em;padding-left:1.1em;font-size:12px}
+.p-modes-credits a{display:inline-block;min-height:44px;line-height:44px}
+.p-modes-ref{opacity:.7}
+@media (max-width:420px){.p-modes-btn{padding:0 7px;font-size:11px}}
+@media (prefers-reduced-motion:reduce){.p-modes-btn{transition:none}}

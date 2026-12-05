@@ -1,0 +1,22 @@
+/* pilot-lightning.css - W08 lightning panel (all classes prefixed p-lightning-) */
+.p-lightning-toggle,.p-lightning-btn,.p-lightning-chip,.p-lightning-row{min-height:44px;font:inherit;color:inherit;cursor:pointer;border-radius:8px;border:1px solid rgba(255,255,255,.22);background:rgba(255,255,255,.06);box-sizing:border-box;max-width:100%}
+.p-lightning-toggle{display:block;width:100%;margin:0 0 8px;font-weight:700;text-align:left;padding:0 12px}
+.p-lightning-toggle[aria-pressed="true"]{background:rgba(255,225,77,.18);border-color:#ffe14d}
+.p-lightning-prox[aria-pressed="true"]{background:rgba(127,231,255,.16);border-color:#7fe7ff}
+.p-lightning-btn{padding:0 12px;margin:4px 0;white-space:normal;text-align:left}
+.p-lightning-chips{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+.p-lightning-chip{min-width:64px;padding:0 10px}
+.p-lightning-chip[aria-pressed="true"]{background:rgba(255,225,77,.2);border-color:#ffe14d}
+.p-lightning-list{list-style:none;margin:0 0 8px;padding:0}
+.p-lightning-row{display:block;width:100%;margin:3px 0;padding:0 10px;text-align:left;white-space:normal;overflow-wrap:anywhere}
+.p-lightning-h{font-size:14px;margin:12px 0 4px}
+.p-lightning-dim,.p-lightning-src{opacity:.75;font-size:12px;margin:4px 0;overflow-wrap:anywhere}
+.p-lightning-obs,.p-lightning-nofault{font-size:12px;margin:4px 0;color:#ffe9a0}
+.p-lightning-near{margin:6px 0}
+.p-lightning-fresh{font-size:12px;margin:4px 0}
+.p-lightning-stale{color:#ffb38a;font-weight:700}
+.p-lightning-err{color:#ffb38a;font-size:13px}
+.p-lightning-legend{height:10px;border-radius:5px;margin:4px 0 8px;background:linear-gradient(90deg,rgba(90,60,200,.3),rgba(172,95,115,.45),rgba(255,200,30,.6))}
+.p-lightning-rules{font-size:12px;margin:10px 0}
+.p-lightning-rules summary{min-height:44px;line-height:44px;cursor:pointer}
+.p-lightning-rules ul{padding-left:18px;margin:4px 0}

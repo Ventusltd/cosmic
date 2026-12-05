@@ -1,0 +1,40 @@
+/* Pilot module "grid" (W05 / CONDUCTOR-466). Every selector prefixed p-grid-; colours follow pilot.css tokens. */
+.p-grid { display: flex; flex-direction: column; gap: 6px; min-width: 0; font: 12px ui-monospace, Menlo, Consolas, monospace; color: #fff; }
+.p-grid-tabs { display: flex; gap: 4px; }
+.p-grid-tab { flex: 1 1 0; min-height: 44px; min-width: 0; padding: 0 6px; font: inherit; color: var(--dim, #a6adbb); background: transparent;
+  border: 1px solid var(--line, #2f343d); border-radius: 6px; cursor: pointer; }
+.p-grid-tab[aria-selected="true"] { color: #fff; border-color: var(--acc, #00ffff); }
+.p-grid-tog, .p-grid-list, .p-grid-ends { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.p-grid-tog li { display: flex; gap: 4px; min-width: 0; }
+.p-grid-row, .p-grid-jump { flex: 1 1 auto; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; min-width: 0; min-height: 44px; box-sizing: border-box;
+  padding: 6px 10px; text-align: left; font: inherit; color: #fff; background: var(--panel, rgba(11, 14, 20, .86)); border: 1px solid var(--line, #2f343d);
+  border-radius: 6px; cursor: pointer; overflow-wrap: anywhere; width: 100%; }
+.p-grid-row:hover, .p-grid-jump:hover, .p-grid-row:focus-visible, .p-grid-jump:focus-visible { border-color: var(--acc, #00ffff); }
+.p-grid-row[aria-checked="false"] { color: var(--dim, #a6adbb); }
+.p-grid-row[aria-checked="false"] .p-grid-sw { opacity: .35; }
+.p-grid-row span, .p-grid-jump span { flex: 1 1 auto; min-width: 0; }
+.p-grid-row small, .p-grid-jump small { flex: 1 0 100%; color: var(--dim, #a6adbb); font-size: 10px; padding-left: 20px; }
+.p-grid-sw { display: inline-block; width: 12px; height: 4px; border-radius: 2px; vertical-align: middle; flex: 0 0 auto; }
+.p-grid-sq { width: 9px; height: 9px; border-radius: 1px; outline: 1px solid #000; }
+.p-grid-btn { min-height: 44px; min-width: 44px; padding: 0 12px; font: inherit; color: #000; background: var(--acc, #00ffff); border: 0; border-radius: 6px; cursor: pointer; }
+.p-grid-retry { flex: 0 0 auto; }
+.p-grid-lbl { font-size: 10px; letter-spacing: .12em; color: var(--dim, #a6adbb); }
+.p-grid-q { min-height: 44px; width: 100%; box-sizing: border-box; padding: 0 10px; font: 16px ui-monospace, Menlo, Consolas, monospace; color: #fff;
+  background: #05080d; border: 1px solid var(--line, #2f343d); border-radius: 6px; }
+.p-grid-q:focus { border-color: var(--acc, #00ffff); outline: none; }
+.p-grid-chips, .p-grid-kind { display: flex; flex-wrap: wrap; gap: 4px; }
+.p-grid-chip { min-height: 44px; min-width: 44px; padding: 0 10px; display: inline-flex; align-items: center; gap: 5px; font: inherit; color: var(--dim, #a6adbb);
+  background: transparent; border: 1px solid var(--line, #2f343d); border-radius: 22px; cursor: pointer; }
+.p-grid-chip i { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+.p-grid-chip[aria-pressed="true"] { color: #fff; border-color: var(--acc, #00ffff); }
+.p-grid-dim { color: var(--dim, #a6adbb); margin: 2px 0; overflow-wrap: anywhere; }
+.p-grid-src { font-size: 10px; color: var(--dim, #a6adbb); margin: 6px 0 0; overflow-wrap: anywhere; }
+.p-grid-src a { color: inherit; }
+.p-grid-card p { margin: 2px 0; overflow-wrap: anywhere; }
+.p-grid-card .p-grid-btn { margin: 6px 0; }
+.p-grid-ends li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; overflow-wrap: anywhere; }
+.p-grid-ends .p-grid-btn { margin: 0; }
+.p-grid-hud { display: inline-flex; flex-wrap: wrap; gap: 2px 8px; align-items: center; max-width: 100%; overflow-wrap: anywhere; }
+.p-grid-leg { display: inline-flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.p-grid-leg .p-grid-sw { margin-right: 2px; }
+@media (prefers-reduced-motion: reduce) { .p-grid * { transition: none !important; } }

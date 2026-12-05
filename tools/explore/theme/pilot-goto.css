@@ -1,0 +1,43 @@
+/* Pilot module "goto" (W02 / WAYPOINT-27). Every selector prefixed p-goto-; colours follow pilot.css tokens. */
+.p-goto-form { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.p-goto-lab, .p-goto-cap { font-size: 10px; letter-spacing: .12em; color: var(--dim, #a6adbb); margin: 0; }
+.p-goto-row { display: flex; gap: 6px; align-items: center; min-width: 0; flex-wrap: wrap; }
+.p-goto-q { flex: 1 1 160px; min-width: 0; min-height: 44px; box-sizing: border-box; padding: 0 10px; font: 16px ui-monospace, Menlo, Consolas, monospace;
+  color: #fff; background: #05080d; border: 1px solid var(--line, #2f343d); border-radius: 6px; }
+.p-goto-q:focus { border-color: var(--acc, #00ffff); outline: none; }
+.p-goto-go { flex: 0 0 auto; min-width: 64px; }
+.p-goto-status { margin: 2px 0; color: var(--dim, #a6adbb); overflow-wrap: anywhere; }
+.p-goto-results { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.p-goto-res { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; width: 100%; min-height: 44px; box-sizing: border-box; padding: 6px 10px; text-align: left;
+  font: 12px ui-monospace, Menlo, monospace; color: #fff; background: var(--panel, rgba(11, 14, 20, .86)); border: 1px solid var(--line, #2f343d); border-radius: 6px; cursor: pointer; overflow-wrap: anywhere; }
+.p-goto-res:hover, .p-goto-res:focus-visible { border-color: var(--acc, #00ffff); }
+.p-goto-res b { color: var(--acc, #00ffff); font-weight: 600; }
+.p-goto-res span { color: #d8dde6; } .p-goto-res small { color: var(--dim, #a6adbb); font-size: 10px; }
+.p-goto-recent { margin-top: 6px; } .p-goto-recent .p-goto-row { justify-content: space-between; }
+.p-goto-dim { color: var(--dim, #a6adbb); } .p-goto-foot { font-size: 10px; margin: 8px 0 0; }
+.p-goto-ll { overflow-wrap: anywhere; }
+.p-goto-chip { display: flex; align-items: center; gap: 6px; max-width: 100%; box-sizing: border-box; padding: 4px 4px 4px 10px; background: var(--panel, rgba(11, 14, 20, .86));
+  border: 1px solid var(--acc, #00ffff); border-radius: 6px; }
+.p-goto-chipt { flex: 1 1 auto; min-width: 0; font-size: 11px; color: #fff; overflow-wrap: anywhere; }
+.p-goto-fly { color: #000; background: var(--acc, #00ffff); border-color: var(--acc, #00ffff); font-weight: 600; }
+.p-goto-os { color: var(--acc, #00ffff); white-space: nowrap; }
+/* overview map picker */
+.p-goto-ov { position: fixed; inset: 0; z-index: 40; background: #0b0e14; overflow: hidden; outline: none; }
+.p-goto-ov[hidden] { display: none; }
+.p-goto-tiles { position: absolute; inset: 0; touch-action: none; cursor: crosshair; }
+.p-goto-tile { position: absolute; left: 0; top: 0; width: 256px; height: 256px; user-select: none; -webkit-user-select: none; pointer-events: none; }
+.p-goto-cross { position: absolute; left: 50%; top: 50%; width: 22px; height: 22px; margin: -11px 0 0 -11px; pointer-events: none; }
+.p-goto-cross::before, .p-goto-cross::after { content: ''; position: absolute; background: #000a; }
+.p-goto-cross::before { left: 0; right: 0; top: 50%; height: 2px; margin-top: -1px; } .p-goto-cross::after { top: 0; bottom: 0; left: 50%; width: 2px; margin-left: -1px; }
+.p-goto-me { position: absolute; left: -9px; top: -9px; width: 0; height: 0; pointer-events: none; border: 9px solid transparent; border-bottom: 18px solid #ff2d95; border-top: 0; transform-origin: 9px 9px; filter: drop-shadow(0 0 2px #000); }
+.p-goto-pin { position: absolute; left: -8px; top: -8px; width: 16px; height: 16px; box-sizing: border-box; border: 3px solid #00ffff; border-radius: 50%; background: #0008; pointer-events: none; box-shadow: 0 0 0 2px #000; }
+.p-goto-ovbar { position: absolute; top: calc(8px + env(safe-area-inset-top, 0px)); left: 8px; right: 8px; display: flex; gap: 6px; }
+.p-goto-ovbar .p-goto-ovclose { margin-right: auto; }
+.p-goto-ovinfo { position: absolute; left: 8px; right: 8px; bottom: calc(34px + env(safe-area-inset-bottom, 0px)); display: flex; gap: 8px; align-items: center;
+  padding: 6px 6px 6px 10px; background: var(--panel, rgba(11, 14, 20, .9)); border: 1px solid var(--line, #2f343d); border-radius: 6px; }
+.p-goto-ovtxt { flex: 1 1 auto; min-width: 0; margin: 0; color: #fff; overflow-wrap: anywhere; }
+.p-goto-ovfly[disabled] { opacity: .45; cursor: default; }
+.p-goto-ovfly:not([disabled]) { color: #000; background: var(--acc, #00ffff); border-color: var(--acc, #00ffff); font-weight: 600; }
+.p-goto-attr { position: absolute; right: 0; bottom: env(safe-area-inset-bottom, 0px); margin: 0; padding: 4px 8px; font-size: 11px; background: #fffd; color: #222; }
+.p-goto-attr a { color: #0645ad; }
+@media (min-width: 900px) { .p-goto-ovinfo { left: auto; width: 460px; } }

@@ -47,4 +47,42 @@ a { color: var(--link); }
   @media (pointer: coarse) { #keys { display: none; } }
 }
 @media (min-width: 900px) and (pointer: coarse) { #pad { bottom: 26px; } #joy { bottom: 100px; } }
+/* ---- Pilot-200 W01 core (ALTIMETER-58): FAST button, HUD slots, panel dock, card extras, credits */
+#p-fast { position: fixed; z-index: 6; right: 14px; bottom: calc(150px + 34vh); width: 64px; height: 64px; border-radius: 50%; font-weight: bold; letter-spacing: .04em; }
+#p-fast[aria-pressed="true"] { color: #000; background: var(--acc); border-color: #fff; box-shadow: 0 0 14px #00ffffaa; }
+#p-fast[data-level="3"] { background: var(--warn); box-shadow: 0 0 18px #ffae00cc; }
+.p-hud { position: fixed; z-index: 6; display: flex; flex-direction: column; gap: 4px; pointer-events: none; box-sizing: border-box; }
+.p-hud > * { pointer-events: auto; }
+.p-hud-sub { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; overflow-wrap: anywhere; max-width: 100%; box-sizing: border-box; }
+.p-hud-status, .p-hud-top, .p-hud-bottom { left: 8px; right: 8px; align-items: center; }
+.p-hud-status .p-hud-sub { background: none; border: 0; padding: 0; color: var(--dim); font-size: 11px; text-align: center; }
+.p-hud-left { left: 8px; max-width: 44vw; align-items: flex-start; }
+.p-hud-right { right: 8px; max-width: 44vw; align-items: flex-end; }
+#p-tabs { position: fixed; z-index: 7; left: 6px; right: 6px; bottom: calc(80px + env(safe-area-inset-bottom, 0px)); display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; }
+#p-tabs::-webkit-scrollbar { display: none; }
+#p-tabs:empty { display: none; }
+#p-tabs .pbtn { flex: 0 0 auto; white-space: nowrap; }
+#p-tabs .pbtn[aria-expanded="true"] { color: #000; background: var(--acc); border-color: #fff; }
+body.p-has-tabs #card { bottom: calc(128px + env(safe-area-inset-bottom, 0px)); }
+#p-sheet { position: fixed; z-index: 8; left: 6px; right: 6px; bottom: calc(128px + env(safe-area-inset-bottom, 0px)); max-height: 52vh; overflow: auto; overscroll-behavior: contain;
+  background: rgba(11, 14, 20, .96); border: 1px solid var(--line); border-radius: 8px; padding: 0 10px 10px; box-sizing: border-box; }
+#p-sheet[hidden] { display: none; }
+#p-sheet > header { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; justify-content: space-between; gap: 8px; background: rgba(11, 14, 20, .98); padding: 4px 0; }
+#p-sheet h2 { margin: 0; font-size: 13px; color: var(--acc); letter-spacing: .06em; overflow-wrap: anywhere; }
+@media (max-width: 899px) { body.p-panel-open #card { display: none; } }
+#c-x:empty { display: none; }
+#c-x .pbtn { margin-top: 6px; }
+#credit { cursor: pointer; }
+#credit.open { white-space: normal; max-height: 40vh; overflow: auto; }
+@media (min-width: 900px) {
+  #p-fast { right: 488px; bottom: 60px; width: 64px; height: 56px; border-radius: 6px; }
+  #p-tabs { left: auto; right: 10px; top: 70px; bottom: auto; width: 470px; flex-wrap: wrap; overflow: visible; }
+  #p-sheet { left: auto; right: 10px; top: 120px; bottom: 124px; width: 470px; max-height: none; }
+  body.p-has-tabs #card { bottom: auto; }
+  .p-hud-left, .p-hud-right { max-width: 340px; }
+  .p-hud-left { left: 380px; }
+  .p-hud-top, .p-hud-status, .p-hud-bottom { left: 380px; right: 490px; }
+  body.p-has-tabs .p-hud-right { right: 490px; }
+  body.p-panel-open #keys { display: none; }
+}
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }

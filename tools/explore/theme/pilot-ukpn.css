@@ -1,0 +1,30 @@
+/* Pilot module W04 (TAPCHANGER-58): UKPN secondary substations panel + card. All selectors prefixed p-ukpn-. */
+.p-ukpn-panel { display: flex; flex-direction: column; gap: 8px; min-width: 0; max-width: 100%; }
+.p-ukpn-status { margin: 0; color: #a6adbb; overflow-wrap: anywhere; }
+.p-ukpn-form { margin: 0; }
+.p-ukpn-q { box-sizing: border-box; width: 100%; min-height: 44px; padding: 0 10px; font: 16px ui-monospace, Menlo, monospace; color: #fff;
+  background: #05080c; border: 1px solid #2f343d; border-radius: 6px; }
+.p-ukpn-q:focus { border-color: #35e6bb; outline: none; }
+.p-ukpn-chips, .p-ukpn-acts { display: flex; flex-wrap: wrap; gap: 6px; }
+.p-ukpn-btn { font: 12px ui-monospace, Menlo, monospace; color: #9cdbff; background: rgba(11, 14, 20, .86); border: 1px solid #2f343d; border-radius: 6px;
+  min-height: 44px; min-width: 44px; padding: 0 12px; cursor: pointer; }
+.p-ukpn-btn[aria-pressed="true"] { color: #04271f; background: #35e6bb; border-color: #35e6bb; }
+.p-ukpn-btn:hover, .p-ukpn-item:hover { border-color: #35e6bb; color: #fff; }
+.p-ukpn-head { margin: 4px 0 0; color: #35e6bb; letter-spacing: .08em; text-transform: uppercase; font-size: 11px; }
+.p-ukpn-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.p-ukpn-item { display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 2px; box-sizing: border-box; width: 100%;
+  min-height: 48px; padding: 4px 10px; text-align: left; font: 12px ui-monospace, Menlo, monospace; color: #fff;
+  background: rgba(11, 14, 20, .86); border: 1px solid #2f343d; border-radius: 6px; cursor: pointer; }
+.p-ukpn-id { color: #35e6bb; overflow-wrap: anywhere; }
+.p-ukpn-sub, .p-ukpn-dim { color: #a6adbb; font-size: 11px; overflow-wrap: anywhere; }
+.p-ukpn-dim { margin: 4px 0; }
+.p-ukpn-credit { color: #7eead0; overflow-wrap: anywhere; display: inline-block; min-height: 24px; }
+.p-ukpn-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; margin: 0; }
+.p-ukpn-dl { margin: 0 0 6px; display: grid; gap: 2px; }
+.p-ukpn-dl div { display: flex; gap: 8px; min-width: 0; }
+.p-ukpn-dl dt { color: #a6adbb; flex: 0 0 auto; }
+.p-ukpn-dl dd { margin: 0; overflow-wrap: anywhere; min-width: 0; }
+.p-ukpn-tx { max-height: min(32vh, 180px); overflow: auto; overflow-wrap: anywhere; }
+.p-ukpn-txrow { border-top: 1px solid #2f343d; padding: 4px 0; }
+.p-ukpn-hudbtn { color: #35e6bb; }
+@media (prefers-reduced-motion: reduce) { .p-ukpn-btn, .p-ukpn-item { transition: none; } }

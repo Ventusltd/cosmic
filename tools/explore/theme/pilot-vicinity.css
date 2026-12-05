@@ -1,0 +1,32 @@
+/* Pilot vicinity panel (W07). Every selector prefixed p-vicinity-. Mobile first: 44 px taps, no sideways scroll. */
+.p-vicinity { font: 13px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; color: #bfe9ee; max-width: 100%; overflow-wrap: anywhere; }
+.p-vicinity * { box-sizing: border-box; }
+.p-vicinity-lede, .p-vicinity-cap { margin: 6px 0; color: #9ab8be; }
+.p-vicinity-cap { color: #ffd84d; font-size: 11px; }
+.p-vicinity-actions { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
+.p-vicinity-actions .p-vicinity-btn { flex: 1 1 120px; }
+.p-vicinity-btn { min-height: 44px; min-width: 44px; padding: 8px 10px; font: inherit; color: #0ff; background: #061216; border: 1px solid #367078; border-radius: 6px; cursor: pointer; }
+.p-vicinity-btn:disabled { opacity: .45; cursor: default; }
+.p-vicinity button:focus-visible, .p-vicinity input:focus-visible { outline: 3px solid #ffd84d; outline-offset: 2px; }
+.p-vicinity-form { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 6px 0; }
+.p-vicinity-form label { flex: 0 0 auto; }
+.p-vicinity-input { flex: 1 1 140px; min-width: 0; min-height: 44px; padding: 8px; font: inherit; color: #bfe9ee; background: #071013; border: 1px solid #367078; border-radius: 6px; color-scheme: dark; }
+.p-vicinity-range { display: block; margin-top: 6px; }
+.p-vicinity-slider { display: block; width: 100%; height: 44px; margin: 0; accent-color: #0ff; }
+.p-vicinity-check { display: flex; align-items: center; gap: 8px; min-height: 44px; }
+.p-vicinity-check input { width: 22px; height: 22px; accent-color: #0ff; flex: none; }
+.p-vicinity-status { min-height: 1.4em; margin: 4px 0; color: #0ff; }
+.p-vicinity-tabs { display: flex; gap: 4px; margin: 6px 0 2px; }
+.p-vicinity-tab { flex: 1 1 0; min-width: 0; min-height: 44px; padding: 6px 4px; font: inherit; font-size: 12px; color: #9ab8be; background: #020809; border: 1px solid #315057; border-radius: 6px 6px 0 0; cursor: pointer; }
+.p-vicinity-tab[aria-selected="true"] { color: #0ff; border-color: #0ff; background: #103039; }
+.p-vicinity-list { list-style: none; margin: 0; padding: 0; }
+.p-vicinity-list li { display: flex; gap: 6px; align-items: stretch; border-bottom: 1px solid #18333a; padding: 3px 0; }
+.p-vicinity-row { flex: 1 1 auto; min-width: 0; min-height: 44px; display: grid; grid-template-columns: 12px 1fr auto; grid-template-rows: auto auto; column-gap: 8px; align-items: center; text-align: left; padding: 6px 4px; font: inherit; color: #bfe9ee; background: none; border: 0; cursor: pointer; }
+.p-vicinity-row b { grid-column: 2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #e6f7f9; font-weight: 600; }
+.p-vicinity-meta { grid-column: 2; grid-row: 2; font-size: 11px; color: #9ab8be; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.p-vicinity-km { grid-column: 3; grid-row: 1 / span 2; color: #0ff; white-space: nowrap; }
+.p-vicinity-dot { grid-row: 1 / span 2; width: 10px; height: 10px; border-radius: 50%; }
+.p-vicinity-route { flex: none; }
+.p-vicinity-empty { color: #9ab8be; padding: 10px 0 !important; }
+.p-vicinity-hud { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; display: inline-block; vertical-align: bottom; }
+@media (prefers-reduced-motion: reduce) { .p-vicinity * { transition: none !important; animation: none !important; } }

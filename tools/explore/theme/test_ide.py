@@ -84,10 +84,11 @@ def test_pilot_page_local_only_except_listed_hosts():
     html = PILOT_HTML.read_text()
     assert not re.search(r'<(script|link)[^>]+(src|href)="https?://', html), 'no external scripts/styles'
     hosts = set(re.findall(r'https://([a-z0-9.-]+)/', PILOT_JS.read_text()))
-    assert hosts == {'server.arcgisonline.com', 's3.amazonaws.com'}
+    # imagery + terrain, plus GridAtlas published data (PILOT.data.GA, Pilot-200 CONTRACT.md section 9)
+    assert {'server.arcgisonline.com', 's3.amazonaws.com'} <= hosts <= {'server.arcgisonline.com', 's3.amazonaws.com', 'ventusltd.github.io'}
     if HOSTS_MD.exists():
         md = HOSTS_MD.read_text()
-        for h in hosts:
+        for h in hosts & {'server.arcgisonline.com', 's3.amazonaws.com'}:   # newer hosts: test_pilot_static.ALLOWED_HOSTS
             assert h in md, f'{h} missing from HOSTS.md'
     js = PILOT_JS.read_text()
     assert 'Esri, Maxar, Earthstar Geographics' in js and 'OpenStreetMap' in js and 'offline' in js
