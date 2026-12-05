@@ -26,15 +26,19 @@ body.ide kbd { font: 11px ui-monospace, Menlo, monospace; border: 1px solid var(
 body.ide .ide-hint { font-size: 11px; color: var(--ide-dim); }
 
 /* ---- code: gutter + pre side by side; the pre scrolls sideways inside itself */
-body.ide .ide-codewrap { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr); margin: 10px 0 16px; max-width: 100%; }
-body.ide .ide-codewrap > pre { margin: 0; min-width: 0; border-left: 0; }
+/* Flex, not grid: on iPhone Safari the grid let the gutter cover the first characters of every code line. The code
+   paints above the gutter, never under it, and nothing indents or shifts the code text. */
+body.ide .ide-codewrap { position: relative; display: flex; flex-wrap: wrap; align-items: stretch; margin: 10px 0 16px; width: 100%; min-width: 0; max-width: 100%; }
+body.ide .ide-codewrap > pre { flex: 1 1 0; margin: 0; min-width: 0; border-left: 0; position: relative; z-index: 1; padding-left: 12px; text-indent: 0; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+body.ide .ide-codewrap > pre > code { margin: 0; padding: 0; text-indent: 0; }
 body.ide .ide-gutter {
   white-space: pre; text-align: right; user-select: none; color: #4c5a65; background: #05070b;
   border: 1px solid var(--ide-line); border-right: 1px solid #1c2c3a; padding: 12px 8px 12px 6px;
   font: 13px/1.5 ui-monospace, Menlo, Consolas, monospace; min-width: 3ch;
+  flex: 0 0 auto; position: relative; z-index: 0; -webkit-text-size-adjust: 100%; text-size-adjust: 100%;
 }
 body.ide .ide-head {
-  grid-column: 1 / -1; display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+  grid-column: 1 / -1; flex: 0 0 100%; box-sizing: border-box; min-width: 0; max-width: 100%; display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
   background: linear-gradient(90deg, #0b0e14, #05070b); border: 1px solid var(--ide-line); border-bottom: 0;
   padding: 5px 8px; font-size: 12px;
 }

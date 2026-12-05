@@ -214,8 +214,17 @@ function draw() {
     g.stroke();
   }
   g.font = '11px ui-monospace,Menlo,monospace'; g.fillStyle = '#fff';
-  for (let j = 0; j < labels2.length; j += 4) {
-    const i = labels2[j]; g.globalAlpha = breach[i] ? 0.9 : 0.55; g.fillText(D.files[i][0], labels2[j + 1] + labels2[j + 3] + 4, labels2[j + 2] + 4);
+  // Labels never overlap: biggest bodies (and the selected one) first; a label that would collide with one already
+  // drawn is left out until the user zooms in and the bodies spread apart.
+  const order = [];
+  for (let j = 0; j < labels2.length; j += 4) order.push(j);
+  order.sort((a, b) => (labels2[b] === sel) - (labels2[a] === sel) || labels2[b + 3] - labels2[a + 3]);
+  const placed = [];
+  for (const j of order) {
+    const i = labels2[j], text = D.files[i][0], x = labels2[j + 1] + labels2[j + 3] + 4, y = labels2[j + 2] + 4;
+    const w = g.measureText(text).width, box = [x - 2, y - 11, x + w + 2, y + 3];
+    if (placed.some((p) => box[0] < p[2] && box[2] > p[0] && box[1] < p[3] && box[3] > p[1])) continue;
+    placed.push(box); g.globalAlpha = breach[i] ? 0.9 : 0.55; g.fillText(text, x, y);
   }
   g.globalCompositeOperation = 'source-over';
   // moons: the functions of any body big enough to hold them
