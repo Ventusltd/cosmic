@@ -178,9 +178,9 @@
     for (var q = 0; q < nn; q++) { cxm += towers[q].p[0]; cym += towers[q].p[1]; }
     var dir = nn ? [cxm / nn, cym / nn] : [420, 680], dl = Math.hypot(dir[0], dir[1]) || 1;
     var end = { x: -dir[0] / dl * 800, y: -dir[1] / dl * 800, z: 230, yaw: Math.atan2(dir[0], dir[1]), pitch: -0.26 };
-    if (instant || REDUCED) { cam.x = end.x; cam.y = end.y; cam.z = end.z; cam.yaw = end.yaw; cam.pitch = end.pitch; cam.speed = 0; flight = null; }
+    if (instant || REDUCED) { cam.x = end.x; cam.y = end.y; cam.z = end.z; cam.yaw = end.yaw; cam.pitch = end.pitch; cam.speed = 0; cruise = 0; flight = null; }
     else { var from = { x: end.x - 1600, y: end.y - 2600, z: 1400, yaw: cam.yaw, pitch: -0.6 };
-      flight = { from: from, end: end, t: performance.now(), s: 3.2, dyaw: turn(from.yaw, end.yaw) }; cam.speed = 0; }
+      flight = { from: from, end: end, t: performance.now(), s: 3.2, dyaw: turn(from.yaw, end.yaw) }; cam.speed = 0; cruise = 0; }
     renderCard(); try { history.replaceState(null, '', '#place=' + idx); } catch (e) {}
   }
 
@@ -343,8 +343,8 @@
     } else {
       cam.yaw += input.yaw * dt * 0.9;
       cam.pitch = Math.max(-1.45, Math.min(0.3, cam.pitch + input.pitch * dt * 0.7));
-      cam.speed = Math.max(0, Math.min(140, cam.speed + input.thr * dt * 30));
-      if (!input.thr) cam.speed *= Math.pow(0.6, dt);
+      if (input.thr) { cam.speed = Math.max(0, Math.min(140, cam.speed + input.thr * dt * 30)); cruise = cam.speed; }
+      else cam.speed += (cruise - cam.speed) * Math.min(1, dt * 1.5);   // touch throttle holds a cruise speed
       cam.x += Math.sin(cam.yaw) * cam.speed * dt; cam.y += Math.cos(cam.yaw) * cam.speed * dt;
       cam.z += input.lift * dt * 80;
       var g = ground(cam.x, cam.y); cam.z = Math.max(g + 15, Math.min(6000, cam.z));
@@ -380,10 +380,10 @@
   cv.addEventListener('pointerdown', function (e) { if (e.pointerType === 'mouse') { drag = [e.clientX, e.clientY]; cv.setPointerCapture(e.pointerId); flight = null; } });
   cv.addEventListener('pointermove', function (e) { if (!drag) return; cam.yaw += (e.clientX - drag[0]) * 0.004; cam.pitch = Math.max(-1.45, Math.min(0.3, cam.pitch - (e.clientY - drag[1]) * 0.003)); drag = [e.clientX, e.clientY]; });
   cv.addEventListener('pointerup', function () { drag = null; });
-  cv.addEventListener('wheel', function (e) { cam.speed = Math.max(0, Math.min(140, cam.speed - e.deltaY * 0.05)); flight = null; e.preventDefault(); }, { passive: false });
+  cv.addEventListener('wheel', function (e) { cam.speed = cruise = Math.max(0, Math.min(140, cam.speed - e.deltaY * 0.05)); flight = null; e.preventDefault(); }, { passive: false });
 
   // ---- touch: virtual stick (pattern from overlay.html #joy/#knob) and hold buttons
-  var stick = { x: 0, y: 0 }, btnState = { thr: 0, lift: 0 };
+  var stick = { x: 0, y: 0 }, btnState = { thr: 0, lift: 0 }, cruise = 0;
   var joy = $('joy'), knob = $('knob'), jid = null;
   function joyMove(e) {
     var r = joy.getBoundingClientRect(), dx = e.clientX - (r.left + r.width / 2), dy = e.clientY - (r.top + r.height / 2), R = r.width / 2, l = Math.hypot(dx, dy);
@@ -394,7 +394,7 @@
   joy.addEventListener('pointermove', function (e) { if (e.pointerId === jid) joyMove(e); });
   ['pointerup', 'pointercancel'].forEach(function (ev) { joy.addEventListener(ev, function () { jid = null; stick.x = stick.y = 0; knob.style.transform = ''; applyKeys(); }); });
   Array.prototype.forEach.call(D.querySelectorAll('[data-hold]'), function (b) {
-    var p = b.getAttribute('data-hold').split(':'), on = function (e) { btnState[p[0]] = +p[1]; flight = null; applyKeys(); e.preventDefault(); }, off = function () { btnState[p[0]] = 0; applyKeys(); };
+    var p = b.getAttribute('data-hold').split(':'), on = function (e) { if (p[0] === 'thr') { cruise = Math.max(0, Math.min(140, cruise + (+p[1]) * 15)); flight = null; e.preventDefault(); return; } btnState[p[0]] = +p[1]; flight = null; applyKeys(); e.preventDefault(); }, off = function () { btnState[p[0]] = 0; applyKeys(); };
     b.addEventListener('pointerdown', on); b.addEventListener('pointerup', off); b.addEventListener('pointerleave', off); b.addEventListener('pointercancel', off);
   });
   $('b-next').addEventListener('click', function () { flyTo(idx + 1); });
