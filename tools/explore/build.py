@@ -232,7 +232,7 @@ CORE_REPOS = ['gridatlas', 'ventus-grid-engine', 'globalgrid2050', 'satnav',
 ROLE_COLOUR = {k: c for k, t, c in ROLES}
 # Generator version (rapid-ship swarm 2026-12-05): bump on every output change; recorded in build_graph.json and
 # each page's <meta name="generator">. History: tools/explore/CHANGELOG.md.
-GENERATOR_VERSION = '2.0.0'
+GENERATOR_VERSION = '2.1.0'
 # Owner-pending one-paragraph descriptors for the core engines: the first paragraph of LEDGER-41's "What this is"
 # drafts (/tmp/vk/11/<repo>/ABOUT.md), written by an AI assistant from evidence. They are DRAFTS awaiting owner
 # approval: shown with that label, recorded as descriptor_provenance "core_hook_draft" in build_graph.json, and
@@ -254,6 +254,13 @@ CORE_HOOKS = {
     'pipelinenews':
         "PipelineNews is GlobalGrid2050's UK renewables pipeline application. It presents solar, battery storage and wind projects from the official DESNZ Renewable Energy Planning Database (REPD) as a filterable register, with daily project news and sector intelligence beside it, and lets readers export the register as CSV.",
 }
+# Repository pages (phone first, agent reading review 2026-12-05): above this many main-view files the folder lists
+# give names only (the synopsis is on each section page); more sections than SECTION_FOLD go behind a fold.
+REPO_SYNOPSIS_MAX = 300
+SECTION_FOLD = 12
+# Opens a folded <details> when the address names it (#d-<folder>), so breadcrumb links still land on the folder.
+FOLD_OPEN_JS = ('<script>(function(){function o(){var h=location.hash.slice(1),d=h&&document.getElementById(h);'
+                'if(d&&d.tagName==="DETAILS"){d.open=true;d.scrollIntoView();}}addEventListener("hashchange",o);o();})();</script>')
 # Self-hosted DuckDB-WASM for search.html (contract agreed with SWARM-SHIP / KEEL-84): the workflow or ship.py places
 # these files under <out>/vendor/duckdb/ after build.py; search.html probes VERSION and falls back to jsDelivr, then
 # to the Topics and Words pages. duckdb-browser.mjs is the esbuild bundle of dist/duckdb-browser.mjs + apache-arrow.
@@ -791,6 +798,18 @@ CLEAN_CATEGORY_TITLE = {  # clean/CONTRACT.md section 3, in plain English, in it
     'noise-minified': 'Minified or bundled', 'noise-data-blob': 'Data written as code',
     'near-copy-of': 'Near copy of a file that stays', 'family-older-than': 'Older version of a file that stays',
     'unit-duplicate-of': 'Made entirely of code repeated from elsewhere'}
+
+
+def near_copy_pct(rec):
+    """Share of lines a near copy has in common with the file that stays, from the clean manifest's evidence
+    ('line-jaccard 0.93 to <key>', clean/families.py) as a whole percentage, or None."""
+    if (rec or {}).get('category') != 'near-copy-of':
+        return None
+    for x in rec.get('evidence') or []:
+        m = re.match(r'line-jaccard\s+([01](?:\.\d+)?)\b', str(x))
+        if m:
+            return int(float(m.group(1)) * 100)
+    return None
 
 
 def clean_key(key):
@@ -2336,9 +2355,11 @@ section.file{border-left:4px solid #4c5a65;padding-left:12px;margin-left:-16px}
 .badge{display:inline-block;color:#000;border-radius:3px;padding:0 6px;font-size:11px;margin-right:6px}
 .ctx,.essay{background:#0b0e14;border:1px solid #2f343d;padding:8px 14px;margin:14px 0}
 .ctx h3{margin-top:4px;color:#00ffff}.prov{color:#00ff88;font-size:12px;margin:2px 0 6px}
-.flag{color:#ffd24a}.entry{color:#00ff88}dl.four{border-left:2px solid #00ff88;padding-left:10px}
+.flag{color:#ffd24a}.cand{display:block;color:#ffd24a;font-size:14px}.entry{color:#00ff88}dl.four{border-left:2px solid #00ff88;padding-left:10px}
 .lic{display:inline-block;border:1px solid #00ffff;color:#00ffff;border-radius:3px;padding:0 5px;font-size:11px}
 .lic.none{border-color:#ffd24a;color:#ffd24a}details summary{cursor:pointer;color:#66ccff}
+.tldr{margin:8px 0;padding-left:1.4em;line-height:1.5}.tldr li{margin:2px 0}
+details.fold summary h3{display:inline;margin:0 .6em 0 0;font-size:1em}details.fold{margin:4px 0}
 """ + ''.join('section.r-%s{border-left-color:%s}.badge.r-%s{background:%s}\n' % (k, c, k, c) for k, t, c in ROLES) + \
     """/* v2 layer (GENERATOR 2.0.0): phone basics, focus, reduced motion, cards; after SWATCH-29's explore-v2.css */
 *,*::before,*::after{box-sizing:border-box}
@@ -2562,6 +2583,7 @@ def build(src, out, base, lo, hi, kuiper_tools, essays_dir=None, repos=None, cle
                                                            titles_by_path, leaks))
         f['synopsis'], f['achieves'], f['why'] = d['synopsis'], d['achieves'], d['why']
         f['achieves_src'] = d['provenance']['achieves']
+        f['desc_note'] = d.get('note', '')  # LAWS K1: "Described from its file name only (a candidate ...)"
 
     # Agent ingestion fields (agentdocs.py; GRAPH-CONTRACT.md "Agent ingestion fields"): domain_stage,
     # commercial_user, data_contracts, canonical_status, signatures and the four-part block. Evidence only.
@@ -2647,6 +2669,9 @@ def build(src, out, base, lo, hi, kuiper_tools, essays_dir=None, repos=None, cle
         tgt = ''
         if rec.get('target_fi') is not None and rec['target_fi'] in first_section:
             tgt = ' The file that stays: %s.' % flink(rec['target_fi'], up)
+            pct = near_copy_pct(rec)
+            if pct is not None:
+                tgt = ' %d%% of lines shared with %s; read that one first.' % (pct, flink(rec['target_fi'], up))
         ev = ''.join('<li>%s</li>' % E(str(x)) for x in (rec.get('evidence') or [])[:8])
         return ('<p class="aside">Set aside from the main view: %s (%s, proposed by %s%s).%s '
                 '<a href="%sset-aside.html#c-%s">All set-aside files, with reasons</a>. Nothing was deleted.</p>%s'
@@ -2763,7 +2788,8 @@ def build(src, out, base, lo, hi, kuiper_tools, essays_dir=None, repos=None, cle
                    badge(f['role']), E(f['repo']), E(f['path']), a, b, len(f['lines']),
                    (' · ' + E(f['version'])) if f['version'] else '', cont,
                    (' · ' + ' · '.join(flags)) if flags else '', agentdocs.four_part_html(f['four']),
-                   E(f['achieves']) or 'No statement of purpose was found in the file, a README line naming it, or its name.', why,
+                   (E(f['achieves']) or 'No statement of purpose was found in the file, a README line naming it, or its name.')
+                   + (' <span class="cand">%s</span>' % E(f['desc_note']) if f.get('desc_note') else ''), why,
                    slug(f['repo']), E(f['repo']), E(folder), E(f['kind']), ved,
                    ', '.join(uses + ext_uses) or 'none found', ', '.join(usedby) or 'none found',
                    E(', '.join(f['exports'][:12])) or 'none declared', defs_html or 'none',
@@ -2924,14 +2950,24 @@ def build(src, out, base, lo, hi, kuiper_tools, essays_dir=None, repos=None, cle
         n_aside_r = sum(1 for fi in repo_files[r] if not main_view(fi))
         main_topic = collections.Counter(files[fi]['topic'] for fi in repo_files[r]).most_common(1)[0][0]
 
+        # Folder lists fold (phone first): each folder is a <details>, open only when the repository has few folders.
+        # Large repositories list names only; the synopsis lives once on the section page (photon rule: link by key).
+        n_main = sum(len(v) for v in folders.values())
+        big = n_main > REPO_SYNOPSIS_MAX
+        few = len(folders) <= 3
+
         def folder_block(folder, fis):
             rd = meta['readmes'].get('' if folder == '/' else folder)
             ctx = ('<p class="k">README: %s</p>' % E(rd[1])) if rd and rd[1] and folder != '/' else ''
-            return '<h3 id="d-%s">%s</h3>%s<ul>%s</ul>' % (
-                slug(folder), E(folder), ctx,
-                ''.join('<li>%s %s<br><span class="k">%s</span></li>' % (flink(fi, '../'), badge(files[fi]['role']),
-                                                                         E(files[fi]['synopsis'])) for fi in fis))
+            items = ''.join(('<li>%s %s</li>' % (flink(fi, '../'), badge(files[fi]['role']))) if big else
+                            ('<li>%s %s<br><span class="k">%s</span></li>' % (flink(fi, '../'), badge(files[fi]['role']),
+                                                                              E(files[fi]['synopsis']))) for fi in fis)
+            return '<details class="fold" id="d-%s"%s><summary><h3>%s</h3> <span class="k">%d file%s</span></summary>%s<ul>%s</ul></details>' % (
+                slug(folder), ' open' if few else '', E(folder), len(fis), '' if len(fis) == 1 else 's', ctx, items)
         fl = ''.join(folder_block(folder, fis) for folder, fis in sorted(folders.items()))
+        if big:
+            fl = ('<p class="k">%s files: names only here; each file\'s synopsis is on its section page.</p>'
+                  % format(n_main, ',')) + fl
         n_lines = sum(len(files[fi]['lines']) for fi in repo_files[r])
         root = meta['readmes'].get('', ('', '', None))
         if not root_ok(r):
@@ -2960,6 +2996,29 @@ def build(src, out, base, lo, hi, kuiper_tools, essays_dir=None, repos=None, cle
         syn = ('%s: %s lines of unique code in %d files.' % (rt, format(n_lines, ','), len(repo_files[r])) +
                (' Published at %s.' % meta['pages'] if meta['pages'] else ''))
         ach, why, users = repo_story(r)
+        # TL;DR (agent reading review): five lines at most, each from evidence already on this page or linked by key.
+        ents_r = [fi for fi in repo_files[r] if files[fi]['entry'] and main_view(fi)]
+        top_entry = max(ents_r, key=lambda i: (bool(files[i]['published']), reach_size.get(i, 0), -i)) if ents_r else None
+        top_secs = sorted(ms, key=lambda m: (-m['lines'], m['section']))[:3]
+        tldr = ['<li><b>What:</b> %s%s</li>' % (E(descriptor(r, 160)), ' <span class="k">(draft)</span>'
+                                                 if descriptor_src(r) == 'core_hook_draft' else ''),
+                '<li><b>Size:</b> %s lines in %d files, %d sections.</li>' % (format(n_lines, ','), len(repo_files[r]), len(ms))]
+        if meta['pages']:
+            tldr.append('<li><b>Live:</b> <a href="%s">%s</a></li>' % (E(meta['pages']), E(meta['pages'])))
+        if top_entry is not None:
+            tldr.append('<li><b>Start here:</b> %s</li>' % flink(top_entry, '../'))
+        if top_secs:
+            tldr.append('<li><b>Largest sections:</b> %s</li>' % ', '.join(
+                '<a href="../%s">%s</a>' % (sname(m['section']), E(m['title'])) for m in top_secs))
+        tldr_html = '<ol class="tldr" aria-label="In short">%s</ol>' % ''.join(tldr[:5])
+        sec_items = ['<li><a href="../%s">%s</a> · section %d</li>' % (sname(m['section']), E(m['title']), m['section'])
+                     for m in ms]
+        if len(sec_items) > SECTION_FOLD:
+            sec_html = ('<ul class="links">%s</ul><details class="fold"><summary>All %d sections</summary>'
+                        '<ul class="links">%s</ul></details>' % (''.join(sec_items[:SECTION_FOLD]), len(sec_items),
+                                                                 ''.join(sec_items[SECTION_FOLD:])))
+        else:
+            sec_html = '<ul class="links">%s</ul>' % ''.join(sec_items)
         users_html = ''
         if users:
             seen_u, links_u = set(), []
@@ -2970,27 +3029,26 @@ def build(src, out, base, lo, hi, kuiper_tools, essays_dir=None, repos=None, cle
                     si_, bi_ = first_section[i]
                     links_u.append('<a href="../%s#f%d">%s / %s</a>' % (sname(si_), bi_, E(files[i]['repo']), E(files[i]['title'])))
             users_html = '<p class="k">Used from: %s</p>' % ', '.join(links_u)
-        body = ('<header><p class="brand">GLOBALGRID2050 / EXPLORE CODE</p>%s<h1>%s</h1><p class="syn">%s</p>'
+        body = ('<header><p class="brand">GLOBALGRID2050 / EXPLORE CODE</p>%s<h1>%s</h1>%s'
+                '<details class="fold more"><summary>More about this repository</summary><p class="syn">%s</p>'
                 '<dl class="v"><dt>What it achieves</dt><dd>%s</dd><dt>Why it matters</dt><dd>%s</dd></dl>%s'
                 '<p class="k">%s</p>'
                 '<p>%s lines of unique code in %d files, across %d sections. %d entry points; %d files not reached from any '
                 'entry point (candidates for review, not deletion). <a href="https://github.com/Ventusltd/%s">Repository on '
-                'GitHub</a> at %s.%s</p></header>'
+                'GitHub</a> at %s.%s</p></details></header>'
                 '<nav><a href="../index.html">All topics</a><a href="../topics/%s.html">%s</a><a href="../search.html">Search</a></nav>'
-                '<main>%s%s<h2>Sections</h2><ul class="links">%s</ul><h2>Files by folder</h2>%s%s</main>'
-                % (crumbs(main_topic, r, None, '../'), E('%s (%s)' % (rt, r) if rt != r else r),
+                '<main>%s%s<h2>Sections</h2>%s<h2>Files by folder</h2>%s%s</main>%s'
+                % (crumbs(main_topic, r, None, '../'), E('%s (%s)' % (rt, r) if rt != r else r), tldr_html,
                    E(hook_of(r) or root[1] or descriptor(r, 400)), E(ach),
                    E(why) or 'No other repository was found loading it by URL, and no file inside it is imported by another.',
                    users_html, lic_html(r, '../'),
                    format(n_lines, ','), len(repo_files[r]), len(ms), n_entry, n_unr, E(r), meta['commit'][:12],
                    (' Published at <a href="%s">%s</a>.' % (E(meta['pages']), E(meta['pages']))) if meta['pages'] else '',
-                   main_topic, E(topic_title[main_topic]), tier, ess_html,
-                   ''.join('<li><a href="../%s">%s</a> · section %d</li>' % (sname(m['section']), E(m['title']), m['section'])
-                           for m in ms), fl,
+                   main_topic, E(topic_title[main_topic]), tier, ess_html, sec_html, fl,
                    ('<p class="k">%d file%s of this repository %s set aside from this list (copies, older versions or '
                     'tool output); each keeps its section page. <a href="../set-aside.html#r-%s">Set aside (%d), with '
                     'reasons</a>.</p>' % (n_aside_r, '' if n_aside_r == 1 else 's', 'is' if n_aside_r == 1 else 'are',
-                                          slug(r), n_aside_r)) if n_aside_r else ''))
+                                          slug(r), n_aside_r)) if n_aside_r else '', FOLD_OPEN_JS))
         desc = (hook_of(r) or root[1] or 'Every unique code file in the %s repository, by folder, with plain-English titles and synopses.' % r)
         site.write('repos/%s.html' % slug(r), '%s (%s): code explained — %s' % (rt, r, SITE) if rt != r else
                    '%s: code explained — %s' % (r, SITE), desc, body, 1)
@@ -3253,7 +3311,8 @@ def build(src, out, base, lo, hi, kuiper_tools, essays_dir=None, repos=None, cle
              'secondary 11kV/400V substations), it aims to bridge the public road network to exact off-road coordinates, '
              'access gates, terrain slope (LiDAR), ground-bearing limits (soil) and overhead or buried electrical hazards.</p>')
     body = ('<header><p class="brand">GLOBALGRID2050</p><p class="crumbs">Part of: <a href="https://globalgrid2050.com/">'
-            'GlobalGrid2050</a></p><h1>Explore Code</h1><p>The open code behind GlobalGrid2050, built '
+            'GlobalGrid2050</a></p><h1>Explore Code</h1><section class="playrow" aria-label="Play"><h2>Play</h2>'
+            '<ul class="cards play">%s</ul></section><p>The open code behind GlobalGrid2050, built '
             'for the energy transition, explained in plain English and readable by people and AI agents. %s lines of unique '
             'code from %d public repositories in %d sections, grouped by what the code is for. Each file carries a plain-English '
             'title and synopsis, what it achieves, why it matters (what uses it), and a link to the exact lines on GitHub.</p>'
@@ -3266,8 +3325,7 @@ def build(src, out, base, lo, hi, kuiper_tools, essays_dir=None, repos=None, cle
             '<nav aria-label="Site"><a href="https://globalgrid2050.com/">GlobalGrid2050</a><a href="visual/index.html">Visualiser</a>'
             '<a href="search.html">Search all code</a><a href="words/index.html">Words A–Z</a>'
             '<a data-probe="more.html" hidden>Explore more</a><a href="llms.txt">llms.txt</a></nav>'
-            '<main><h2>Play</h2><ul class="cards play">%s</ul>'
-            '<h2>Start with a topic</h2><ul class="cards">%s</ul>%s%s%s<details><summary>Colours: what each file does</summary>'
+            '<main><h2>Start with a topic</h2><ul class="cards">%s</ul>%s%s%s<details><summary>Colours: what each file does</summary>'
             '<p>Each file block on a '
             'section page has a coloured stripe and badge for its function, decided by fixed rules from its names, '
             'definitions and calls. The State line names where "What it achieves" came from: comment (the file\'s own '
@@ -3276,9 +3334,9 @@ def build(src, out, base, lo, hi, kuiper_tools, essays_dir=None, repos=None, cle
             '<details><summary>Licences</summary><p>Detected from each repository\'s own LICENSE file; code is under each '
             'repository\'s own licence.</p><table><thead><tr><th>Repository</th><th>Licence</th><th>File</th><th>CITATION.cff</th></tr></thead>'
             '<tbody>%s</tbody></table></details>%s</main><script>%s</script>'
-            % (format(total, ','), len(by_repo), len(sections), GENERATOR_VERSION, stamp, E(lefts), E(reach_line),
+            % (play, format(total, ','), len(by_repo), len(sections), GENERATOR_VERSION, stamp, E(lefts), E(reach_line),
                (' Clean view: %d files set aside from the lists (<a href="set-aside.html">with reasons</a>).' % len(set_aside))
-               if clean_info else '', play, tlist, aside_link, rlist, jlist, legend,
+               if clean_info else '', tlist, aside_link, rlist, jlist, legend,
                about.replace('<h2>About this estate</h2>', ''), ltable, azlist, PLAY_JS % len(sections)))
     ld = {'@context': 'https://schema.org', '@graph': [
         {'@type': 'WebSite', '@id': base + '#site', 'name': SITE, 'url': base, 'publisher': ventus_org(), 'author': ventus_org(),
@@ -3377,7 +3435,7 @@ const q0=new URLSearchParams(location.search).get('q');if(q0){q.value=q0;run()}
         'folder_hierarchy': [f['repo']] + f['path'].split('/')[:-1],
         'lang': LANG.get(ext(f['path']), ext(f['path']).upper() or 'text'), 'lines': len(f['lines']),
         'section': first_section[i][0], 'block': first_section[i][1], 'title': f['title'],
-        'synopsis': f['synopsis'], 'achieves': f['achieves'], 'achieves_provenance': f['achieves_src'], 'why': f['why'], 'context': f['context'],
+        'synopsis': f['synopsis'], 'achieves': f['achieves'], 'achieves_provenance': f['achieves_src'], 'description_note': f.get('desc_note', ''), 'why': f['why'], 'context': f['context'],
         'essay_status': f['essay_status'], 'stage': f['stage'], 'role': f['role'], 'pattern': f['pattern'],
         'entry': f['entry'], 'reachable': f['reachable'], 'kind': f['kind'], 'name_words': f['name_words'],
         'imports': f['links'], 'edge_kinds': f['link_kinds'], 'imports_external': f['ext_imports'],
@@ -3465,12 +3523,22 @@ const q0=new URLSearchParams(location.search).get('q');if(q0){q.value=q0;run()}
     core = [r for r in CORE_REPOS if r in by_repo]
     start_here, repo_shards = {}, {}
     for r in core:
-        fis = sorted(repo_files[r], key=lambda i: files[i]['path'])
+        # The front teaches (agent reading review): summary and live pages first, the most-used files next,
+        # tests and CI last (agentdocs.shard_order).
+        fis = sorted(repo_files[r], key=lambda i: agentdocs.shard_order(dict(
+            path=files[i]['path'], kind=files[i]['kind'], role=files[i]['role'], entry=files[i]['entry'],
+            published=files[i]['published'], n_dependents=len(imported_by.get(i, [])))))
         start_here[r] = start_of(r)
+        live = [i for i in fis if files[i]['entry'] and files[i]['published']][:5]
+        summary = ('Summary%s: %s\n' % ({'core_hook_draft': ' (draft awaiting owner approval)', 'code': ' (from code evidence)'}
+                                         .get(descriptor_src(r), ''), descriptor(r, 1200)))
+        if live:
+            summary += 'Live pages: %s\n' % '; '.join('%s %s' % (files[i]['title'], files[i]['published']) for i in live)
+        summary += 'Order below: live entry pages, other entry points, most-used files; tests and CI last.\n'
         repo_shards[r] = write_shard('repo', r, 'repo-' + slug(r), '%s (%s) — core production engine — %s (text shard)'
                                      % (repo_title(r), r, SITE),
-                                     'Repository page: %srepos/%s.html. Licence: %s. Commit %s. %d files.\n'
-                                     % (base, slug(r), metas[r]['license'], metas[r]['commit'], len(fis)), fis)
+                                     'Repository page: %srepos/%s.html. Licence: %s. Commit %s. %d files.\n%s'
+                                     % (base, slug(r), metas[r]['license'], metas[r]['commit'], len(fis), summary), fis)
     for jn in journeys:
         intro = ['Journey page: %s%s. Steps (%s):' % (base, jn['url'], jn['source'])]
         for k, st in enumerate(jn['steps'], 1):
@@ -3533,7 +3601,11 @@ const q0=new URLSearchParams(location.search).get('q');if(q0){q.value=q0;run()}
         return '%.0f KB' % (z / 1024) if z < 1024 * 1024 else '%.1f MB' % (z / 1024 / 1024)
 
     def shard_refs(parts):
-        return ', '.join('%s%s (%s)' % (base, n, kb(z)) for n, z in parts)
+        return ', '.join('%s%s (%s)' % (base, n, agentdocs.size_label(z)) for n, z in parts)
+
+    def page_cost(rel):
+        pth = os.path.join(out, rel)
+        return ' (%s)' % agentdocs.size_label(os.path.getsize(pth)) if os.path.exists(pth) else ''
     n_unr = len(files) - n_reach
     canon_n = collections.Counter(f['canon'] for f in files)
     L = ['# GlobalGrid2050 Explore Code', '',
@@ -3544,16 +3616,22 @@ const q0=new URLSearchParams(location.search).get('q');if(q0){q.value=q0;run()}
          '%d static pages with the code as plain text. This file is a routing index: start from a core engine, a topic or '
          'a journey below, then fetch the matching text shard or build_graph.json.' % (
              format(total, ','), len(by_repo), len(files), len(sections)), '',
-         '## Domain and commercial mission (Ventus Ltd\'s stated purpose)', '', agentdocs.MISSION, '',
-         '## Core production engines (start here)', '',
+         '## Elevator (read this first)', ''] + agentdocs.elevator(
+        ' '.join(agentdocs.mission_sentences()[k] for k in agentdocs.ELEVATOR_MISSION),
+        [(repo_title(r), ('(draft) ' if descriptor_src(r) == 'core_hook_draft' else '') + descriptor(r, 200),
+          '%srepos/%s.html%s' % (base, slug(r), page_cost('repos/%s.html' % slug(r)))) for r in core],
+        'Sizes and token costs (characters / 4) stand beside every link; anything over 200k tokens says so.') + [
+         '', '## Domain and commercial mission (continued)', '',
+         ' '.join(x for k, x in enumerate(agentdocs.mission_sentences()) if k not in agentdocs.ELEVATOR_MISSION)] + [
+         '', '## Core production engines (start here)', '',
          'Chosen by the owner (CORE_REPOS in build.py). "Start here" is the repository page plus one entry point: a '
          'GlobalGrid2050 homepage launch button into the repository (its Pages root page first), else its Pages root page, '
          'else its published entry point reaching the most files, else any entry point reaching the most files.', '']
     for r in core:
         i, why_start = start_here[r]
-        L.append('- **%s** (%s): %s Start here: %srepos/%s.html%s%s · text shard: %s' % (
-            repo_title(r), r, {'readme': '', 'core_hook': '', 'core_hook_draft': '(draft descriptor awaiting owner approval) '}.get(
-                descriptor_src(r), '(from code evidence) ') + descriptor(r, 200),
+        L.append('- **%s** (%s): %sStart here: %srepos/%s.html%s%s · text shard: %s' % (
+            repo_title(r), r, {'readme': '', 'core_hook': '', 'core_hook_draft': '(one-line draft above, awaiting owner approval) '}.get(
+                descriptor_src(r), '(one line above from code evidence) '),
             base, slug(r),
             (' · entry point "%s" %s%s#f%d (%s; reaches %d files%s)' % (
                 files[i]['title'], base, sname(first_section[i][0]), first_section[i][1], why_start, reach_size.get(i, 0),
@@ -3602,7 +3680,7 @@ const q0=new URLSearchParams(location.search).get('q');if(q0){q.value=q0;run()}
           'https://raw.githubusercontent.com/Ventusltd/<repo>/<commit>/<path>). Pages state what cannot be concluded: '
           'whether code runs, is live, or is correct.',
           '', '## Text shards and data', '',
-          '- Every file, one text: %s%s (%s)%s' % (base, full_name, kb(full_bytes),
+          '- Every file, one text: %s%s (%s)%s' % (base, full_name, agentdocs.size_label(full_bytes),
                                                    '' if full_name == 'llms-full.txt' else ' (index of shards; the full text would be too large)'),
           '- Shards: %d topic, %d core engine and %d journey files listed above; each under 5 MB, split into -01, -02 parts '
           'when larger.' % (sum(len(ps) for g, l, ps in shards if g == 'topic'), sum(len(ps) for g, l, ps in shards if g == 'repo'),

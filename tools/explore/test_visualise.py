@@ -371,6 +371,31 @@ class VisualiseTest(unittest.TestCase):
         self.assertIn('<option value="periodic">', page)
         self.assertIn('<option value="laws">', page)
 
+    def test_faraday_pulse_from_laws_json(self):
+        g = tiny_graph()
+        laws = self.write_json('lw/laws.json', {'graph_cut': g['cut'], 'laws': {'FA': {
+            'verdict': 'HOLDS', 'law': 'When a used file changes, the files that use it change with it.',
+            'numbers': {'used_changed_user_changed': 32, 'used_changed_user_same': 5, 'lift': 3.37,
+                        'replicated_pairs': 275}}}})
+        out = os.path.join(self.tmp, 'vf')
+        with contextlib.redirect_stderr(io.StringIO()):  # laws.json has no per-file classes: a warning, no laws mode
+            visualise.main(['--graph', self.gpath, '--out', out, '--laws', laws])
+        with open(os.path.join(out, 'ov-faraday.json')) as fh:
+            f = json.load(fh)
+        self.assertEqual((f['k'], f['n'], f['p']), (32, 37, round(32 / 37, 4)))
+        with open(os.path.join(out, 'index.html')) as fh:
+            page = fh.read()
+        self.assertIn('id="tfaraday"', page)
+        self.assertNotIn('<option value="laws">', page)
+        # a law that does not hold gives no pulse and no control
+        bad = self.write_json('lw2/laws.json', {'laws': {'FA': {'verdict': 'REFUTED', 'numbers': {}}}})
+        out2 = os.path.join(self.tmp, 'vf2')
+        with contextlib.redirect_stderr(io.StringIO()):
+            visualise.main(['--graph', self.gpath, '--out', out2, '--faraday', bad])
+        self.assertFalse(os.path.exists(os.path.join(out2, 'ov-faraday.json')))
+        with open(os.path.join(out2, 'index.html')) as fh:
+            self.assertNotIn('id="tfaraday"', fh.read())
+
     def test_phone_page_features(self):
         _, v, page = self.run_vis(os.path.join(self.tmp, 'v'))
         size = os.path.getsize(os.path.join(self.tmp, 'v', 'graph.json'))

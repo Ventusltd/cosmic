@@ -54,7 +54,7 @@ import posixpath
 import re
 import sys
 
-GENERATOR_VERSION = 'describe-2 (2026-12-05)'  # bump with a CHANGELOG.md entry when the words change
+GENERATOR_VERSION = 'describe-3 (2026-12-05)'  # bump with a CHANGELOG.md entry when the words change
 # Folder words in the synopsis place (won on the Big Bang judge, invented 0). EXPLORE_DESCRIBE_FOLDER=0 turns it off.
 FOLDER_PLACE = os.environ.get('EXPLORE_DESCRIBE_FOLDER', '1') != '0'
 
@@ -1197,10 +1197,19 @@ def describe(ev):
     why = fix_case(dedupe_words(why))
     if ach and syn and ach.rstrip('.').lower() == syn.rstrip('.').lower():
         ach = ''
-    return {'title': title, 'synopsis': syn, 'achieves': ach, 'why': why,
+    syn2, ach2 = _bigbang(ev, title, syn, ach)
+    from_code = (syn2, ach2) != (syn, ach)
+    syn, ach = syn2, ach2
+    syn_prov = [k for k in ('verb', 'objects', 'sources', 'published', 'workflow', 'code', 'specifics') if ev.get(k)]
+    if prov == 'name' and not syn_prov and not folded and not from_code:
+        note = NAME_ONLY  # LAWS K1: a description with no key behind it says it is a candidate (shown beside achieves)
+    else:
+        note = ''
+    return {'title': title, 'synopsis': syn, 'achieves': ach, 'why': why, 'note': note,
             'provenance': {'achieves': prov, 'achieves_detail': detail, 'why': why_src,
                            'synopsis': [k for k in ('verb', 'objects', 'sources', 'published', 'workflow', 'code',
                                                     'specifics') if ev.get(k)] + (['comment'] if folded else []),
+                           'bigbang': from_code, 'candidate': bool(note),
                            'version': GENERATOR_VERSION}}
 
 
@@ -1235,6 +1244,165 @@ FOLD_VERBS = dict(VERB_LEAD, register='registers', read='reads', write='writes',
                   normalise='normalises', resolve='resolves', compare='compares', rank='ranks', score='scores',
                   list='lists', emit='emits', write_='writes', convert='converts', copy='copies', mirror='mirrors',
                   guard='guards', prove='proves', replay='replays', serialise='serialises', index='indexes')
+
+
+# ---------------------------------------------------------------- describe-3: distilled Big Bang rules
+# Adopted one rule at a time from bigbang/describe_bigbang.py (DISTILLED.md), each kept only when the Big Bang judge
+# (bigbang/judge.py) shows a win with invented() == 0; scores in CHANGELOG.md. EXPLORE_DESCRIBE_BIGBANG=0 turns them off.
+NAME_ONLY = 'Described from its file name only (a candidate, not yet checked against the code).'  # LAWS K1 template
+BIGBANG = os.environ.get('EXPLORE_DESCRIBE_BIGBANG', '1') != '0'
+BB_VERBS = dict(FOLD_VERBS, get='gets', save='saves', hide='hides', add='adds', remove='removes', set='sets',
+                format='formats', normalize='normalizes', group='groups', count='counts', solve='solves',
+                simulate='simulates', select='selects', open='opens', close='closes', post='posts', bind='binds',
+                attach='attaches', toggle='toggles', make='makes', search='searches', match='matches', snap='snaps',
+                zoom='zooms', fit='fits', pick='picks', place='places', route='routes', size='sizes', rate='rates',
+                classify='classifies', encode='encodes', decode='decodes', hash='hashes', append='appends',
+                insert='inserts', delete='deletes', replace='replaces', wrap='wraps', clamp='clamps',
+                interpolate='interpolates', integrate='integrates', aggregate='aggregates', summarise='summarises',
+                translate='translates', describe='describes', explain='explains', reset='resets', start='starts',
+                stop='stops', animate='animates', paint='paints', highlight='highlights', label='labels',
+                mark='marks', join='joins', split='splits', reproject='reprojects', query='queries',
+                lookup='looks up', dump='dumps', cache='caches')
+for _k in ('handle', 'on', 'is', 'has', 'to', 'init', 'setup', 'test', 'assert', 'expect', 'log', 'write_'):
+    BB_VERBS.pop(_k, None)
+BB_HELPERS = BIGBANG
+BB_UNITS = BIGBANG
+BB_IO = BIGBANG
+BB_STOP = {'the', 'a', 'an', 'of', 'to', 'for', 'and', 'or', 'by', 'from', 'with', 'in', 'on', 'at', 'it', 'all',
+           'data', 'value', 'values', 'item', 'items', 'obj', 'fn', 'cb', 'el', 'tmp', 'impl', 'helper', 'async'}
+
+
+def bb_verb_clause(name):
+    """R1: a verb-led defined name in its own words: 'computeRating' -> 'computes rating (`computeRating`)'."""
+    ws = ident_words(name)
+    if len(ws) < 2 or name.startswith('_') or name.isupper():
+        return ''
+    v = BB_VERBS.get(ws[0])
+    obj = [w for w in ws[1:] if w not in BB_STOP and not w.isdigit() and len(w) > 1]
+    if not v or not obj or len(obj) > 4:
+        return ''
+    return '%s %s (`%s`)' % (v, ' '.join(_shown(w) for w in obj), name)
+
+
+def bb_function_clauses(defines, title='', n=3):
+    """R1: up to n verb-led clauses for public defined names, in file order, de-duplicated by phrase."""
+    out, seen, tl = [], set(), title.lower()
+    for d in defines or []:
+        if d.startswith('test') or d in ('main', 'constructor') or len(d) < 3:
+            continue
+        c = bb_verb_clause(d)
+        ph = c.split(' (`')[0]
+        if not c or ph in seen or ph.split(' ', 1)[-1] == tl:
+            continue
+        seen.add(ph)
+        out.append(c)
+        if len(out) == n:
+            break
+    return out
+
+
+def bb_helper_clause(name):
+    """R1b: a defined name that is not verb-led, said by its own words: 'segDist' -> 'the seg dist helper (`segDist`)'."""
+    ws = ident_words(name)
+    if name.startswith('_') or not ws or len(ws) > 4 or name.isupper() or len(name) < 3:
+        return ''
+    words = ' '.join(_shown(w) for w in ws)
+    if name[:1].isupper():
+        return 'the %s class (`%s`)' % (words, name)
+    return 'the %s %s (`%s`)' % (words, 'step' if len(ws) == 1 else 'helper', name)
+
+
+BB_UNIT_NUM = re.compile(r'(?<![\w.,])(\d+(?:\.\d+)?)\s?(kV|kVA|MVA|MW|GW|kW|MWh|GWh|kWh|kA|Hz)\b')
+BB_READS = [re.compile(r"fetch\(\s*[`'\"]([\w./\-]+\.(?:json|geojson|csv|parquet|txt|pmtiles|topojson|xml))[`'\"]"),
+            re.compile(r"read(?:File|FileSync|_text|_csv|_json|_parquet)?\w*\(\s*[^,)]*?['\"`]([\w./\-]+\.(?:json|"
+                       r"geojson|csv|parquet|txt|tsv|ya?ml))['\"`]"),
+            re.compile(r"open\(\s*[^,)]*?['\"]([\w./\-]+\.(?:json|geojson|csv|txt|tsv|ya?ml))['\"]\s*\)")]
+BB_WRITES = [re.compile(r"write(?:File|FileSync|_text)?\w*\(\s*[^,)]*?['\"`]([\w./\-]+\.(?:json|geojson|csv|html|md|"
+                        r"txt|parquet|svg|png))['\"`]"),
+             re.compile(r"open\(\s*[^,)]*?['\"]([\w./\-]+\.(?:json|geojson|csv|html|md|txt|svg))['\"]\s*,\s*['\"][wa]")]
+BB_FLAGS = re.compile(r"add_argument\(\s*['\"](--[\w\-]+)")
+BB_EVENTS = re.compile(r"addEventListener\(\s*['\"](\w+)")
+
+
+def bb_source_facts(text, kind=''):
+    """Literal source facts for the Big Bang rules (R4b ratings with their numbers, R7 files read and written,
+    flags and events), from source patterns only. build.py's evidence_from_build adds them to the evidence."""
+    head = (text or '')[:200000]
+    out = {}
+    c = collections.Counter('%s %s' % m.groups() for m in BB_UNIT_NUM.finditer(head))
+    units = [k for k, _ in sorted(c.items(), key=lambda kv: (-kv[1], kv[0]))][:3]
+    if units:
+        out['bb_units'] = units
+
+    def first(rxs, n):
+        got = []
+        for rx in rxs:
+            for m in rx.finditer(head):
+                v = m.group(1)
+                if v not in got and '${' not in v:
+                    got.append(v)
+        return got[:n]
+    io = {'reads': first(BB_READS, 2), 'writes': first(BB_WRITES, 2), 'flags': first([BB_FLAGS], 3),
+          'events': first([BB_EVENTS], 3) if kind in WEB_KINDS else []}
+    io = {k: v for k, v in io.items() if v}
+    if io:
+        out['bb_io'] = io
+    return out
+
+
+def _bigbang(ev, title, syn, ach):
+    """Apply the adopted Big Bang rules to describe-2's synopsis and achieves. Every added sentence must pass
+    invented() against the evidence, or it is dropped."""
+    if not BIGBANG or ev.get('kind') in ('workflow', 'configuration'):
+        return syn, ach
+    evt = evidence_text(ev)
+    low = (syn + ' ' + ach).lower()
+    cl = [c for c in bb_function_clauses(ev.get('defines'), title) if '`%s`' % c.split('`')[1] not in low]
+    s = 'It %s.' % join_words(cl) if cl else ''
+    if BB_HELPERS and len(cl) < 2:  # R1b: when verbs are scarce, name the main helpers by their own words
+        used = {c.split('`')[1] for c in cl}
+        hl = []
+        for d in ev.get('defines') or []:
+            if d in used or d.startswith('test') or d in ('main', 'constructor') or '`%s`' % d in low:
+                continue
+            h = '' if bb_verb_clause(d) else bb_helper_clause(d)
+            if h and h not in hl:
+                hl.append(h)
+            if len(hl) + len(cl) >= 3:
+                break
+        if hl:
+            s = ('It %s and is built from %s.' % (join_words(cl), join_words(hl)) if cl
+                 else 'It is built from %s.' % join_words(hl))
+    if s:
+        test = re.sub(r'`[^`]*`', '', s)
+        if not invented(test, evt):
+            if len(syn.split()) + len(s.split()) <= 30:  # synopsis cap (test_describe)
+                syn = (syn.rstrip() + ' ' + s).strip()
+            else:
+                ach = (s + ' ' + ach).strip()
+    more = []
+    units = [u for u in ev.get('bb_units') or [] if u.lower() not in (syn + ' ' + ach).lower()]
+    if BB_UNITS and units:  # R4b: ratings exactly as the source writes them
+        more.append('Its code works with %s.' % join_words(units))
+    io = ev.get('bb_io') or {}
+    if BB_IO and io:  # R7: what it reads, writes, accepts and responds to, from literal source patterns
+        low = (syn + ' ' + ach).lower()
+        acts = []
+        if io.get('reads') and io['reads'][0].lower() not in low:
+            acts.append('reads `%s`' % io['reads'][0])
+        if io.get('writes') and io['writes'][0].lower() not in low:
+            acts.append('writes `%s`' % io['writes'][0])
+        if acts:
+            more.append('It %s.' % join_words(acts))
+        fl = [f for f in io.get('flags') or [] if f.lower() not in low]
+        if fl:
+            more.append('It accepts %s.' % join_words('`%s`' % f for f in fl))
+        if io.get('events'):
+            more.append('It responds to %s events.' % join_words(io['events']))
+    for m in more:
+        if not invented(re.sub(r'`[^`]*`', '', m), evt):
+            ach = (ach.rstrip() + ' ' + m).strip()
+    return syn, ach
 
 
 def _imperative(ev, title):
@@ -1299,6 +1467,9 @@ def evidence_from_build(i, files, imported_by, metas, repo_title, titles_by_path
         ev['workflow'] = wf
     if f['path'].endswith('.py'):
         ev['main_only'] = main_only(text)
+    for k, v in bb_source_facts(text, f['kind']).items():  # describe-3 R4b/R7 literal source facts
+        if not leaks(json.dumps(v)):
+            ev[k] = v
     if f.get('vedic'):
         e = f['vedic'][0]
         ev['vedic'] = {'function': (e.get('translation_ref') or '').split(':')[-1].strip(), 'output': e.get('output'),
@@ -1484,6 +1655,7 @@ def evidence_text(ev):
              ' '.join(d.get('title', '') for d in ev.get('imports') or []),
              ' '.join('%s %s' % kv for kv in (ev.get('repo_titles') or {}).items()),
              ' '.join((ev.get('code') or {}).get('terms') or []), ' '.join(ev.get('specifics') or []),
+             ' '.join(ev.get('bb_units') or []), json.dumps(ev.get('bb_io') or {}),
              json.dumps(ev.get('context') or {}, ensure_ascii=False)]
     return '\n'.join(str(p) for p in parts)
 

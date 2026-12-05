@@ -659,6 +659,70 @@ def approx_tokens(text):
     return len(text) // 4
 
 
+TOKEN_WARN = 200000  # an agent cannot read a file above this in one go: say so beside the link
+
+
+def token_cost(nbytes):
+    """'~4k tokens' (characters / 4, like approx_tokens) for a link, with a warning above TOKEN_WARN."""
+    t = int(nbytes) // 4
+    s = '~%d tokens' % t if t < 1000 else '~%dk tokens' % round(t / 1000) if t < 10 ** 6 else '~%.1fM tokens' % (t / 1e6)
+    if t > TOKEN_WARN:
+        s += ': too big for one read (over 200k tokens); use the parts, the repository page summary or a DuckDB query'
+    return s
+
+
+def size_label(nbytes):
+    """'16 KB, ~4k tokens' for a link in llms.txt."""
+    z = int(nbytes)
+    kb = '%.0f KB' % (z / 1024) if z < 1024 * 1024 else '%.1f MB' % (z / 1024 / 1024)
+    return '%s, %s' % (kb, token_cost(z))
+
+
+def _cap(text, n):
+    ws = text.split()
+    return text if len(ws) <= n else ' '.join(ws[:n]).rstrip(',;:') + '\u2026'
+
+
+ELEVATOR_WORDS = 300
+
+
+def mission_sentences():
+    """MISSION split into its sentences (owner brief, unchanged): the elevator takes some, the mission section the
+    rest, so no sentence is printed twice."""
+    return re.split(r'(?<=[.!?])\s+(?=[A-Z])', MISSION)
+
+
+ELEVATOR_MISSION = (0, 1, 4)  # purpose, what GlobalGrid2050 bridges, who Explore Code is for
+
+
+def _words(lines):
+    return sum(1 for x in lines for w in x.split() if not w.startswith(('http://', 'https://')))
+
+
+def elevator(intro, engines, outro='', cap=ELEVATOR_WORDS):
+    """The 'read this first' block at the top of llms.txt, at most `cap` words (links not counted): the elevator
+    sentences of Ventus Ltd's stated mission (unchanged), then one line per core engine [(title, hook, link)].
+    Hooks are cut to fewer words, never invented, until the block fits. Returns a list of lines."""
+    for k in range(28, 5, -1):
+        lines = [intro, '', 'Core engines (one line each; drafts awaiting owner approval where marked):']
+        lines += ['- **%s**: %s %s' % (t, _cap(h, k), link) for t, h, link in engines]
+        if outro:
+            lines += ['', outro]
+        if _words(lines) <= cap:
+            return lines
+    return lines
+
+
+def shard_order(f):
+    """Sort key for files in an llms-repo-*.txt shard, so the front teaches: live entry pages first, then other
+    entry points, then the most-used files; tests and CI last (path breaks ties). f: graph-like dict."""
+    low = (f.get('path') or '').lower()
+    late = (f.get('kind') == 'test' or f.get('role') == 'test' or f.get('kind') == 'workflow'
+            or low.startswith('.github/') or '/test' in '/' + low)
+    live = bool(f.get('entry') and f.get('published'))
+    return (late, not live, not f.get('entry'), -int(f.get('n_dependents') or 0), f.get('path') or '')
+
+
 # ---------------------------------------------------------------- mission (owner brief only)
 MISSION = (
     "Ventus Ltd states the purpose of this estate as follows. GlobalGrid2050 bridges upstream GB transmission and "

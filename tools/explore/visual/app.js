@@ -7,7 +7,7 @@
   var flowEl = $('flow'), legend = $('legend'), q = $('q'), sug = $('sug'), toastEl = $('toast');
   var D = null, N = 0, P = null, uses = [], usedBy = [], gridIx = {}, dpr = 1, W = 0, H = 0;
   var V = { view: 'pipeline', colour: 'role', topic: -1, repo: -1, sel: -1, hov: -1, edges: false,
-            reach: false, only: false, hidden: {}, q: '', cell: null, drift: false, safe: false };
+            reach: false, only: false, hidden: {}, q: '', cell: null, drift: false, safe: false, pulse: false };
   var cams = {}, matchSet = null, dirty = false, lower = null, sugItems = [], sugOn = 0, lastHash = '';
   var BASE_MODES = ['role', 'topic', 'stage', 'pattern'], OV_MODES = ['community', 'clarity', 'periodic', 'laws'];
   var MODES = BASE_MODES.slice(), VIEWS = ['pipeline', 'map', 'flow'];
@@ -283,6 +283,7 @@
     var focus = V.hov >= 0 ? V.hov : V.sel;
     if (V.colour === 'pattern') { drawPatternLinks(V.sel, c); if (V.hov !== V.sel) drawPatternLinks(V.hov, c); }
     if (V.sel >= 0) drawNeighbourEdges(V.sel, c);
+    if (V.pulse && OV.faraday && V.sel >= 0) drawPulse(V.sel, c);
     if (V.hov >= 0 && V.hov !== V.sel) drawNeighbourEdges(V.hov, c);
     // dots, batched by colour, culled to the viewport
     var x0 = -c.x / c.k, y0 = -c.y / c.k, x1 = x0 + W / c.k, y1 = y0 + H / c.k;
@@ -434,6 +435,37 @@
     });
     ctx.stroke(); ctx.globalAlpha = 1;
   }
+  // Faraday pulse (laws FA): the users of the selected file light with the measured rate p, users of users with p*p.
+  var pulseT0 = 0, pulseFor = -1;
+  function pulseRings(i) {
+    var r1 = usedBy[i].filter(shown), seen = {}, r2 = [];
+    seen[i] = 1; r1.forEach(function (j) { seen[j] = 1; });
+    for (var a = 0; a < r1.length && r2.length < 400; a++)
+      usedBy[r1[a]].forEach(function (k) { if (!seen[k] && shown(k)) { seen[k] = 1; r2.push(k); } });
+    return [r1, r2];
+  }
+  function drawPulse(i, c) {
+    var g = gridIx[V.view], xs = g.xs, ys = g.ys, f = OV.faraday, rings = pulseRings(i);
+    var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (pulseFor !== i) { pulseFor = i; pulseT0 = performance.now(); }
+    var t = reduce ? 1 : Math.min(1, (performance.now() - pulseT0) / 900), R = Math.max(g.r, 1.1 / c.k);
+    [[rings[0], f.p, 0], [rings[1], f.p * f.p, 0.5]].forEach(function (rg) {
+      var lt = Math.max(0, Math.min(1, (t - rg[2]) * 2)); if (!lt || !rg[0].length) return;
+      ctx.globalAlpha = rg[1] * lt; ctx.strokeStyle = '#ffe14d'; ctx.lineWidth = 2.2 / c.k; ctx.beginPath();
+      rg[0].forEach(function (j) { var rr = R * (1.6 + 1.4 * (1 - lt)); ctx.moveTo(xs[j] + rr, ys[j]); ctx.arc(xs[j], ys[j], rr, 0, 6.2832); });
+      ctx.stroke();
+    });
+    ctx.globalAlpha = 1;
+    if (t < 1) redraw();
+  }
+  function pulseInfo(i) {
+    var f = OV.faraday; if (!V.pulse || !f) return '';
+    var rg = pulseRings(i), pc = Math.round(f.p * 100);
+    return '<h3>Faraday pulse</h3><p class="m">' + rg[0].length + ' file' + (rg[0].length === 1 ? '' : 's') + ' use this one, and ' +
+      rg[1].length + ' more use those. Across the estate\'s copies, when a used file changed its users changed too in ' +
+      f.k + ' of ' + f.n + ' cases (' + pc + '%), so these are the files to check when it changes. Rings: users at ' + pc +
+      '%, their users at ' + Math.round(f.p * f.p * 100) + '%. Source: ' + esc(f.source) + (f.cut ? ', cut ' + esc(f.cut) : '') + '.</p>';
+  }
   function drawPatternLinks(i, c) {
     if (i < 0 || P.p[i] < 0) return;
     var g = gridIx[V.view], xs = g.xs, ys = g.ys, p = P.p[i];
@@ -567,7 +599,8 @@
       '<dt>Reach</dt><dd>' + reach + '</dd>' +
       (P.df[i] ? '<dt>Defines</dt><dd>' + esc(P.df[i].split(' ').join(', ')) + '</dd>' : '') + '</dl>' +
       '<h3>Uses (' + uses[i].length + ')</h3><ul>' + (uses[i].slice(0, 80).map(fileItem).join('') || '<li class="m">none resolved in the estate</li>') + '</ul>' +
-      '<h3>Used by (' + usedBy[i].length + ')</h3><ul>' + (usedBy[i].slice(0, 80).map(fileItem).join('') || '<li class="m">none found</li>') + '</ul>';
+      '<h3>Used by (' + usedBy[i].length + ')</h3><ul>' + (usedBy[i].slice(0, 80).map(fileItem).join('') || '<li class="m">none found</li>') + '</ul>' +
+      pulseInfo(i);
     var dr = OV.drift;
     if (dr && dr.fam[i] >= 0) {
       var fam = []; for (var f = 0; f < N && fam.length < 40; f++) if (f !== i && dr.fam[f] === dr.fam[i]) fam.push(f);
@@ -774,6 +807,7 @@
     if (V.only) h.push('only=1');
     if (V.drift) h.push('drift=1');
     if (V.safe) h.push('safe=1');
+    if (V.pulse) h.push('pulse=1');
     var hid = Object.keys(V.hidden); if (hid.length) h.push('hide=' + hid.join(','));
     var s = '#' + h.join('&');
     if (location.hash !== s) { history[push && location.hash.length > 1 ? 'pushState' : 'replaceState'](null, '', s); }
@@ -793,6 +827,8 @@
     V.drift = !!D.ov.drift && o.drift === '1'; V.safe = !!D.ov.drift && o.safe === '1';
     if ($('tdrift')) { $('tdrift').checked = V.drift; $('tsafe').checked = V.safe; }
     if (V.drift || V.safe) ensureOv('drift', function () { applyAll(); });
+    V.pulse = !!D.ov.faraday && o.pulse === '1'; if ($('tfaraday')) $('tfaraday').checked = V.pulse;
+    if (V.pulse) ensureOv('faraday', function () { applyAll(); });
     V.hidden = {}; if (o.hide) o.hide.split(',').forEach(function (k) { V.hidden[k] = 1; });
   }
 
@@ -812,6 +848,12 @@
       $('tsafe').onchange = function () {
         V.safe = this.checked; writeHash();
         ensureOv('drift', function () { applyAll(); if (V.safe) fitTo(shownIds(), 'for safe review'); });
+      };
+    }
+    if ($('tfaraday')) {
+      $('tfaraday').onchange = function () {
+        V.pulse = this.checked; pulseFor = -1; writeHash();
+        ensureOv('faraday', function () { applyAll(); if (V.pulse && V.sel < 0) toast('Tap a file to send the pulse to the files that use it', 3500); });
       };
     }
     $('mode').onchange = function () { setColour(this.value); applyAll(); };
@@ -866,6 +908,7 @@
       else if (k === '4' && D.ov.wafer) setView('wafer');
       else if (k === 'l') setLegend(legend.hidden);
       else if (k === 'd' && $('tdrift')) { $('tdrift').checked = !V.drift; $('tdrift').onchange(); }
+      else if (k === 'p' && $('tfaraday')) { $('tfaraday').checked = !V.pulse; $('tfaraday').onchange(); }
       else if (k === '/') { ev.preventDefault(); q.focus(); }
       else if (k === 'c') { setColour(MODES[(MODES.indexOf(V.colour) + 1) % MODES.length]); applyAll(); }
       else if (k === 'e') { V.edges = !V.edges; $('tedges').checked = V.edges; writeHash(); redraw(); }

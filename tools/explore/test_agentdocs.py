@@ -325,6 +325,32 @@ class Budget(unittest.TestCase):
     def test_token_estimate(self):
         self.assertEqual(A.approx_tokens('x' * 60000), 15000)
 
+    def test_token_cost_labels_and_warning(self):
+        self.assertEqual(A.size_label(16 * 1024), '16 KB, ~4k tokens')
+        self.assertNotIn('too big', A.token_cost(800000))
+        self.assertIn('too big for one read (over 200k tokens)', A.token_cost(4 * 1024 * 1024))
+
+    def test_elevator_fits_and_splits_mission_once(self):
+        ss = A.mission_sentences()
+        self.assertEqual(' '.join(ss), A.MISSION)
+        hook = 'GridAtlas is an open-source browser map of UK renewable energy projects and the electricity grid around them.'
+        lines = A.elevator(' '.join(ss[k] for k in A.ELEVATOR_MISSION),
+                           [('Engine %d' % i, hook, 'https://example.org/repos/e%d.html (10 KB, ~3k tokens)' % i)
+                            for i in range(6)], 'Sizes stand beside every link.')
+        words = sum(1 for x in lines for w in x.split() if not w.startswith('http'))
+        self.assertLessEqual(words, A.ELEVATOR_WORDS)
+        self.assertEqual(sum(1 for x in lines if x.startswith('- **Engine')), 6)
+        self.assertIn('map of UK renewable', '\n'.join(lines))  # hooks keep their meaning, not cut to a stub
+
+    def test_shard_order_teaches_first(self):
+        fs = [{'path': '.github/workflows/ci.yml', 'kind': 'workflow'}, {'path': 'tests/test_a.py', 'kind': 'test'},
+              {'path': 'lib/util.js', 'n_dependents': 9}, {'path': 'lib/rare.js', 'n_dependents': 1},
+              {'path': 'app/index.html', 'entry': True, 'published': 'https://x/app/'},
+              {'path': 'tool/cli.py', 'entry': True}]
+        got = [f['path'] for f in sorted(fs, key=A.shard_order)]
+        self.assertEqual(got, ['app/index.html', 'tool/cli.py', 'lib/util.js', 'lib/rare.js',
+                               '.github/workflows/ci.yml', 'tests/test_a.py'])
+
 
 if __name__ == '__main__':
     unittest.main()

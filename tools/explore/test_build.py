@@ -303,8 +303,8 @@ class BuildTest(unittest.TestCase):
         self.assertEqual(f['achieves_provenance'], 'readme')
         self.assertIn('returns the coordinates of each overhead line', f['achieves'])  # a README line naming the file
         page = self.f('alpha', 'map/index.html')
-        self.assertEqual(page['achieves'], '')  # no purpose evidence: nothing restated
-        self.assertIn('No statement of purpose was found', self.section_html('alpha', 'map/index.html'))
+        # no purpose evidence: nothing restated; describe-3 adds only a literal source fact (R4b rating as written)
+        self.assertEqual(page['achieves'], 'Its code works with 132 kV.')
 
     # --- context tiers
     def test_readme_context(self):
@@ -456,12 +456,32 @@ class BuildTest(unittest.TestCase):
         self.assertIn('No direct code link found between', jp)
         self.assertIn('href="journeys/a.html"', read(os.path.join(self.out, 'index.html')))
 
+    def test_repo_page_tldr_and_folds(self):
+        page = read(os.path.join(self.out, 'repos', 'alpha.html'))
+        tl = re.search(r'<ol class="tldr"[^>]*>(.*?)</ol>', page)
+        self.assertTrue(tl)
+        self.assertLessEqual(tl.group(1).count('<li>'), 5)
+        self.assertIn('<b>Size:</b>', tl.group(1))
+        self.assertLess(page.index('class="tldr"'), page.index('More about this repository'))
+        self.assertIn('<details class="fold" id="d-', page)  # folder lists fold; #d-<folder> links still open them
+        self.assertIn('d.open=true', page)
+
+    def test_index_play_row_first(self):
+        page = read(os.path.join(self.out, 'index.html'))
+        self.assertLess(page.index('class="cards play"'), page.index('<p>The open code behind GlobalGrid2050'))
+
+    def test_near_copy_share(self):
+        rec = {'category': 'near-copy-of', 'evidence': ['line-jaccard 0.934 to x@1 a.js:1-9 b']}
+        self.assertEqual(build.near_copy_pct(rec), 93)
+        self.assertIsNone(build.near_copy_pct({'category': 'noise-generated', 'evidence': ['line-jaccard 0.9']}))
+        self.assertIsNone(build.near_copy_pct({'category': 'near-copy-of', 'evidence': ['no number']}))
+
     def test_llms_index_and_shards(self):
         import agentdocs
         llms = read(os.path.join(self.out, 'llms.txt'))
         self.assertLess(agentdocs.approx_tokens(llms), 15000)
         self.assertEqual(self.stats['llms_chars'], len(llms))
-        for want in ("## Domain and commercial mission (Ventus Ltd's stated purpose)", agentdocs.MISSION,
+        for want in ("## Elevator (read this first)", "## Domain and commercial mission (continued)",
                      '## Topic hubs', '## User journey slices', '## Agent navigation protocol',
                      'human (an essay written by people', 'never delete them', '#L<from>-L<to>',
                      'https://example.org/explore-code/llms-maps-gis.txt', 'https://example.org/explore-code/topics/maps-gis.html',

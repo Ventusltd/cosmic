@@ -99,3 +99,51 @@ One entry per GENERATOR_VERSION bump (rapid-ship swarm rule, see SWARM.md).
   -> visualise.py -> extras.py -> verify. theme/inject.py and periodic/feed.py are no longer run by ship.py:
   extras.py owns the order of every extra. The deploy workflow keeps calling build.py, visualise.py, extras.py.
 - --timeout-theme / --timeout-periodic removed; --timeout-extras default 2400 s.
+
+## describe-3 (2026-12-05, Track B) - describe.py, test_describe.py
+- Distilled Big Bang rules (bigbang/DISTILLED.md) adopted one at a time, each kept only after a win on the Big Bang
+  judge (bigbang/judge.py; 180 files = arena.Corpus seeds 11-13 x 60; script /tmp/vkB/score.py; baseline = describe.py
+  at git HEAD b874ccb, describe-2). Mean judge total, invented() hard fails in brackets:
+  - describe-2 baseline: 8.14 (0)
+  - + R1 verb-led function clauses ("computes rating (`computeRating`)", max 3): 8.45 (0)
+  - + R1b non-verb names in their own words ("the seg dist helper (`segDist`)") when verbs are scarce: 10.31 (0)
+  - + R4b ratings exactly as the source writes them ("Its code works with 400 kV and 132 kV"): 10.42 (0)
+  - + R7 literal I/O facts (reads/writes a named file, `--flags`, events): 10.55 (0)
+  - Final: 10.55 vs 8.14; moves W121 D59 L0; invented() = 0 on all 180. EXPLORE_DESCRIBE_BIGBANG=0 restores describe-2
+    exactly (8.14, D180). describe_bigbang.py itself scores 11.95 on the same sample; R2/R3 (estate place, own words
+    first) were not adopted this round.
+- Every added sentence passes invented() against the evidence or is dropped; the synopsis stays at most 30 words
+  (longer additions go to achieves). Source facts come from build.py's evidence (bb_source_facts) and pass Kuiper's
+  non-public check like every other name.
+- LAWS K1 label: a description whose achieves rests on the file name alone, with no code evidence, gets
+  note = "Described from its file name only (a candidate, not yet checked against the code)." It is shown beside
+  "What it achieves" on the section page and stored as files[].description_note in build_graph.json (judge-neutral).
+
+## build 2.1.0 / visualise 2.1.0 (2026-12-05, Track B) - build.py, agentdocs.py, visualise.py, visual/app.js
+- Near copies: the set-aside line reads "93% of lines shared with <file>; read that one first." (line Jaccard from the
+  clean manifest's evidence, clean/families.py).
+- llms.txt: an "Elevator (read this first)" block of at most 300 words (links not counted): three sentences of Ventus
+  Ltd's stated mission and one line per core engine (draft hooks marked), with size and token cost beside each link.
+  The other mission sentences follow under "Domain and commercial mission (continued)": no sentence appears twice.
+  Every shard link shows "~Nk tokens"; above 200k tokens it says it is too big for one read.
+- Core engine shards open with a summary (descriptor, draft label) and live pages; files run live entry pages,
+  other entry points, most-used files, then tests and CI last (agentdocs.shard_order).
+- Repository pages: a 5-line TL;DR (what, size, live link, start here, largest sections) above a folded "More about
+  this repository"; each folder is a <details> (open when there are 3 folders or fewer; #d-<folder> links open it);
+  above 300 files the folder lists give names only (synopses stay on section pages, photon rule); more than 12
+  sections go behind "All N sections". globalgrid2050: 512 KB -> 452 KB.
+- Index: the Play row sits directly under the title, above the introduction paragraphs (phone first screen).
+- Visualiser: optional Faraday pulse (law FA). With --faraday laws.json, or --laws pointing at laws.json, a few
+  hundred bytes (ov-faraday.json: k 32 of n 37, p 0.86) enable a "Faraday pulse" toggle (key p): tap a file and its
+  users light at the measured rate, their users at p squared; the card says how many files to check. Nothing appears
+  when the law does not hold or the file is missing.
+
+## chess page / repokuiper drawing (2026-12-05, Track B) - chess/template/chess.css, repokuiper/repokuiper.js
+- Chess: under 1000 px the board comes first and the introduction after it. Red theme: white pieces stay white
+  (red glyph) and black stay black, each with an outer ring of the opposite colour; dark squares #2a0507.
+- Kuiper per repository: level of detail (a folder smaller than lodPx on screen is one dot in its most common role
+  colour; its files are neither drawn nor tappable, tapping the dot travels into it), bodies batched by colour, edges
+  culled and stroked in paths of 48, frames skipped while paused and unchanged, and a frame budget (lodPx 7-48 px,
+  driven by the frame interval, target 24 ms). globalgrid2050 (2,439 files) at 390x844 DPR 3, headless Chromium:
+  edges+names zoomed out 26 -> 50 fps, zoomed in with edges 15 -> 18 fps, default view 60 fps (unchanged).
+  verify_playwright.py: ALL PASS (index, satnav, globalgrid2050 at four sizes). Kuiper K1 non-public check untouched.

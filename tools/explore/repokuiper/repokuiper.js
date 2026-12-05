@@ -16,6 +16,11 @@ const fmt = (n) => n.toLocaleString('en-GB');
 let D = null, NF = 0, NB = 0;
 let fpar, fdepth, fth, fdr, fom, fx, fy, fr, fpath, fkids, fnfiles;   // folders
 let bfo, bth, bdr, bom, bx, by, brw, bcol, breach, bentry, bout, bin;  // bodies
+let fsub, fcol;                                                         // level of detail per folder
+// Frame budget (large repositories, e.g. ~2,400 files): a folder whose ring is smaller than lodPx on screen is drawn
+// as one dot. lodPx grows while frames take longer than BUDGET_MS and shrinks back when frames are quick.
+const LOD_MIN = 7, LOD_MAX = 48, BUDGET_MS = 24;  // ~40 frames a second
+let lodPx = LOD_MIN, emaMs = 0, lastSig = '';
 let W = 0, H = 0, DPR = 1, safeTop = 0;
 const cam = { x: 0, y: 0, s: 1 };
 let follow = 0, focus = 0, home = 0;
@@ -55,6 +60,12 @@ function prepare(d) {
     breach[i] = f[5] & 1; bentry[i] = (f[5] & 2) ? 1 : 0; bout.push([]); bin.push([]);
   }
   for (const [a, b] of d.edges) { bout[a].push(b); bin[b].push(a); }
+  // level of detail: each folder's file count (its whole subtree) and most common body colour, so a folder too
+  // small on screen is drawn as one dot instead of its files
+  fsub = new Int32Array(NF); fcol = new Array(NF).fill('#a6adbb');
+  const tally = []; for (let i = 0; i < NF; i++) tally.push({});
+  for (let i = 0; i < NB; i++) { let f = bfo[i]; while (f >= 0) { fsub[f]++; tally[f][bcol[i]] = (tally[f][bcol[i]] || 0) + 1; f = fpar[f]; } }
+  for (let i = 0; i < NF; i++) { let best = 0; for (const c in tally[i]) if (tally[i][c] > best) { best = tally[i][c]; fcol[i] = c; } }
   home = 0;
   while (fnfiles[home] === 0 && fkids[home].length === 1) home = fkids[home][0];
 }
@@ -145,32 +156,66 @@ function draw() {
     }
   }
   g.textAlign = 'left';
-  // edges, on demand, plus the selected body's own edges always
-  const arc = (a, b, col, alpha, w) => {
-    const [x1, y1] = toScreen(bx[a], by[a], v), [x2, y2] = toScreen(bx[b], by[b], v);
-    const mx = (x1 + x2) / 2 - (y2 - y1) * 0.18, my = (y1 + y2) / 2 + (x2 - x1) * 0.18;
+  // edges, on demand, plus the selected body's own edges always: one path per style, culled to the screen
+  const onScr = (x, y) => x > -40 && x < W + 40 && y > -40 && y < H + 40;
+  const arcs = (pairs, col, alpha, w, cull) => {  // small paths (48 curves): one huge path rasterises slower
     g.globalAlpha = alpha; g.strokeStyle = col; g.lineWidth = w;
-    g.beginPath(); g.moveTo(x1, y1); g.quadraticCurveTo(mx, my, x2, y2); g.stroke();
+    let n = 0; g.beginPath();
+    for (const [a, b] of pairs) {
+      if (cull && collapsed(bfo[a]) && collapsed(bfo[b])) continue;  // both ends inside folders drawn as dots
+      const [x1, y1] = toScreen(bx[a], by[a], v), [x2, y2] = toScreen(bx[b], by[b], v);
+      if (cull && !onScr(x1, y1) && !onScr(x2, y2)) continue;
+      g.moveTo(x1, y1); g.quadraticCurveTo((x1 + x2) / 2 - (y2 - y1) * 0.18, (y1 + y2) / 2 + (x2 - x1) * 0.18, x2, y2);
+      if (++n % 48 === 0) { g.stroke(); g.beginPath(); }
+    }
+    g.stroke();
   };
-  if (showEdges) for (const [a, b] of D.edges) arc(a, b, '#66ccff', 0.14, 1);
-  if (sel >= 0) { for (const b of bout[sel]) arc(sel, b, '#66ccff', 0.85, 1.4); for (const a of bin[sel]) arc(a, sel, '#00ffff', 0.85, 1.4); }
+  if (showEdges) arcs(D.edges, '#66ccff', 0.14, 1, true);
+  if (sel >= 0) { arcs(bout[sel].map((b) => [sel, b]), '#66ccff', 0.85, 1.4, false); arcs(bin[sel].map((a) => [a, sel]), '#00ffff', 0.85, 1.4, false); }
   g.lineWidth = 1;
-  // bodies
+  // bodies: a folder smaller than lodPx on screen is one dot (level of detail); the rest are batched by colour
   if (xray) g.globalCompositeOperation = 'lighter';
-  let names = 0; const big = [];
+  const fsmall = new Uint8Array(NF);
+  for (let i = 0; i < NF; i++) {
+    const p = fpar[i];
+    if ((p >= 0 && fsmall[p]) || fr[i] * cam.s >= lodPx || i === focus) { if (p >= 0 && fsmall[p]) fsmall[i] = 2; continue; }
+    fsmall[i] = 1;  // drawn as one dot (2 = inside a folder already drawn as a dot)
+    if (!fsub[i]) continue;
+    const [sx, sy] = toScreen(fx[i], fy[i], v);
+    if (sx < -20 || sx > W + 20 || sy < -20 || sy > H + 20) continue;
+    g.globalAlpha = xray ? 0.5 : 0.75; g.fillStyle = fcol[i];
+    const r = Math.max(1.2, Math.min(fr[i] * cam.s * 0.5, 1 + Math.sqrt(fsub[i]) * 0.6));
+    g.beginPath(); g.arc(sx, sy, r, 0, TAU); g.fill();
+  }
+  let names = 0; const big = [], buckets = {}, rings = [], labels2 = [];
   for (let i = 0; i < NB; i++) {
+    if (fsmall[bfo[i]] && sel !== i) continue;
     const [sx, sy] = toScreen(bx[i], by[i], v);
     const r = Math.max(0.9, brw[i] * cam.s);
     if (sx < -r - 60 || sx > W + r + 60 || sy < -r - 60 || sy > H + r + 60) continue;
-    g.globalAlpha = xray ? 0.5 : (breach[i] ? 1 : 0.3);
-    g.fillStyle = bcol[i];
-    if (r < 1.6) g.fillRect(sx - r, sy - r, 2 * r, 2 * r);
-    else { g.beginPath(); g.arc(sx, sy, r, 0, TAU); g.fill(); }
-    if (bentry[i] && r > 2.5) { g.globalAlpha = 0.6; g.strokeStyle = '#00ffff'; g.beginPath(); g.arc(sx, sy, r + 2.5, 0, TAU); g.stroke(); }
+    const k = bcol[i] + (xray ? 'x' : breach[i] ? '1' : '0');
+    (buckets[k] || (buckets[k] = [])).push(sx, sy, r);
+    if (bentry[i] && r > 2.5) rings.push(sx, sy, r);
     if (r > 9 && !IDX) big.push([i, sx, sy, r]);
-    if ((showNames && r > 2.5) || r > 13) {
-      if (names++ < 260) { g.globalAlpha = breach[i] ? 0.9 : 0.55; g.fillStyle = '#fff'; g.font = '11px ui-monospace,Menlo,monospace'; g.fillText(D.files[i][0], sx + r + 4, sy + 4); }
+    if (((showNames && r > 2.5) || r > 13) && names++ < 260) labels2.push(i, sx, sy, r);
+  }
+  for (const k in buckets) {
+    const a = buckets[k], m = k.slice(-1);
+    g.globalAlpha = m === 'x' ? 0.5 : m === '1' ? 1 : 0.3; g.fillStyle = k.slice(0, -1); g.beginPath();
+    for (let j = 0; j < a.length; j += 3) {
+      const sx = a[j], sy = a[j + 1], r = a[j + 2];
+      if (r < 1.6) g.rect(sx - r, sy - r, 2 * r, 2 * r); else { g.moveTo(sx + r, sy); g.arc(sx, sy, r, 0, TAU); }
     }
+    g.fill();
+  }
+  if (rings.length) {
+    g.globalAlpha = 0.6; g.strokeStyle = '#00ffff'; g.beginPath();
+    for (let j = 0; j < rings.length; j += 3) { g.moveTo(rings[j] + rings[j + 2] + 2.5, rings[j + 1]); g.arc(rings[j], rings[j + 1], rings[j + 2] + 2.5, 0, TAU); }
+    g.stroke();
+  }
+  g.font = '11px ui-monospace,Menlo,monospace'; g.fillStyle = '#fff';
+  for (let j = 0; j < labels2.length; j += 4) {
+    const i = labels2[j]; g.globalAlpha = breach[i] ? 0.9 : 0.55; g.fillText(D.files[i][0], labels2[j + 1] + labels2[j + 3] + 4, labels2[j + 2] + 4);
   }
   g.globalCompositeOperation = 'source-over';
   // moons: the functions of any body big enough to hold them
@@ -194,18 +239,32 @@ function frame(now) {
   const dt = Math.min(100, now - last); last = now;
   if (!paused) t += dt / 1000;
   stepTween(now);
-  const t0 = performance.now();
-  place(t); draw();
-  drawMs.push(performance.now() - t0); dtMs.push(dt);
-  if (drawMs.length > 600) { drawMs.shift(); dtMs.shift(); }
+  // nothing moves while paused: skip the frame unless the camera, the selection or a toggle changed
+  const sig = [t, cam.x, cam.y, cam.s, follow, focus, sel, selMoon, showEdges, showNames, xray, W, H, safeTop].join();
+  if (sig !== lastSig || tween) {
+    lastSig = sig;
+    const t0 = performance.now();
+    place(t); draw();
+    const ms = performance.now() - t0;
+    drawMs.push(ms); dtMs.push(dt);
+    if (drawMs.length > 600) { drawMs.shift(); dtMs.shift(); }
+    // frame budget: the frame interval includes the GPU/raster time the draw call itself does not show
+    const cost = Math.max(ms, dt);
+    emaMs = emaMs ? emaMs * 0.9 + cost * 0.1 : cost;
+    if (emaMs > BUDGET_MS && lodPx < LOD_MAX) lodPx = Math.min(LOD_MAX, lodPx * 1.15);
+    else if (emaMs < BUDGET_MS * 0.6 && lodPx > LOD_MIN) lodPx = Math.max(LOD_MIN, lodPx / 1.05);
+  }
   requestAnimationFrame(frame);
 }
 
 // ------------------------------------------------------------------ hit testing and cards
+// a folder drawn as one dot (level of detail): its files are not drawn, so they cannot be tapped
+const collapsed = (f) => f !== focus && fr[f] * cam.s < lodPx;
 function hit(sx, sy) {
   const v = view();
   let best = -1, bd = 1e9, moon = -1;
   for (let i = 0; i < NB; i++) {
+    if (collapsed(bfo[i]) && i !== sel) continue;
     const [x, y] = toScreen(bx[i], by[i], v), r = Math.max(0.9, brw[i] * cam.s);
     if (r > 9 && !IDX) {
       const ms = moonsOf(i, x, y, r);
@@ -219,9 +278,10 @@ function hit(sx, sy) {
 function folderAt(sx, sy) {
   const v = view(); let best = -1, bdep = -1, bd = 1e9;
   for (let i = 1; i < NF; i++) {
-    const R = fr[i] * cam.s; if (R < 14) continue;
+    const R = fr[i] * cam.s, dot = collapsed(i) && fsub[i] > 0 && !(fpar[i] >= 0 && collapsed(fpar[i]));
+    if (R < 14 && !dot) continue;
     const [x, y] = toScreen(fx[i], fy[i], v), d = Math.hypot(x - sx, y - sy);
-    if (d <= R && (fdepth[i] > bdep || (fdepth[i] === bdep && d < bd))) { best = i; bdep = fdepth[i]; bd = d; }
+    if (d <= Math.max(R, dot ? 16 : 0) && (fdepth[i] > bdep || (fdepth[i] === bdep && d < bd))) { best = i; bdep = fdepth[i]; bd = d; }
   }
   return best;
 }
@@ -375,7 +435,8 @@ window.__rk = {
   ready: false,
   layout0() { place(0); const r = { folders: [], files: [] }; for (let i = 0; i < NF; i++) r.folders.push([fx[i], fy[i], fr[i]]); for (let i = 0; i < NB; i++) r.files.push([bx[i], by[i]]); place(t); return r; },
   screenOf(i) { place(t); return toScreen(bx[i], by[i], view()); },
-  visible() { const v = view(), out = []; place(t); for (let i = 0; i < NB; i++) { const [x, y] = toScreen(bx[i], by[i], v); if (x > 10 && x < W - 10 && y > safeTop + 10 && y < H - 10) out.push([i, brw[i] * cam.s]); } return out; },
+  visible() { const v = view(), out = []; place(t); for (let i = 0; i < NB; i++) { if (collapsed(bfo[i])) continue; const [x, y] = toScreen(bx[i], by[i], v); if (x > 10 && x < W - 10 && y > safeTop + 10 && y < H - 10) out.push([i, brw[i] * cam.s]); } return out; },
+  lod() { return { px: lodPx, ema: emaMs }; },
   stats() { return { frames: drawMs.length, draw_mean: drawMs.reduce((a, b) => a + b, 0) / Math.max(1, drawMs.length), draw_p95: pct(drawMs, 0.95), dt_mean: dtMs.reduce((a, b) => a + b, 0) / Math.max(1, dtMs.length), dt_p95: pct(dtMs, 0.95) }; },
   bench(n) { const a = []; for (let k = 0; k < n; k++) { const t0 = performance.now(); t += 1 / 60; place(t); draw(); a.push(performance.now() - t0); } return { frames: n, mean: a.reduce((x, y) => x + y, 0) / n, p50: pct(a, 0.5), p95: pct(a, 0.95) }; },
   pause(on) { paused = on; setOn('p', paused); },

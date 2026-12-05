@@ -1,6 +1,10 @@
 :root{--bg:#000;--panel:#0b0e14;--line:#2f343d;--ink:#fff;--muted:#a6adbb;--link:#66ccff;--accent:#00ffff;
---light:#e4e7ec;--dark:#06080c;--wfill:#f6f7f9;--wink:#000;--bfill:#000;--bink:#fff;--coord:#5d6573}
-body[data-theme=rb]{--light:#a3121b;--dark:#06080c;--wfill:#ff3340;--wink:#000;--bfill:#000;--bink:#fff;--coord:#7a2a30}
+--light:#e4e7ec;--dark:#06080c;--wfill:#f6f7f9;--wink:#000;--bfill:#000;--bink:#fff;--coord:#5d6573;
+--wring:#000;--bring:#c9ced6}
+/* Red theme: red and near-black squares; white pieces stay white (red glyph), black pieces stay black (white glyph),
+   each with an outer ring of the opposite colour, so the two sides never blur into the squares. */
+body[data-theme=rb]{--light:#b3141e;--dark:#2a0507;--wfill:#ffffff;--wink:#a3121b;--bfill:#000;--bink:#fff;--coord:#ff8a90;
+--wring:#000;--bring:#fff}
 *{box-sizing:border-box}
 html{-webkit-text-size-adjust:100%}
 html,body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 ui-monospace,"DejaVu Sans Mono",Menlo,Consolas,monospace;overflow-x:hidden}
@@ -45,7 +49,8 @@ background-size:420px 420px}
 .pc{width:82%;height:82%;flex:0 0 auto;overflow:hidden;border-radius:50%;border:max(3px,calc(100cqw/8*.08)) solid var(--role);display:flex;flex-direction:column;align-items:center;justify-content:center;
 font-family:"DejaVu Sans","Segoe UI Symbol","Noto Sans Symbols 2",sans-serif;font-size:calc(100cqw/8*.48);line-height:1;transition:transform .2s;pointer-events:none}
 .pc{box-shadow:0 0 0 1px rgba(0,0,0,.75)}
-.pc.white{background:var(--wfill);color:var(--wink)}.pc.black{background:var(--bfill);color:var(--bink)}
+.pc.white{background:var(--wfill);color:var(--wink);box-shadow:0 0 0 2px var(--wring)}
+.pc.black{background:var(--bfill);color:var(--bink);box-shadow:0 0 0 2px var(--bring)}
 .pc .pl{display:none;font:calc(100cqw/8*.11)/1 ui-monospace,"DejaVu Sans Mono",monospace;max-width:92%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-top:1px}
 @container (min-width:560px){.pc .pl{display:block}.pc{font-size:calc(100cqw/8*.38)}}
 .sq.sel .pc{box-shadow:0 0 0 2px var(--accent),0 0 14px var(--accent)}
@@ -73,7 +78,7 @@ th{color:var(--accent);font-weight:normal}td:first-child,th:first-child{text-ali
 #pieces{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:6px}
 .p-btn{display:flex;align-items:center;gap:8px;text-align:left;padding:4px 8px;width:100%;overflow:hidden}
 .p-btn .gl{font-family:"DejaVu Sans",sans-serif;font-size:22px;width:30px;height:30px;flex:0 0 30px;border-radius:50%;border:3px solid var(--role);display:flex;align-items:center;justify-content:center}
-.p-btn .gl.white{background:var(--wfill);color:var(--wink)}.p-btn .gl.black{background:#000;color:#fff}
+.p-btn .gl.white{background:var(--wfill);color:var(--wink);box-shadow:0 0 0 2px var(--wring)}.p-btn .gl.black{background:#000;color:#fff}
 .p-btn span.t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px}
 .p-btn.out{opacity:.45}
 #legend{list-style:none;padding:0;margin:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:2px 12px;font-size:12px}
@@ -93,6 +98,9 @@ th{color:var(--accent);font-weight:normal}td:first-child,th:first-child{text-ali
 #card .more{width:100%;margin-top:6px}
 .roledot{display:inline-block;width:11px;height:11px;margin-right:6px;vertical-align:-1px}
 .ns{padding:12px}.ns li{margin:6px 0}
+/* Phones and narrow screens: the board comes first, the introduction after it. */
+@media (max-width:999px){#app{display:flex;flex-direction:column}#play{order:1}#intro{order:2}#side{order:3}
+#gamehead{margin-top:6px}}
 @media (min-width:1000px){
   #app{display:grid;grid-template-columns:minmax(0,1fr) minmax(340px,460px);grid-template-rows:auto 1fr;grid-template-areas:"play intro" "play side";column-gap:28px;align-items:start;padding:0 16px 24px}
   #intro{grid-area:intro}#play{grid-area:play;position:sticky;top:53px}#side{grid-area:side}

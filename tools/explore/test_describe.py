@@ -418,5 +418,53 @@ class Version2(unittest.TestCase):
         self.assertEqual(D.describe(ev())['provenance']['version'], D.GENERATOR_VERSION)
 
 
+
+class BigBangRules(unittest.TestCase):
+    """describe-3: distilled Big Bang rules (bigbang/DISTILLED.md), adopted one at a time on the judge."""
+
+    def test_r1_verb_clauses_and_r1b_helpers(self):
+        e = ev(defines=['computeRating', 'segDist', 'Cable'], comment='')
+        d = D.describe(e)
+        text = d['synopsis'] + ' ' + d['achieves']
+        self.assertIn('computes rating (`computeRating`)', text)
+        self.assertIn('the seg dist helper (`segDist`)', text)
+        self.assertIn('the cable class (`Cable`)', text)
+        self.assertEqual(D.invented(text, D.evidence_text(e)), [])
+        self.assertLessEqual(len(d['synopsis'].split()), 30)
+        self.assertTrue(d['provenance']['bigbang'])
+
+    def test_r4b_r7_source_facts(self):
+        src = ("import json\nap.add_argument('--out')\nopen('cables.json')\nrating = '33 kV' + ' 33 kV'\n"
+               "with open('report.md', 'w') as fh: pass\n")
+        facts = D.bb_source_facts(src, 'Python CLI')
+        self.assertEqual(facts['bb_units'], ['33 kV'])
+        self.assertEqual(facts['bb_io'], {'reads': ['cables.json'], 'writes': ['report.md'], 'flags': ['--out']})
+        self.assertNotIn('bb_units', D.bb_source_facts('cost = 1,000 MVA'))  # never "000 MVA"
+        e = ev(kind='Python CLI', path='tools/rate.py', **facts)
+        d = D.describe(e)
+        self.assertIn('Its code works with 33 kV.', d['achieves'])
+        self.assertIn('reads `cables.json`', d['achieves'])
+        self.assertIn('It accepts `--out`.', d['achieves'])
+        self.assertEqual(D.invented(d['synopsis'] + ' ' + d['achieves'], D.evidence_text(e)), [])
+
+    def test_switch_off(self):
+        old = D.BIGBANG
+        try:
+            D.BIGBANG = False
+            d = D.describe(ev(defines=['computeRating']))
+            self.assertNotIn('computes rating', d['synopsis'] + d['achieves'])
+        finally:
+            D.BIGBANG = old
+
+    def test_k1_name_only_note(self):
+        d = D.describe({'title': 'Notes', 'path': 'misc/notes.js', 'defines': [], 'role': 'other', 'kind': 'script'})
+        self.assertEqual((d['provenance']['achieves'], d['provenance']['candidate']), ('name', True))
+        self.assertEqual(d['note'], D.NAME_ONLY)
+        self.assertNotIn(D.NAME_ONLY, d['achieves'])  # shown beside achieves, not inside it
+        d2 = D.describe(ev(defines=['computeRating']))
+        self.assertEqual(d2['note'], '')
+        self.assertIn('candidate', D.NAME_ONLY)
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -34,6 +34,7 @@ up with the graph; otherwise a warning is printed and the overlay, and its butto
   --clarity FILE   clarity.json (translator Clarity group: unique and in use | copy | via copies | not reached)
   --periodic FILE  periodic.json (explore-periodic-v1: each file's element, coloured by period)
   --laws PATH      a laws overlay file, or a directory of them (per-file law classes, see read_categorical)
+  --faraday FILE   laws.json: the Faraday pulse (law FA, measured rate users change with the file they use)
 """
 import argparse
 import colorsys
@@ -52,7 +53,7 @@ ASSETS = os.path.join(HERE, 'visual')
 # 1.x: Pipeline / Estate / Flow. 2.0.0: phone-first page (Estate default on phones, folded controls,
 # collapsed legend, zoom to matches, pushState trail, loading bar, plain list for screen readers) and the
 # optional overlays community, drift, wafer, clarity, periodic, laws. See tools/explore/CHANGELOG.md.
-GENERATOR_VERSION = '2.0.0'
+GENERATOR_VERSION = '2.1.0'
 
 STAGES = ['ingest', 'transform', 'output', 'unknown']
 STAGE_TITLES = ['Ingest', 'Transform', 'Engineering output', 'Unknown']
@@ -777,7 +778,23 @@ def read_laws(p, g):
     return None
 
 
-def load_overlays(g, lab=None, clarity=None, periodic=None, laws=None):
+def read_faraday(p, g):
+    """Faraday pulse (laws FA, optional): the measured rate at which a user changed when the file it uses changed,
+    from laws.json (explore laws, tools/explore/laws). Only the numbers travel (a few hundred bytes); the users come
+    from graph.json's own edges in the browser. Used only when the law HOLDS and its counts are present."""
+    d = _load_json(p)
+    fa = ((d.get('laws') or {}).get('FA') or {}) if isinstance(d, dict) else {}
+    n = fa.get('numbers') or {}
+    k, c = n.get('used_changed_user_changed'), n.get('used_changed_user_same')
+    if fa.get('verdict') != 'HOLDS' or not isinstance(k, int) or not isinstance(c, int) or k + c <= 0:
+        warn('%s: no Faraday (FA) law that holds, with counts' % p)
+        return None
+    return {'kind': 'faraday', 'k': k, 'n': k + c, 'p': round(k / float(k + c), 4),
+            'lift': n.get('lift'), 'pairs': n.get('replicated_pairs'), 'law': fa.get('law', ''),
+            'cut': d.get('graph_cut', ''), 'source': os.path.basename(p) + ' FA'}
+
+
+def load_overlays(g, lab=None, clarity=None, periodic=None, laws=None, faraday=None):
     ovs = {}
     if lab:
         if os.path.isdir(lab):
@@ -791,7 +808,7 @@ def load_overlays(g, lab=None, clarity=None, periodic=None, laws=None):
             else:
                 del ovs['wafer']
     for name, p, fn in (('clarity', clarity, read_clarity), ('periodic', periodic, read_periodic),
-                        ('laws', laws, read_laws)):
+                        ('laws', laws, read_laws), ('faraday', faraday, read_faraday)):
         if not p:
             continue
         if not os.path.exists(p):
@@ -837,6 +854,9 @@ def render_page(v, gbytes=0):
         ov_controls = ('<label class="more" title="Near-copy edges, copy to canonical (d)"><input type="checkbox" id="tdrift"> near copies</label>'
                        '<label class="more" title="Only files not reached from an entry point that have a reachable near copy">'
                        '<input type="checkbox" id="tsafe"> safe review</label>')
+    if 'faraday' in ov:
+        ov_controls += ('<label class="more" title="Faraday pulse: tap a file and the files that use it light up (p)">'
+                        '<input type="checkbox" id="tfaraday"> Faraday pulse</label>')
     wafer_tab = ('<button role="tab" data-view="wafer" title="Wafer: positions from each file\'s permanent key (4)"><span class="k">4 </span>Wafer</button>'
                  if 'wafer' in ov else '')
     page = read_asset('template.html')
@@ -891,7 +911,7 @@ screen readers and for no-script browsers.
 BUDGET = 1900 * 1024  # bytes of graph.json; text is shortened step by step (deterministically) to fit
 
 
-OV_NAMES = ('community', 'drift', 'wafer', 'clarity', 'periodic', 'laws')
+OV_NAMES = ('community', 'drift', 'wafer', 'clarity', 'periodic', 'laws', 'faraday')
 
 
 def write_outputs(g, out, overlays=None):
@@ -936,6 +956,7 @@ def main(argv=None):
     ap.add_argument('--clarity', metavar='FILE', help='optional: translator clarity.json')
     ap.add_argument('--periodic', metavar='FILE', help='optional: periodic.json (explore-periodic-v1)')
     ap.add_argument('--laws', metavar='PATH', help='optional: laws overlay file or directory')
+    ap.add_argument('--faraday', metavar='FILE', help='optional: laws.json (law FA) for the Faraday pulse')
     ap.add_argument('--version', action='version', version='visualise.py ' + GENERATOR_VERSION)
     a = ap.parse_args(argv)
     if a.graph:
@@ -948,7 +969,13 @@ def main(argv=None):
         if a.dump_graph:
             with open(a.dump_graph, 'w', encoding='utf-8') as fh:
                 json.dump(g, fh, separators=(',', ':'), ensure_ascii=False)
-    ovs = load_overlays(g, a.lab, a.clarity, a.periodic, a.laws)
+    faraday = a.faraday
+    if not faraday and a.laws and os.path.isfile(a.laws):  # extras.py passes laws/laws.json as --laws: use its FA law
+        try:
+            faraday = a.laws if 'FA' in (_load_json(a.laws).get('laws') or {}) else None
+        except (OSError, ValueError, AttributeError):
+            faraday = None
+    ovs = load_overlays(g, a.lab, a.clarity, a.periodic, a.laws, faraday)
     v, size = write_outputs(g, a.out, ovs)
     print('visual %s: %d files, %d edges, %d repos, graph.json %.0f KB, overlays: %s -> %s'
           % (GENERATOR_VERSION, len(v['n']['r']), len(v['e']) // 2, len(v['repos']), size / 1024,
