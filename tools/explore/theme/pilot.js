@@ -463,7 +463,7 @@
     var x = cardExtra(); x.innerHTML = o.html || '';
     if (has && !internal) {
       var b = D.createElement('button'); b.type = 'button'; b.className = 'pbtn'; b.textContent = 'Fly here';
-      b.addEventListener('click', function () { flyTo(+o.lat, +o.lon, { dist: 600, label: o.title, source: 'card', id: o.id }); });
+      b.addEventListener('click', function () { PILOT.flyTo(+o.lat, +o.lon, { dist: 600, label: o.title, source: 'card', id: o.id }); });   // through PILOT.flyTo: the one clock (WP12B)
       x.appendChild(b);
     }
     return el;
