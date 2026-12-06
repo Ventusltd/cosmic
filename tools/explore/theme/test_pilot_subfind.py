@@ -55,6 +55,7 @@ SUBS = {'type': 'FeatureCollection', 'features': [
     feat('Peterborough Central', '132000;33000', 52.58, -0.25, 'Fixture Networks'),
     feat(None, '33000', 55.0, -3.0),
     feat('Railway Traction Feeder', '750', PC_LAT + 0.001, PC_LON),               # 0.75 kV only: outside the 33 kV+ scope
+    feat("St Fixture's Wood Substation", '66000', 54.0, -1.5),                      # apostrophe name, typed without it (B02)
 ]}
 
 PC = {'/postcodes/SW1A1AA': {'status': 200, 'result': {'postcode': 'SW1A 1AA', 'latitude': PC_LAT, 'longitude': PC_LON,
@@ -152,7 +153,7 @@ def _status(pg):
 # ---------------------------------------------------------------- search kinds
 
 def test_postcode_with_space_ranks_nearest_with_ties_and_caveat(served, browser):
-    ctx, pg, errs, hits = _open(browser, served)
+    ctx, pg, errs, hits = _open(browser, served, 1366, 768)   # the full desktop row; phones: test_phone_rows_* (B02)
     _search(pg, 'sw1a 1aa')
     assert any(h.endswith('/postcodes/SW1A1AA') for h in hits), hits
     assert 'SW1A 1AA' in pg.inner_text('.p-subfind-origin')
@@ -197,7 +198,7 @@ def test_town_name_gives_point_then_list(served, browser):
 
 
 def test_substation_name_matches_directly(served, browser):
-    ctx, pg, errs, _ = _open(browser, served)
+    ctx, pg, errs, _ = _open(browser, served, 1366, 768)
     _search(pg, 'walpole')
     named = _rows(pg, '.p-subfind-named')
     assert [x['name'] for x in named] == ['Walpole 400kV Substation'], named
@@ -260,12 +261,16 @@ def test_voltage_and_radius_filters(served, browser):
     assert '1 substation with unknown voltage hidden' in pg.inner_text('.p-subfind-out')
     pg.click('[data-p-subfind-kv="400"]'); pg.click('[data-p-subfind-kv="132"]')
     assert [x['name'] for x in _rows(pg)] == ['Beta Substation', 'Alpha Grid Substation', 'Peterborough Central', 'Walpole 400kV Substation']
+    # phones: with a list showing, the radius chips sit behind one "Filter" chip (B02, review R2 item 1)
+    assert not pg.is_visible('[data-p-subfind-r="5"]') and pg.is_visible('[data-p-subfind-act="filters"]')
+    pg.click('[data-p-subfind-act="filters"]')
     pg.click('[data-p-subfind-r="5"]')
     assert [x['name'] for x in _rows(pg)] == ['Beta Substation', 'Alpha Grid Substation']   # 4.35 km each, file order
     pg.click('[data-p-subfind-kv="132"]'); pg.click('[data-p-subfind-kv="275"]')
     assert not _rows(pg) and 'No mapped substation matches these filters within 5 km' in pg.inner_text('.p-subfind-out')
     pg.click('[data-p-subfind-r="25"]')
     assert [x['name'] for x in _rows(pg)] == ['Gamma 275']
+    assert pg.inner_text('[data-p-subfind-act="filters"]') == 'Filter · ≤ 25 km'
     assert pg.get_attribute('[data-p-subfind-r="25"]', 'aria-pressed') == 'true' and pg.get_attribute('[data-p-subfind-r="5"]', 'aria-pressed') == 'false'
     assert not errs, errs
     ctx.close()
@@ -276,21 +281,20 @@ def test_voltage_and_radius_filters(served, browser):
 def test_fly_route_and_recent(served, browser):
     ctx, pg, errs, _ = _open(browser, served, reduced=True)
     _search(pg, 'SW1A 1AA')
-    pg.evaluate('window.__navs = []; PILOT.on("nav:route", d => window.__navs.push(d)); 0')
-    pg.locator('.p-subfind-near .p-subfind-row').nth(2).locator('[data-p-subfind-act="route"]').click()
-    pg.wait_for_function('window.__navs.length > 0', timeout=5000)
-    nav = pg.evaluate('window.__navs')
-    assert len(nav) == 1 and nav[0]['name'] == 'Alpha Grid Substation' and nav[0]['source'] == 'subfind:grid', nav
-    assert 'air legs' in pg.inner_text('#note')
-    pg.evaluate('PILOT.openPanel("subfind")')
-    pg.evaluate('window.__arr = []; PILOT.on("arrive", d => window.__arr.push(d)); 0')
-    pg.locator('.p-subfind-near .p-subfind-row').nth(2).locator('[data-p-subfind-act="fly"]').click()
+    pg.evaluate('window.__navs = []; PILOT.on("nav:route", d => window.__navs.push(d)); window.__arr = []; PILOT.on("arrive", d => window.__arr.push(d)); 0')
+    # phone: the whole one-line row flies; Route there and Open in GridAtlas are on the card (B02, review R2 item 1)
+    pg.locator('.p-subfind-near .p-subfind-row').nth(2).click()
     pg.wait_for_function('window.__arr.length > 0', timeout=5000)
     c = pg.evaluate('PILOT.camLL()')
     d = pg.evaluate(f'PILOT.dist({c["lat"]}, {c["lon"]}, {PC_LAT}, {PC_LON + 0.0625})')
     assert d < 1500, (c, d)                                                             # reduced motion: instant jump, stand-off 600 m
     assert 'Alpha Grid Substation' in pg.inner_text('#card') and 'Open in GridAtlas' in pg.inner_text('#card')
     assert pg.evaluate('document.getElementById("p-sheet").hidden')                     # phone: panel closes to show the view
+    pg.click('#card [data-p-subfind-route]')
+    pg.wait_for_function('window.__navs.length > 0', timeout=5000)
+    nav = pg.evaluate('window.__navs')
+    assert len(nav) == 1 and nav[0]['name'] == 'Alpha Grid Substation' and nav[0]['source'] == 'subfind:grid', nav
+    assert 'air legs' in pg.inner_text('#note')
     # recent searches survive a reload and re-run from the stored point without a new geocode
     pg.reload(); pg.wait_for_function('window.PILOT && PILOT.subfind && document.querySelector("#p-subfind-q")')
     pg.evaluate('PILOT.openPanel("subfind")')
@@ -320,6 +324,9 @@ def _subs_entry(pg):
         if pg.locator(cat).first.get_attribute('data-p-panel') == 'subfind':
             return cat
         pg.click(cat); pg.wait_for_timeout(300)
+        if pg.evaluate('PILOT.openPanelName()') == 'subfind':                        # SUBS opens the panel itself (B02)
+            pg.evaluate('PILOT.closePanel()'); pg.wait_for_timeout(100)
+            return cat
     row = '#p-sheet [data-p-panel="subfind"]'
     if not (pg.locator(row).count() and pg.locator(row).first.is_visible()):
         pg.evaluate('window.PILOT && PILOT.sheet && PILOT.sheet.open && PILOT.sheet.open()'); pg.wait_for_timeout(300)
@@ -400,4 +407,102 @@ def test_reduced_motion_fly_is_instant_and_motion_fly_animates(served, browser):
     assert dep and dep[0]['source'] == 'subfind', dep
     c = pg.evaluate('PILOT.camLL()')
     assert pg.evaluate(f'PILOT.dist({c["lat"]}, {c["lon"]}, 52.58, -0.25)') > 5000, c  # long hop: still on its arc
+    ctx.close()
+
+
+# ---------------------------------------------------------------- SUBS opens on the nearest list (B02: review R2 item 1, flight report F03)
+
+NEAR_JS = '''() => { const s = document.getElementById('p-sheet'), sb = s.getBoundingClientRect();
+  const rows = [...document.querySelectorAll('.p-subfind-near .p-subfind-row')];
+  const seen = rows.filter(li => { const b = li.getBoundingClientRect(); return b.height > 0 && b.top >= sb.top - 0.5 && b.bottom <= Math.min(sb.bottom, innerHeight) + 0.5; });
+  const a = document.activeElement;
+  return { rows: rows.length, seen: seen.length, h: rows.slice(0, 5).map(li => Math.round(li.getBoundingClientRect().height)),
+    focusInput: !!a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName), q: document.getElementById('p-subfind-q').value,
+    out: document.querySelector('.p-subfind-out').innerText, kv: rows.map(li => li.querySelector('.p-subfind-kv').textContent),
+    open: PILOT.openPanelName(), near: PILOT.subfind.state().near, hash: location.hash,
+    recent: localStorage.getItem('p-subfind-recent'), sheetHidden: s.hidden }; }'''
+
+
+def _sheet_has_near():
+    p = HERE / 'pilot-sheet.js'
+    return p.is_file() and 'subfind:near' in p.read_text(encoding='utf-8')
+
+
+def test_near_event_lists_round_the_view_without_a_typed_search(served, browser):
+    """subfind:near (the SUBS button, an empty GO box, "Nearest to view"): nearest list, no geocode, no recent entry,
+    no hash write, nothing typed into the box, no raw coordinates, unknown voltage shown as "kV unknown"."""
+    ctx, pg, errs, hits = _open(browser, served)
+    before = pg.evaluate('[location.hash, localStorage.getItem("p-subfind-recent")]')
+    pg.evaluate('PILOT.emit("subfind:near", {})')
+    pg.wait_for_function('PILOT.subfind.state().near && !PILOT.subfind.state().busy && PILOT.subfind.state().rows.length > 0', timeout=5000)
+    r = pg.evaluate(NEAR_JS)
+    assert r['open'] == 'subfind' and r['q'] == '' and not r['focusInput'], r
+    assert [r['hash'], r['recent']] == before, (r, before)
+    assert 'Nearest to the current view' in r['out'] and 'typed coordinate' not in r['out'].lower(), r['out']
+    import re as _re
+    assert not _re.search(r'-?\d+\.\d{5}', r['out']), 'no raw coordinates in the list'
+    assert 'kV unknown' in r['kv'] and not [k for k in r['kv'] if k.startswith('0 ')], r['kv']   # unknown, never zero
+    assert all(48 <= h <= 56 for h in r['h']), r['h']                                         # one line, 48 px target
+    assert not [h for h in hits if 'postcodes.io' in h or 'nominatim' in h], hits             # no geocode
+    # position unknown: say so, list nothing
+    pg.evaluate('PILOT.camLL = () => null; PILOT.emit("subfind:near", {force: true})')
+    pg.wait_for_timeout(200)
+    st = _status(pg)
+    assert 'position unknown' in st['text'] and not _rows(pg), st
+    assert not errs, errs
+    ctx.close()
+
+
+def test_near_with_grid_file_failing_shows_retry_and_no_rows(served, browser):
+    ctx, pg, errs, _ = _open(browser, served, ga='/missing/')
+    pg.evaluate('PILOT.emit("subfind:near", {})')
+    pg.wait_for_function('PILOT.subfind.state().near && !PILOT.subfind.state().busy', timeout=20000)
+    out = pg.inner_text('.p-subfind-out')
+    assert 'could not load' in out and 'unknown, not zero' in out, out
+    assert pg.locator('[data-p-subfind-act="retry"]').count() == 1 and not _rows(pg)
+    ctx.close()
+
+
+def test_phone_rows_typed_apostrophe_name_one_line(served, browser):
+    ctx, pg, errs, _ = _open(browser, served)
+    _search(pg, 'st fixtures wood')                                                   # typed without the apostrophe
+    named = _rows(pg, '.p-subfind-named')
+    assert [x['name'] for x in named] == ["St Fixture's Wood Substation"], named
+    assert named[0]['kv'] == '66 kV' and named[0]['acts'] == [], named                # phone: one line, the row is the button
+    h = pg.evaluate('document.querySelector(".p-subfind-named .p-subfind-row").getBoundingClientRect().height')
+    assert 48 <= h <= 56, h
+    assert not errs, errs
+    ctx.close()
+
+
+@pytest.mark.skipif(not _sheet_has_near(), reason='needs the pilot-sheet.js hunk /tmp/vk/build/B02/HUNKS/WP09-pilot-sheet.js.diff (WP09 owns the file)')
+def test_subs_opens_on_nearest_and_a_row_flies_two_taps(served, browser):
+    """Acceptance (review R2 item 1), 390x844: from rest, tap SUBS: within 2 s at least 5 rows visible without
+    scrolling, no input focused; tap row 1: sheet closes, flight starts, card names it. Two taps. Hash and recent
+    searches unchanged by opening SUBS."""
+    ctx, pg, errs, _ = _open(browser, served, reduced=True)
+    pg.wait_for_timeout(300)
+    before = pg.evaluate('[location.hash, localStorage.getItem("p-subfind-recent")]')
+    pg.evaluate('window.__dep = []; PILOT.on("depart", d => window.__dep.push(d)); window.__arr = []; PILOT.on("arrive", d => window.__arr.push(d)); 0')
+    pg.click('#p-cat-subs')                                                              # tap 1
+    pg.wait_for_function('document.querySelectorAll(".p-subfind-near .p-subfind-row").length >= 5', timeout=2000)
+    pg.wait_for_timeout(150)
+    r = pg.evaluate(NEAR_JS)
+    assert r['open'] == 'subfind' and r['near'] and r['seen'] >= 5, r
+    assert not r['focusInput'] and r['q'] == '', r
+    assert [r['hash'], r['recent']] == before, (r, before)
+    SHOTS.mkdir(parents=True, exist_ok=True)
+    pg.screenshot(path=str(SHOTS / 'pilot-subfind-subs-near-390x844.png'))
+    first = pg.evaluate('PILOT.subfind.state().rows[0].name')
+    pg.locator('.p-subfind-near .p-subfind-row').first.click()                         # tap 2
+    pg.wait_for_function('window.__dep.length > 0 || window.__arr.length > 0', timeout=5000)
+    assert pg.evaluate('document.getElementById("p-sheet").hidden')
+    assert first in pg.inner_text('#card')
+    # an empty GO box with its SUBS button also lists round the view, never typing coordinates into the field (F03)
+    pg.click('#p-cat-go'); pg.wait_for_timeout(200)
+    pg.fill('#p-sheet-q', ''); pg.click('[data-p-sheet-subs]')
+    pg.wait_for_function('PILOT.subfind.state().near && !PILOT.subfind.state().busy', timeout=5000)
+    r = pg.evaluate(NEAR_JS)
+    assert r['open'] == 'subfind' and r['q'] == '' and 'typed coordinate' not in r['out'].lower(), r
+    assert not errs, errs
     ctx.close()

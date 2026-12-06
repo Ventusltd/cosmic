@@ -46,5 +46,18 @@ p.p-subfind-error, p.p-subfind-warn, p.p-subfind-none { margin: 6px 0; overflow-
 .p-subfind-cav { font-size: 10px; color: #c9ced8; margin: 10px 0 0; overflow-wrap: anywhere; }   /* WP09: 4.5:1 over bright satellite now SUBS opens on this panel (declutter contrast[sat]) */
 .p-subfind-cmeta { margin: 2px 0; overflow-wrap: anywhere; }
 .p-subfind-link { display: inline-flex; align-items: center; min-height: 44px; }
+/* B02 (review R2 item 1, flight report F03): results first, filters below; phones get one-line rows that fly on tap */
+.p-subfind-chip[hidden], .p-subfind-fold[hidden] { display: none; }
+.p-subfind-form { margin-top: 10px; }
+.p-subfind-extras:empty { display: none; }
+.p-subfind-filt[aria-pressed="true"] { border-color: var(--acc, #00ffff); color: var(--acc, #00ffff); }
+.p-subfind-row1 { padding: 0; }
+.p-subfind-row1 .p-subfind-rowfly { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 48px; box-sizing: border-box; padding: 0 10px;
+  font: inherit; color: #d8dde6; background: none; border: 0; border-radius: 6px; text-align: left; cursor: pointer; touch-action: manipulation; }
+.p-subfind-row1 .p-subfind-rowfly:active { background: rgba(0, 255, 255, .12); }
+.p-subfind-row1 .p-subfind-rowfly:focus-visible { outline: 2px solid var(--acc, #00ffff); outline-offset: -2px; }
+.p-subfind-row1 .p-subfind-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.p-subfind-row1 .p-subfind-kv { flex: 0 0 auto; font-size: 11px; white-space: nowrap; }
+.p-subfind-row1 .p-subfind-tie { align-self: center; }
 @media (max-width: 899px) { .p-subfind-wide, #p-subfind-hint { display: none; } .p-subfind-chips { gap: 5px; margin-top: 6px; } .p-subfind-chip { padding: 0 10px; } }
 @media (prefers-reduced-motion: reduce) { .p-subfind-chip, .p-subfind-row { transition: none; animation: none; } }

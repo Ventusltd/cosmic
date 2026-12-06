@@ -147,9 +147,19 @@
     btns[c[0]].addEventListener('click', function () {
       opener = btns[c[0]]; tog = btns[c[0]];
       var n = current();
-      if (n && catOf(n) === c[0]) close(); else openHome(true, c[0]);
+      if (n && catOf(n) === c[0]) close();
+      else if (c[0] === 'subs' && has('subfind')) openSubs();
+      else openHome(true, c[0]);
     });
   });
+  // SUBS opens straight on the nearest substations to the view, filters below (review R2 item 1, flight report F03):
+  // one tap to the list, a second on a row to fly. The field is not focused, so the phone keyboard stays down. The
+  // SUBS home rows (UKPN site list, Vicinity) stay one step back, behind the sheet's Back.
+  function openSubs() {
+    cat = 'subs'; cameFromMenu = false;
+    if (P.subfind && P.subfind.near) P.emit('subfind:near', {}); else P.openPanel('subfind');
+    reflect(); focusTitle();
+  }
   back.addEventListener('click', function () { var n = current(); openHome(true, n ? catOf(n) : cat); });
 
   P.on('panel', function (d) {
@@ -342,9 +352,10 @@
   }
   function findSubs(t) {
     if (!has('subfind')) { if (P.note) P.note('Find substations is not loaded here.', 4000); return; }
-    if (!t) { var c = P.camLL && P.camLL(); if (c) t = c.lat.toFixed(5) + ', ' + c.lon.toFixed(5); }
     cameFromMenu = true;
-    if (t) P.emit('subfind:search', { q: t }); else P.emit('subfind:open', {});
+    // empty box: the nearest list round the view, never the view's raw coordinates typed into the search (F03)
+    if (!t) { if (P.subfind && P.subfind.near) P.emit('subfind:near', { force: true }); else P.emit('subfind:open', {}); return; }
+    P.emit('subfind:search', { q: t });
   }
 
 
@@ -357,8 +368,11 @@
       x = D.createElement('div'); x.className = 'p-sheet-find-x'; x.setAttribute('role', 'group'); x.setAttribute('aria-label', 'UKPN secondaries and nearest');
       x.innerHTML = '<button type="button" class="p-sheet-btn p-sheet-chip" data-p-sheet-near>Nearest to view</button>' +
         '<button type="button" class="p-sheet-btn p-sheet-chip" data-p-sheet-ukpn aria-pressed="false">UKPN secondaries on map</button>' +
-        '<button type="button" class="p-sheet-btn p-sheet-chip" data-p-panel="ukpn">UKPN site list ›</button>';
-      body.insertBefore(x, body.firstChild);
+        '<button type="button" class="p-sheet-btn p-sheet-chip" data-p-panel="ukpn">UKPN site list ›</button>' +
+        '<button type="button" class="p-sheet-btn p-sheet-chip" data-p-panel="vicinity">Vicinity ›</button>';
+      // below the results and filters when subfind offers the slot (F03: list first), else at the top as before
+      var slot = body.querySelector('.p-subfind-extras');
+      if (slot) slot.appendChild(x); else body.insertBefore(x, body.firstChild);
       x.querySelector('[data-p-sheet-near]').addEventListener('click', function () { findSubs(''); });
       x.querySelector('[data-p-sheet-ukpn]').addEventListener('click', function () {
         var l = ukpnLayer(); if (!l) return;
@@ -372,6 +386,7 @@
     var hasU = !!ukpnLayer();
     x.querySelector('[data-p-sheet-ukpn]').hidden = !hasU;
     x.querySelector('[data-p-panel="ukpn"]').hidden = !has('ukpn');
+    x.querySelector('[data-p-panel="vicinity"]').hidden = !has('vicinity');
     syncUkpn();
   }
   function syncUkpn() {

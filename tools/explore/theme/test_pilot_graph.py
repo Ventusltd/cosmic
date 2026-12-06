@@ -426,3 +426,76 @@ def test_id_rule_matches_gridatlas_preview(tmp_path):
     assert out['mismatches'] == [] and out['dvOnly'] == [] and out['gaOnly'] == [], out
     assert out['resolveMiss'] == [], out['resolveMiss']
     assert out['clashSamples'] and all(a == b for a, b in out['clashSamples'])
+
+
+# ---------------------------------------------------------------- names as people type them (review R1 item 2, B02)
+HARNESS_NAMES = r"""
+const fs = require('fs'), vm = require('vm');
+const [js, data, subs] = process.argv.slice(2);
+const files = { 'graph.json': data };
+const PILOT = { module() { return this; }, emit() {}, data: { GA: 'https://gridatlas.globalgrid2050.com/', fetchJSON(url) {
+  if (files[url]) return Promise.resolve(JSON.parse(fs.readFileSync(files[url], 'utf8')));
+  if (/grid_substations\.geojson$/.test(url)) return Promise.resolve(JSON.parse(fs.readFileSync(subs, 'utf8')));
+  return Promise.reject(new Error('offline: not fetching ' + url)); } } };
+const ctx = { window: { PILOT }, location: { search: '', href: 'http://localhost/pilot/' }, URL, Math, Promise, Float64Array, Int32Array, Uint8Array, console };
+vm.createContext(ctx); vm.runInContext(fs.readFileSync(js, 'utf8'), ctx);
+const G = PILOT.graph, R = {};
+G.load().then(() => {
+  const named = G.nodes.filter(n => n.kind === 'substation' && n.name);
+  R.named = named.length; R.status = G.status.all;
+  R.sjw = G.find('st johns wood', 3).map(n => n.name);
+  R.bs = G.find('bishops stortford', 3).map(n => n.name);
+  R.anyOrder = G.find('stortford bish', 3).map(n => n.name);
+  R.midWord = G.find('ortford', 3).map(n => n.name);            // a query word must START a word of the name
+  R.keys = ["St John's Wood substation", 'Bishop’s Stortford', 'A & B-C  Sub/Station'].map(G.typedKey);
+  R.empty = [G.find('').length, G.find('   ').length, G.find("'").length];
+  // every named substation: its name without punctuation finds it in the first 10
+  const miss = [];
+  for (const n of named) {
+    const q = n.name.replace(/['’‘`]/g, '').replace(/[^A-Za-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
+    if (!G.find(q, 10).includes(n)) miss.push(n.name);
+  }
+  R.miss = miss;
+  // byName: a name shared by several features returns all of them (AMBIGUOUS stays); an "X Substation" alone resolves "X"
+  const cnt = {}; named.forEach(n => { cnt[n.name] = (cnt[n.name] || 0) + 1; });
+  R.shared = Object.entries(cnt).filter(([k, v]) => v > 1 && /^[A-Za-z]/.test(k)).slice(0, 12).map(([k, v]) => {
+    const want = named.filter(n => n.name === k).map(n => n.nid).sort(), got = G.byName(k).map(r => r.id).sort();
+    return [k, v, want.every(x => got.includes(x)), got.length];
+  });
+  R.kemsley = G.byName('Kemsley').map(r => [r.id, r.name]);
+  R.kemsleyFull = G.byName('kemsley substation').map(r => r.id);
+  R.lovedean = G.byName('Lovedean').map(r => r.id);
+  process.stdout.write(JSON.stringify(R));
+}, e => { process.stdout.write(JSON.stringify({ error: String(e) })); });
+"""
+
+
+@pytest.mark.skipif(not GA.exists(), reason='no local GridAtlas release')
+def test_names_match_the_way_people_type(tmp_path):
+    if not shutil.which('node'):
+        pytest.skip('node not installed')
+    h = tmp_path / 'names.js'
+    h.write_text(HARNESS_NAMES)
+    r = subprocess.run(['node', str(h), str(JS), str(DATA), str(GA / 'data' / 'grid_substations.geojson')],
+                       capture_output=True, text=True, timeout=300)
+    assert r.returncode == 0, r.stderr
+    R = json.loads(r.stdout)
+    assert 'error' not in R, R
+    assert R['status'] == 'ready'
+    assert R['sjw'][0] == "St John's Wood substation", R['sjw']
+    assert R['bs'][0] == "Bishop's Stortford Substation", R['bs']
+    assert R['anyOrder'][0] == "Bishop's Stortford Substation", R['anyOrder']
+    assert "Bishop's Stortford Substation" not in R['midWord'], R['midWord']
+    assert R['keys'] == ['st johns wood substation', 'bishops stortford', 'a and b c sub station'], R['keys']
+    assert R['empty'] == [0, 0, 0]
+    found = R['named'] - len(R['miss'])
+    print(f"\ntyped-name check: {found} of {R['named']} named substations found in the first 10 by their name without punctuation;"
+          f" {len(R['miss'])} not: {sorted(set(R['miss']))[:6]}")
+    # the only misses allowed are placeholder names with no words of their own (e.g. "______ 33 kV Substation"), which
+    # reduce to the same few words as dozens of other sites: true ambiguity, not a matching fault
+    assert all(not re.sub(r'(?i)\b(\d+\s*kv|substation)\b', '', re.sub(r'[^A-Za-z0-9 ]', ' ', m)).strip() for m in R['miss']), R['miss'][:10]
+    assert found >= 4400, found
+    assert R['shared'] and all(ok and n >= v for _, v, ok, n in R['shared']), R['shared']
+    assert R['kemsley'] == [['sub:kemsley-substation-400', 'Kemsley Substation']], R['kemsley']
+    assert R['kemsleyFull'] == ['sub:kemsley-substation-400'], R['kemsleyFull']
+    assert R['lovedean'] == ['sub:lovedean-substation-400'], R['lovedean']

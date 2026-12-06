@@ -107,7 +107,7 @@ def _toggle(pg, cat='go'):
 
 
 def _row(pg, name):
-    pg.click(f'#p-sheet [data-p-panel="{name}"]'); pg.wait_for_timeout(200)
+    pg.click(f'#p-sheet [data-p-panel="{name}"]:visible'); pg.wait_for_timeout(200)
 
 
 def _shown_bodies(pg):
@@ -154,21 +154,22 @@ def test_sheet_holds_every_group(served, browser, w, h):
         _shot(pg, f'sheet-{cat}-{w}x{h}')
         r = pg.evaluate('''(cat) => { const A = __ps, s = document.getElementById('p-sheet'), b = A.box(s), t = document.getElementById('p-cat-' + cat), tb = A.box(t);
           const q = document.getElementById('p-sheet-q');
-          const has = sel => !!s.querySelector(sel) && A.vis(s.querySelector(sel));
+          const has = sel => [...s.querySelectorAll(sel)].some(A.vis);
           return { vis: A.vis(s), role: s.getAttribute('role'), title: document.getElementById('p-sheet-t').textContent, focusIn: s.contains(document.activeElement),
             exp: [...document.querySelectorAll('[data-p-cat]')].filter(x => x.getAttribute('aria-expanded') === 'true').map(x => x.getAttribute('data-p-cat')),
             toggleClear: tb.top >= b.bottom - 0.5 || tb.right <= b.left + 0.5, toggleTop: A.top(t),
             inView: b.top >= 0 && b.bottom <= innerHeight + 0.5 && b.left >= -0.5 && b.right <= innerWidth + 0.5,
             qFont: parseFloat(getComputedStyle(q).fontSize), qVis: A.vis(q),
             groups: { map: has('[data-p-view="map"]'), sat: has('[data-p-view="sat"]'), highway: has('[data-p-view="highway"]'), relief: !!s.querySelector('[data-p-relief]'),
-              dark: has('.p-dark-btn'), find: has('[data-p-panel="subfind"]'), grid: has('[data-p-panel="grid"]'), vicinity: has('[data-p-panel="vicinity"]'),
+              dark: has('.p-dark-btn'), find: has('[data-p-panel="subfind"]') || PILOT.openPanelName() === 'subfind', grid: has('[data-p-panel="grid"]'), vicinity: has('[data-p-panel="vicinity"]'),
               repd: has('[data-p-panel="repd"]'), lightning: has('[data-p-panel="lightning"]'), prev: has('#b-prev'), card: has('#b-card'), next: has('#b-next'),
               places: has('[data-p-places]'), credits: has('[data-p-panel="credits"]'), go: has('.p-sheet-go'), subs: has('[data-p-sheet-subs]') },
             dupCopyright: A.vis(s.querySelector('[data-p-credits]')), hide: [...document.querySelectorAll('button')].filter(A.vis).filter(x => /HIDE/.test(x.textContent)).length,
             small: A.ctrls(s).filter(e => Math.min(A.box(e).width, A.box(e).height) < 43.5).map(A.id),
             covered: A.ctrls().filter(e => !s.contains(e) && !e.closest('#p-sheet-dock') && !A.top(e)).map(A.id),
             joy: A.vis(document.getElementById('joy')), fast: A.vis(document.getElementById('p-fast')) }; }''', cat)
-        assert r['vis'] and r['role'] == 'region' and r['title'] == cat.upper() and r['focusIn'], (cat, r)
+        # SUBS opens straight on the nearest list (Find substations), every other category on its home view (B02)
+        assert r['vis'] and r['role'] == 'region' and r['title'] == ('Find substations' if cat == 'subs' else cat.upper()) and r['focusIn'], (cat, r)
         assert r['exp'] == [cat] and r['toggleClear'] and r['toggleTop'], (cat, r)
         assert r['inView'], f'{cat}: sheet leaves the viewport'
         assert not r['hide'], 'no separate HIDE control: the category button and the sheet x close it'
@@ -246,15 +247,18 @@ def test_panel_opened_from_outside_closes_straight_to_map(served, browser):
 @pytest.mark.parametrize('w,h', SIZES, ids=IDS)
 def test_find_substations_holds_ukpn_switch_and_list(served, browser, w, h):
     ctx, pg, errs = _open(browser, served, w, h)
-    _toggle(pg, 'subs'); _row(pg, 'subfind')
+    _toggle(pg, 'subs')                                  # SUBS opens Find substations itself (B02)
+    pg.wait_for_function('PILOT.openPanelName() === "subfind"', timeout=3000)
     _shot(pg, f'sheet-find-{w}x{h}')
     r = pg.evaluate('''(() => { const A = __ps, x = document.querySelector('#p-sheet .p-sheet-find-x'), u = x && x.querySelector('[data-p-sheet-ukpn]');
       return { title: document.getElementById('p-sheet-t').textContent, x: !!x && A.vis(x), u: !!u && A.vis(u), pressed: u && u.getAttribute('aria-pressed'),
         layer: PILOT.layer('ukpn') ? PILOT.layer('ukpn').visible !== false : null, list: A.vis(x && x.querySelector('[data-p-panel="ukpn"]')),
         form: A.vis(document.getElementById('p-subfind-q')), qFont: parseFloat(getComputedStyle(document.getElementById('p-subfind-q')).fontSize),
-        kv: [...document.querySelectorAll('[data-p-subfind-kv]')].filter(A.vis).length, radius: [...document.querySelectorAll('[data-p-subfind-r]')].filter(A.vis).length }; })()''')
+        kv: [...document.querySelectorAll('[data-p-subfind-kv]')].filter(A.vis).length, radius: [...document.querySelectorAll('[data-p-subfind-r]')].filter(A.vis).length,
+        filt: A.vis(document.querySelector('[data-p-subfind-act="filters"]')), focus: document.activeElement && document.activeElement.id }; })()''')
     assert r['title'] == 'Find substations' and r['x'] and r['u'] and r['list'] and r['form'], r
-    assert r['kv'] >= 3 and r['radius'] >= 2 and r['qFont'] >= 16, r
+    assert r['kv'] >= 3 and (r['radius'] >= 2 or r['filt']) and r['qFont'] >= 16, r   # phones fold the radius chips behind Filter
+    assert r['focus'] != 'p-subfind-q', 'SUBS must not raise the phone keyboard'
     assert r['pressed'] == ('true' if r['layer'] else 'false'), r
     pg.click('#p-sheet [data-p-sheet-ukpn]'); pg.wait_for_timeout(150)
     r2 = pg.evaluate('({ layer: PILOT.layer("ukpn").visible !== false, pressed: document.querySelector("[data-p-sheet-ukpn]").getAttribute("aria-pressed"), own: (document.querySelector(".p-ukpn-acts [aria-pressed]") || {}).getAttribute && document.querySelector(".p-ukpn-acts [aria-pressed]").getAttribute("aria-pressed") })')
@@ -303,8 +307,9 @@ def test_search_goes_to_a_coordinate_and_subs_finds_nearest(served, browser):
     if pg.evaluate('PILOT.openPanelName()') != 'menu':
         pg.click('.p-sheet-back'); pg.wait_for_timeout(150)
     pg.fill('#p-sheet-q', ''); pg.click('[data-p-sheet-subs]'); pg.wait_for_timeout(300)
-    r = pg.evaluate('({ open: PILOT.openPanelName(), q: document.getElementById("p-subfind-q").value })')
-    assert r['open'] == 'subfind' and ',' in r['q'], f'empty SUBS searches round the view centre: {r}'
+    r = pg.evaluate('({ open: PILOT.openPanelName(), q: document.getElementById("p-subfind-q").value, near: PILOT.subfind.state().near })')
+    # empty SUBS lists the nearest round the view, and never types the view's raw coordinates into the box (F03, B02)
+    assert r['open'] == 'subfind' and r['q'] == '' and r['near'] is True, f'empty SUBS lists nearest to the view: {r}'
     assert not errs, errs
     ctx.close()
 
