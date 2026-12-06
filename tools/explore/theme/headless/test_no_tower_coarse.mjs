@@ -52,7 +52,7 @@ const VIEWS = [
   { name: '6 km over 52.5, -1.5', lat: 52.5, lon: -1.5, agl: 6000 },
   { name: '13 km over 52.5, -1.5', lat: 52.5, lon: -1.5, agl: 13000 }
 ];
-let bad = 0; const say = (ok, t) => { console.log((ok ? 'ok   ' : 'FAIL ') + t); if (!ok) bad++; };
+let bad = 0, good = 0; const say = (ok, t) => { console.log((ok ? 'ok   ' : 'FAIL ') + t); if (!ok) bad++; else good++; };
 const tot = { mapped: 0, mappedTowers: 0, coarse: 0, coarseRaw64: 0, chords: 0 };
 for (const q of [0, 3]) for (const v of VIEWS) {
   page.work(20); page.eval(q => { PILOT.budget.quality(q); window.__spy.calls.length = 0; return true; }, q);
@@ -93,5 +93,5 @@ for (const k of Object.keys(ends)) {
   say(e.endSet === e.endsN, `  ${k} kV: every landed end a section reports is marked in endv (no tower there)`);
 }
 const probs = page.problems().map(p => p.message); say(probs.length === 0, 'no page error' + (probs.length ? ' (' + probs.join(' | ') + ')' : ''));
-console.log(bad ? `\n${bad} check(s) failed` : '\nall checks passed');
+console.log(bad ? `\n${bad} check(s) failed, ${good} passed` : `\nheadless no tower on the coarse copy: ${good} checks passed`);   // the count read back (ci.sh, CVAA D2)
 process.exit(bad ? 1 : 0);

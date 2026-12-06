@@ -305,7 +305,7 @@
     if (sv === SEEN.seen && place === PLACE.cable) return 'Cable tagged above ground (OpenStreetMap location tag). Drawn as its route; no pylons.' + from;
     // "pylons", said to stand at mapped points of the line (owner addendum 26). They stand where the points drawn here are
     // the source's own, or where the pylon module (pilot-pylons.js) reads the source's own points for this section.
-    if (sv === SEEN.seen) return 'Overhead line (as tagged in OpenStreetMap). ' + ((code & NODES) || (P.pylons && P.pylons.marks && P.pylons.marks(c, code)) ? 'Pylons stand at the line\'s mapped points.' :
+    if (sv === SEEN.seen) return 'Overhead line (as tagged in OpenStreetMap). ' + ((code & NODES) || (P.pylons && P.pylons.marks && P.pylons.marks(c, code)) ? 'Pylons stand at the line\'s mapped points. Their positions are estimated, not surveyed.' :
       'No pylons: the points drawn here are not the source way\'s own points.') + from;
     return (place === PLACE.cable ? 'Underground or subsea cable (as tagged in OpenStreetMap).' : 'Overhead line tagged as placed underground (OpenStreetMap).') +
       ' Drawn as its route; nothing is animated.' + from;

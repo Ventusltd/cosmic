@@ -380,7 +380,7 @@ else {
     {
       const page = real({ lp: '/nolp/', noRelease: true, on: { 400: true, 275: true, 132: true, 66: false, subs: true }, routes: [{ url: '/nolp/', text: '', status: 404 }] });
       gridLoaded(page, ['400', '275', '132', 'subs']); arrive(page, ABHAM, 5000); page.sleep(200000); page.run(2000);
-      t.ok('files absent: asked once each, never again; the release\'s own markers stand; no error, no note', () => {
+      t.ok('files absent: asked once each, never again; the release\'s own markers stand; the page reports nothing wrong and adds no note', () => {
         assert.deepEqual(page.requests(/points\.json/).map(r => path.basename(r.url) + ' ' + r.status).sort(), ['grid_132kv.points.json 404', 'grid_275kv.points.json 404', 'grid_400kv.points.json 404']);
         const s = stats(page); assert.deepEqual(['400', '275', '132'].map(k => s.points[k].state), ['absent', 'absent', 'absent']);
         assert.deepEqual(byKind(towers(page)), X.alone); assert.ok(Object.values(s.window.from).every(v => v === 'grid'));

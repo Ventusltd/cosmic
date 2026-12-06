@@ -83,10 +83,10 @@
   var KINDS = ['400', '275', '132', '66'];
   // conductor colours: the grid module's; failing that GridAtlas's own (atlas-v9 index.html lines 146-150)
   var COL = { '400': '#0054ff', '275': '#ff0000', '132': '#00cc00', '66': '#b200ff' };
-  var LABEL = 'Pylons stand at the mapped points of overhead lines (OpenStreetMap; a mapped point is usually a pylon but is not tagged as one here); their shape and the conductor sag are drawn by voltage class, not surveyed';
+  var LABEL = 'Pylons stand at the mapped points of overhead lines, at estimated positions (OpenStreetMap; a mapped point is usually a pylon but is not tagged as one here); their shape and the conductor sag are drawn by voltage class, not surveyed';
   var FP_CREDIT = 'Substation outlines © OpenStreetMap contributors (ODbL)';
   var LP_CREDIT = 'Line points: Data © OpenStreetMap contributors (ODbL), via GridAtlas';   // only while markers stand from the points release
-  var NOTE = 'Pylons stand at the mapped points of the line: usually a pylon, not tagged as one here. Shape and sag are drawn by voltage class, not surveyed.';
+  var NOTE = 'Pylons stand at the mapped points of the line: estimated positions, not tagged as one here. Shape and sag drawn by voltage class, not surveyed.';
   // Equipment by rule inside a fence (See Through model.js:269-413) is assumed: ONE flag, off until the owner rules.
   var BY_RULE = false;
   // Mapped substation outlines: the simulator's file at a pinned commit (ODbL; 5,612 of 5,800 substations; 1.18 MB,
@@ -611,7 +611,7 @@
     F = st;
   }
 
-  var layer = { id: 'pylons', title: 'Pylons at the mapped points of overhead lines, and mapped substation fences (shape by voltage class, not surveyed)', order: 36,
+  var layer = { id: 'pylons', title: 'Pylons at the mapped points of overhead lines (estimated positions), and mapped substation fences (shape by voltage class, not surveyed)', order: 36,
     visible: true, group: 'grid', credit: '', draw: draw, onOrigin: function () { originVer++; } };   // credit: see say()
   if (P.on) {
     P.on('grid:ready', function () { dirty = true; });
