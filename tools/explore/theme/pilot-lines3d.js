@@ -1,23 +1,29 @@
-/* Pilot module "lines3d" (Grid Highway lane LINES3D, CATENARY-58): the grid in three dimensions.
-     - overhead lines drawn at a typical conductor height for their voltage, with an approximate catenary sag
-       (parabola) between towers. Towers are IMPLIED: every mapped vertex plus one per typical span along a long
-       mapped segment. Heights, spans and sags are ILLUSTRATIVE class values, not surveyed tower positions.
-     - underground or subsea cables (only where the data says so) drawn dashed at ground level.
-       The GridAtlas atlas-v9 line files carry no line/cable tag, so placement there is "not recorded": such
-       sections are drawn raised by default (most GB 275/400 kV is overhead) and the card says it is not recorded.
-     - line widths scaled by depth (near thick, far thin) in a few bands, so a frame stays a few strokes per voltage.
-     - substation beacons: vertical light columns, height and width by voltage class (not capacity, not load).
-   Cheap on phones: a per-frame budget of projected points (phone 2,400, desktop 7,000), sag drawn only where it
-   would be at least ~1 px on screen, implied tower ticks only when near, a beacon cap (phone 120, desktop 360).
-   Over budget everything degrades to straight raised chords, never to nothing.
-   API (window.PILOT.lines3d): on(), set(on), active(), placement(props), geo(kv), altAt(kv, lat, lon, place),
-   strokeKind(...) (used by pilot-grid.js), cardNote(kv, place), stats(). Events: in 'lines3d:set' {on};
-   out 'lines3d:state' {on}. No globals besides window.PILOT. */
+/* Pilot module "lines3d" (Grid Highway lane LINES3D, CATENARY-58; v2 under owner addendum 5, 2026-12-06 15:45):
+   the grid as clean routes with markers only where something is mapped.
+     - every line is one clean route in its voltage colour, at ground level, width scaled by depth (near thick, far
+       thin) in a few bands. Overhead or underground is NOT asserted visually: no raised lines, no dashes, no sag,
+       no implied or infill towers. The user tells overhead from underground on the ground or in imagery.
+     - tower markers only where a section carries its OWN explicit overhead tag in the file being drawn (OpenStreetMap
+       power=line / minor_line, or location=overhead), at its mapped points only, never between them. The GridAtlas
+       atlas-v9 files carry no such tags, so with release data no tower is drawn.
+     - overhead or cable as CARD DATA only: the atlas-v9 files dropped the power tag, so it is lifted from the same
+       features in the GridAtlas v7 files (Ventusltd/globalgrid2050 repd_grid_atlasv7/data, fetched by
+       repd_grid_atlasv7/scripts/fetch_grid_datav6.py with way["power"="line"] / way["power"="cable"]): a ~5 KB index
+       of cable feature numbers, built and checked by pilot_lines3d_place.py (PLACE-INDEX below; no geometry copied).
+       It applies only to the atlas-v9 release files with the expected feature count; anything else uses its own tags,
+       and a section with no tag reads "Overhead or underground: not recorded" (unknown, never guessed).
+     - substation beacons at mapped substations: vertical light columns, height and width by voltage class (not
+       capacity, not load); a substation with no voltage tag gets the neutral grey style, never the 33 kV class.
+   Cheap on phones: shared Path2D per depth band, no setLineDash, a tower-marker cap and a beacon cap (phone 120,
+   desktop 360, and never above PILOT.budget.caps(v).nodes); no tower markers when the budget says so or during a jump.
+   API (window.PILOT.lines3d): on(), set(on), active(), placement(props), classify(...), geo(kv), altAt(kv, lat, lon)
+   (ground: lines are not lifted), strokeKind(...) (used by pilot-grid.js), cardNote(kv, code), beacon(kv),
+   colour(kv), stats(). Events: in 'lines3d:set' {on}; out 'lines3d:state' {on}. No globals besides window.PILOT. */
 (function () {
   'use strict';
   if (!window.PILOT) return;
   var P = window.PILOT, D = document;
-  P.module('lines3d', { version: '1', owner: 'LINES3D' });
+  P.module('lines3d', { version: '2', owner: 'LINES3D' });
 
   // Illustrative class geometry. H = conductor attachment height above ground (m) at a tower, from the owner's
   // pylons-real.js tower shapes in pilot.js (middle cross-arm height minus insulator: 400 kV 0.77 x 50 - 4.5 = 34 m,
@@ -31,16 +37,38 @@
     33: { H: 9, top: 11, span: 120, a: 600, w: 1.3 }
   };
   Object.keys(GEO).forEach(function (k) { var g = GEO[k]; g.sag = g.span * g.span / (8 * g.a); });
-  var COL = { 400: '#4080ff', 275: '#ff4d4d', 132: '#33e666', 66: '#ffab2e', 33: '#d9d9d9' };
+  var COL = { 400: '#4080ff', 275: '#ff4d4d', 132: '#33e666', 66: '#ffab2e', 33: '#d9d9d9', u: '#6f7782' };   // u: voltage unknown, neutral grey (lead decision 7)
   // beacon column height (m) and core width (px) by class; scaled with height above ground so it stays visible
-  var BEACON = { 400: { h: 260, w: 4.2 }, 275: { h: 200, w: 3.6 }, 132: { h: 130, w: 2.8 }, 66: { h: 80, w: 2.2 }, 33: { h: 45, w: 1.6 } };
+  var BEACON = { 400: { h: 260, w: 4.2 }, 275: { h: 200, w: 3.6 }, 132: { h: 130, w: 2.8 }, 66: { h: 80, w: 2.2 }, 33: { h: 45, w: 1.6 }, u: { h: 45, w: 1.2 } };
   // depth bands for line width: [max distance m, width factor]
   var BANDS = [[1200, 1.6], [5000, 1.0], [20000, 0.7], [Infinity, 0.5]];
   var PT_BUDGET = { phone: 2400, desk: 7000 }, BEACON_CAP = { phone: 120, desk: 360 }, TOWER_CAP = { phone: 80, desk: 240 };
   var PLACE = { unknown: 0, overhead: 1, cable: 2 }, PLACE_NAME = ['unknown', 'overhead', 'cable'];
+  var SRC = { none: 0, tag: 1, index: 2 };   // where a placement came from: nothing, the feature's own tags, PLACE-INDEX
+  // PLACE-INDEX BEGIN (generated by pilot_lines3d_place.py; do not edit by hand)
+  var PLACE_SRC = { repo: 'Ventusltd/globalgrid2050', sha: 'bec6cdd6af5aa0fa7a8c7abaf3a1f57dfbe851bc', path: 'repd_grid_atlasv7/data/grid_{kv}kv.geojson',
+    rule: "OpenStreetMap tag power=cable (cable) / power=line (overhead), as queried by repd_grid_atlasv7/scripts/fetch_grid_datav6.py", ruleBlob: '4daf53221d6246e692ea106ca08f49c8eaea89e2',
+    v9: 'Ventusltd/gridatlas@98b5004c5eda atlas/releases/202608300453-atlas-v9/data/grid_{kv}kv.geojson' };
+  var PLACE_IDX = {
+    '66': { n: 1171, cables: 414, v7: '29907a71c7a3a63586725986ad4887a3a5006e83', v9: 'e8fec0419d5fde16fe4d88a59806607b57bfd558', r: '1d,23,27,2e,34-2,41-1,5b,64-1,67,6a,70,73,77,7a,7c,87,8e-1,96,98,9d-1,a0-1,a8-1,ab-2,b1,b6-2,bc,c6,c8,ce-3,d4,e2,e8,ea-1,ee-1,f1,f6,f8-1,fb-3,100-1,10a,117,11b,11e,124,130,133,137,13a,13d-1,142-1,145-4,14b-3,159,15f,166-1,16d,170,174-4,17f,186,191,19f,1a8,1ab-1,1b9,1ca-3,1d1,1da-1d,1fd-1,209,20c-1,210,212-4,218,21a-1,21d-3,226,228-3,22d-a,239-1,23c-c,24a-18,265-b,278-2,27d,27f,284-5,28c,28e,292,296,298,29a-15,2b1-5,2bc,2c7,2c9,2d5-e,2eb,2f7,2fd-5,306-1,30f,31c-1,323-1,328-2,32e-1,334-4,33a-5,341,345,347-e,357-4,35d,35f-2,363-5,36a-1,36d,376,381-1,384-3,3a1-6,3af-3,3b4-1,3bb-1,3c1,3c8-6,3d4-1,3e9-3,3f2-3,41c-4,42a,43a,43c,43f-7,448-1,463-1,472,479-1' },
+    '132': { n: 6227, cables: 1445, v7: 'fe7acd7b67ecd4be9d71e4da164e496e3b08b7c0', v9: '5110929cb45de9e44a46d3ae4aa5bd2a4d67e111', r: 'b,d,11,27-1,5f,78,b3,bc,dd,10a,113,128,12e,148,14c,14e,184-1,18a-1,1c1,1e0,1e7,205,20a,225,233,257,262,26f,275,28b,29a,29d,2dc,2fc,30a,31e,325-1,32a,32d,32f,33f,345,37c,38d,39a,3b3,3cc,406,414,42b-2,42f,448-1,469,474,477,499,4c6,4cb,4e9,4f6,502-1,505,50c,515,51f,524,52c,534-1,53a-1,53d-2,545,549-1,554-1,55e,56f,57d-3,588-3,58e,590-1,599,5bb,5c6-1,5e0-2,5e5,60b,612-1,635,65e,66a,66d,672-1,677,68b,68e,691-1,695,6a3,6a9-3,6c0,6c9-1,6dd,6e0,6e5,6e8,709-1,70c,70e,711,715,719-1,72d,730,734,73c,740-1,743-1,769,776,78a,7ac,7b9-1,869,871,893,8ad,8bc,8c1,8ce,8d8,8de,8e0,8e9,8f2,903,90b,90f,917,91b,91d,927-1,933-1,949-1,94d,977,983,985,98c,9a1,9ad,9b9,9e5-3,9eb,9ee,9fa-2,a0f-24,a35,a42,a44,a46,a4b,a51,a53-1,a58,a5f,a6b-3,a84-6,a8d-6,a96-2,a9b-1,aa6-2,aaa-2,ab3-3,abe-3,ac9-1,acc-3,ad1,ad3-2,adb-3,ae6,ae8,aea-1,af8-1,b2b,b2f,b36,b79,b7e,b82-1,b86,b8a,bb7,bb9,bbc-2,bc2-2,bc8-1,bcd,bd4-1,bd8,bda-1,bf1,bfb-2,c07-2,c13,c1d-2,c28,c3e-3,c51,c5b-3,c60-1,c66,c68,c73,c7a,c7e,c81,c83-1,c89,c8b-4,c98-6,ca4-7,caf-1,cb2-2,cb7,cba-2,cbe,cc7,ccc-1,ccf-b,cdc-1,ce0,ce3-13,cfb-1,cff,d04-4,d0a-5,d14,d16-3,d34,d38-1,d3f,d41,d4a-2,d4f-2,d53-1,d59-3,d5e-2,d62-a,d6e-5,d75-1,d84,d86,d8d,d8f-8,d99-9,da5,daa,db7,dba,dbf,dc1,dc8-2,dd6,ddd-1,deb-b,df8-8,e02-29,e2d-13,e42,e45-6,e4d,e50-6,e58-2,e60-1,e63-2,e6c-6,e78-1,e7f-1,e85-7,e8f,eac,eb3,ec9,ecc,eda-1,edf,ee3-1,ee6,eeb-2,ef8,efa,f02,f0c,f10-1,f30-1,f37,f3d,f4b-4,f53,f57-3,f6a,f6d,f71,f75-1,f7c-1,f7f-1,f83,f8d-2,f94,fa2,fa5-3,fac-1,fb4-1,fbb-1,fbf,fc1-4,fce-1,fd1,fd4,fde-5,fe6,fe8,fed,fef,ff7-1,1000-1,1008-4,1014-2,1018,101b,101d-1,1021-2,1025-1,1040,1042,104c,1052,1056-1,105b-2,105f-3,1065,1067,106a-3,106f-2,1074-1,1077,1079-3,107f-1,108e-11,10a4,10a6-2,10ac,10b2-1,10b5,10b8-1,10bf,10c7,10cd,10dc,10de,10f1,10f4,10f6,1101,1105,1109,110d-1,111c-1,111f-6,1127,114a,1158-1,115b,115d-1,1160-1,1164-1,1168-3,1172-2,118f-2,1194-4,119d-2,11a2,11aa,11ad-1,11b0,11ba,11c5,11c8,11cd-4,11d6-1,11dd-1,11e7-4,11ed-2,11fc,11ff-4,120a-9,1218-3,121d-2,1241-7,124b-4,1253,1257,129b-4,12a1,12a3,12a6,12a8,12b6-2,12ca-1,12cd,12d5-3,12e5,12e7-1,12eb,12ed-1,12f9,12ff,1302,1305-2,132c,1333,133f-2,1343,1345,1347,1349,134d-1,1354-2,1358-5,1365-4,136d-a,1395-1,1398-3,13aa-1,13c5-4,13cc-1,13e5-2,13ed,13ef-5,13fe,1405-7,141b-1,1424,1427-5,142f-2,1439,143c-1,1443,1445,1447-9,1459-5,147a-a,148b,14a1-7,14ab-2,14af,14b2-15,14ce-1,14dc-1,14ed,14f5-3,1505,150c,1517-11,153d-8,1548-a,1555-1,1559-2,155e-2,1563-1a,1582-9,1591,1594,159a,15b2-1,15b6-2,15bc-1,15c1-8,15d1-1,15d5,15d7-5,15de-1,15e2,1618-6,1620-2,1624,1628,162c-2,1632,1634,1637,163a,1665-1,1672,1676,1679-1,1680,1682,1690-5,169a-b,16aa-c,16c7-5,16d1-10,16e4-4,16f2-b,170c-1,1710-a,171e-3,1731,173a,1740,1745-1d,1779-10,1790,1793,179a-a,17a9-1,17ad-2,17b1,17d8,17da-2,17e0-5,17ea-2,17f0,17f7-1,17fa-4,1801-5,1808,180a,180c-2,1818-3,1843-1' },
+    '275': { n: 2935, cables: 365, v7: 'e1c6ee484a53affbda562cd4e19d9d9f3d8212e2', v9: '156267fd6fb3175694de4bd74f6893fdae117294', r: 'e,7a,84,e6,f6,130,16e-8,179,18b,192,19e,1ad,1c5,1c7,1ca,22a-1,256,286-2,293,2d5,2d9-1,2de,2e1,30b,316-1,344-1,34b-2,3ac-1,3cc,435,45b,45e,463,468,46f-3,476-1,47d-6,485-2,489-3,4ad-3,4b3-3,4bd-1,4c2,4cf,4d5,4e9-3,4fd,4ff,501,50e-1,511-1,51a,524-1,539-2,53e-2,543-1,547-1,54a-2,554-2,559-5,560-4,574,57b,57d,580-3,599,59e,5b2-1,5b5,5b7,5b9,5be,5c0-1,5dd-1,5e0-6,5ee,5fb,60a,60e,61e-5,627,629-2,631,63b-1,641-2,65c-4,666-6,672-1,675,6ad-3,6c0-2,6dc,6e2-1,6f3-2,6f7,6f9-2,701-2,706-2,719-1,71d-3,722-2,72a-3,73a-5,754-2,75c-1,767,7a1-3,7b6,7bd,7c1,7c5,7c9-2,7e3,7f2-3,7f7-1,7fc-5,810-7,81a-3,823-2,829-4,84a,870-18,8af-3,8b4-1,8c0-2,8d2-1,8dc-1,909-2,93c,946-7,992,995,9ba,9c7,9ce-9,a0a-1,a12,a16,a20-3,a2a-1,a80,a8d-4,aad,ac6-1,b27-1,b56' },
+    '400': { n: 4106, cables: 415, v7: '41f1e35147445d6a41b8dbc761e57392951d5a93', v9: '79a006469a93c5292dc629e5f0acdc1fd841adfa', r: '29-1,4a,7e,8a,114,128,13e,147-2,14c,15b-2,16c,1c9,1df-1,1ee-5,1fd-4,226,233-3,249,25c,25e-1,27f-3,284-7,294-2,298,29d,2a6,2b5,2b7,2bd,2bf,2cb,380,3e8,3f3,41b,42b-1,472,474-1,48b-7,4c7-1,4cf-6,4dc,4e8,4ec-3,4f3-3,528,52c-1,546,55c-1,5dd,621-2,625-1,630,65c,660-8,66e-b,67c-3,686,688,68f-2,695,6b6,6bb-5,6c3,6c9,6cc,6dc,6e4-1,72b-5,73a-5,749-1,797-1,7b0,7bb-1,7be-1,7c1-1,7c6,7ca,7ce-3,7d3,7e5,7eb,7ef,809-3,824,831,835,837,83c-2,841,851-2,859-2,866,86c,86e-2,875,878,87a-3,87f,88d,892,894,899-5,8a2,8a4-1,8a7-1,8aa-2,8ba-1,8c2,8c4,8c8-1,8d0,8e5-1,8e8,8f2,8fa-1,904,909-1,90f,932-1,96e-1,977,992-1,9a2,9a4,9b1,9b4-1,9c2,9cf,9d5,9da-8,a0b-3,a47,a49,a64,a73-2,a8e,a97,a9e-2,ab3-1,abb-1,aca-3,ae9-6,af6-2,aff-b,b14-2,bd4-1,bd8-1,bf8-2,bfd,bff,c41,c44-1,c48-1,c59-5,c6b-5,ca2-5,cc8,cd9-2,cf9-2,cfe-1,db3-3,dba-2,df7-2,e34-3,e63-1,e68-1,e77,ea8,eac,ec2,ec6,f11-1,f19-1,f2d-2,f3a,f5a,f6c-1,f7a-1,f91,fce-4,fd6-2,fdc-1,fe4-1' }
+  };
+  // PLACE-INDEX END
+  var placeSet = {};   // kind -> Uint8Array by feature number (1 = power=cable), decoded on first use
+  function idxSet(kind) {
+    if (placeSet[kind] !== undefined) return placeSet[kind];
+    var e = PLACE_IDX[kind]; if (!e) return (placeSet[kind] = null);
+    var a = new Uint8Array(e.n), c = 0;
+    e.r.split(',').forEach(function (t) { if (!t) return; var p = t.split('-'), s0 = parseInt(p[0], 16), n = p[1] ? parseInt(p[1], 16) : 0;
+      for (var i = s0; i <= s0 + n && i < e.n; i++) { if (!a[i]) c++; a[i] = 1; } });
+    if (c !== e.cables) { try { console.warn('PILOT lines3d: PLACE-INDEX ' + kind + ' decodes to ' + c + ' cables, expected ' + e.cables); } catch (x) {} return (placeSet[kind] = null); }
+    return (placeSet[kind] = a);
+  }
   var rad = Math.PI / 180;
 
-  var st = { on: true, unknownRaised: true, stats: null };
+  var st = { on: true, stats: null };
   try { if (localStorage.getItem('p-lines3d-on') === '0') st.on = false; } catch (e) { /* private mode */ }
 
   function cls(kv) { kv = +kv || 0; if (kv > 1000) kv /= 1000; return kv >= 350 ? 400 : kv >= 200 ? 275 : kv >= 100 ? 132 : kv >= 50 ? 66 : 33; }
@@ -50,107 +78,83 @@
   function approxM(la1, lo1, la2, lo2) { var x = (lo2 - lo1) * Math.cos((la1 + la2) * 0.5 * rad) * 111320, y = (la2 - la1) * 111320; return Math.sqrt(x * x + y * y); }
   function gnd(lat, lon) { try { return P.ground ? P.ground(lat, lon) || 0 : 0; } catch (e) { return 0; } }
 
-  // OSM-style tags -> 0 unknown, 1 overhead, 2 cable. Only explicit tags count; a name is never used as evidence.
+  // OSM tags -> 0 unknown, 1 overhead, 2 cable. The power tag decides (the v7 rule: power=cable / power=line); only
+  // without a power tag does location=underground/underwater/subsea count. A name is never used as evidence.
   function placement(pr) {
     pr = pr || {};
-    var pw = String(pr.power || '').toLowerCase(), loc = String(pr.location || '').toLowerCase(), c = String(pr.cable || pr.line || '').toLowerCase();
-    if (pw === 'cable' || /^(underground|underwater|subsea|submarine)$/.test(loc) || c === 'cable' || c === 'underground') return PLACE.cable;
-    if (pw === 'line' || pw === 'minor_line' || loc === 'overhead' || loc === 'overground' || c === 'overhead') return PLACE.overhead;
+    var pw = String(pr.power || '').toLowerCase(), loc = String(pr.location || '').toLowerCase();
+    if (pw === 'cable') return PLACE.cable;
+    if (pw === 'line' || pw === 'minor_line') return PLACE.overhead;
+    if (/^(underground|underwater|subsea|submarine)$/.test(loc)) return PLACE.cable;
+    if (loc === 'overhead') return PLACE.overhead;
     return PLACE.unknown;
   }
-  function raised(place) { return place === PLACE.overhead || (place === PLACE.unknown && st.unknownRaised); }
-  // absolute altitude of the mean conductor (attachment minus two thirds of the sag) at a point; ground for cables
-  function altAt(kv, lat, lon, place) {
-    var g = gnd(lat, lon); if (!st.on || !raised(place == null ? PLACE.unknown : place)) return g;
-    var G = geo(kv); return g + G.H - G.sag * 2 / 3;
+  // one feature of a grid file: its own tags first; else, for the atlas-v9 release file with the expected feature
+  // count, PLACE-INDEX by feature number. Returns place | src << 2 (one byte per line in pilot-grid.js).
+  function classify(kind, pr, fi, nFeat, release) {
+    var pl = placement(pr); if (pl) return pl | SRC.tag << 2;
+    var e = PLACE_IDX[kind];
+    if (release && e && nFeat === e.n && fi >= 0 && fi < e.n) { var a = idxSet(kind); if (a) return (a[fi] ? PLACE.cable : PLACE.overhead) | SRC.index << 2; }
+    return PLACE.unknown;
   }
+  // lines are never lifted (owner addendum 5): the route altitude is the ground
+  function altAt(kv, lat, lon) { return gnd(lat, lon); }
+  // a tower marker is drawn only for a section with its own explicit overhead tag (code = place | src << 2)
+  function towerTagged(code) { return (code & 3) === PLACE.overhead && (code >> 2) === SRC.tag; }
 
   // ---- the line stroke used by pilot-grid.js for one voltage, one frame.
-  // segs: segment start indices into ll (Float32Array [lat, lon, ...]); placeOf(s) -> 0/1/2; col: colour;
-  // onPick(x1, y1, x2, y2, s): screen chord of every drawn segment (for taps); budget: shared frame state.
+  // segs: segment start indices into ll (Float32Array [lat, lon, ...]); placeOf(s) -> place | src << 2; col: colour;
+  // onPick(x1, y1, x2, y2, s): screen chord of every drawn segment (for taps); now: frame stamp (shared frame state).
+  // PERF fix 3 (WP14), as it applies to v2: no sag points remain to pool and no dash patterns at all; tower markers off
+  // when PILOT.budget.caps(v).towers is false or during a jump; beacons capped by caps(v).nodes as well.
   function newFrame(v) {
-    var ph = phone(v);
-    return { pts: 0, budget: ph ? PT_BUDGET.phone : PT_BUDGET.desk, towers: 0, towerCap: ph ? TOWER_CAP.phone : TOWER_CAP.desk,
-             segs: 0, cable: 0, raised: 0, clipped: 0, sagged: 0, beacons: 0, phone: ph };
+    var ph = phone(v), B = P.budget, c = B ? B.caps(v) : null, jump = !!(B && B.jumping && B.jumping());
+    return { segs: 0, towers: 0, towerCap: c && (!c.towers || jump) ? 0 : ph ? TOWER_CAP.phone : TOWER_CAP.desk, clipped: 0, beacons: 0, phone: ph,
+             beaconCap: Math.min(ph ? BEACON_CAP.phone : BEACON_CAP.desk, c && c.nodes != null ? c.nodes : 1e9),
+             raised: 0, cable: 0, sagged: 0, pts: 0, budget: ph ? PT_BUDGET.phone : PT_BUDGET.desk };   // raised/cable/sagged stay 0: no visual claim
   }
   var fr = null, frStamp = -1;
   function frame(v, now) { if (!fr || frStamp !== now) { fr = newFrame(v); frStamp = now; st.stats = fr; } return fr; }
 
   function strokeKind(g, v, kind, segs, ll, placeOf, col, onPick, now) {
     var F = frame(v, now), kv = cls(kind), G = GEO[kv], f = v.f || Math.max(v.w, v.h) * 0.62;
-    var paths = BANDS.map(function () { return new Path2D(); }), cab = BANDS.map(function () { return new Path2D(); }), towers = new Path2D();
-    var clipped = [], used = [0, 0, 0, 0], ucab = [0, 0, 0, 0];
+    var paths = BANDS.map(function () { return new Path2D(); }), towers = null, seen = null;
+    var clipped = [], used = [0, 0, 0, 0];
     for (var i = 0; i < segs.length; i++) {
       var s = segs[i], la1 = ll[s * 2], lo1 = ll[s * 2 + 1], la2 = ll[s * 2 + 2], lo2 = ll[s * 2 + 3];
-      var pl = placeOf ? placeOf(s) : PLACE.unknown, up = raised(pl);
-      var g1 = gnd(la1, lo1), g2 = gnd(la2, lo2), h = up ? G.H : 0;
-      var A = v.project(la1, lo1, g1 + h), B = v.project(la2, lo2, g2 + h);
-      if (!A || !B) { if (A || B) clipped.push([la1, lo1, g1 + h, la2, lo2, g2 + h, up]); continue; }
+      var g1 = gnd(la1, lo1), g2 = gnd(la2, lo2);
+      var A = v.project(la1, lo1, g1), B = v.project(la2, lo2, g2);
+      if (!A || !B) { if (A || B) clipped.push([la1, lo1, g1, la2, lo2, g2]); continue; }
       if ((A.x < -50 && B.x < -50) || (A.y < -50 && B.y < -50) || (A.x > v.w + 50 && B.x > v.w + 50) || (A.y > v.h + 50 && B.y > v.h + 50)) continue;
       var d = Math.min(A.d, B.d), bi = band(d);
-      F.segs++;
-      if (!up) {   // cable (or unknown drawn at ground when asked): straight, dashed, at ground level
-        cab[bi].moveTo(A.x, A.y); cab[bi].lineTo(B.x, B.y); ucab[bi]++; F.cable++;
-        if (onPick) onPick(A.x, A.y, B.x, B.y, s);
-        continue;
-      }
-      F.raised++;
-      var P0 = paths[bi]; used[bi]++;
-      var len = approxM(la1, lo1, la2, lo2), n = Math.max(1, Math.round(len / G.span));
-      var sagPx = G.sag * f / Math.max(1, d);           // how big the sag would be on screen
-      var k = sagPx < 0.8 ? 0 : sagPx < 3 ? 2 : sagPx < 10 ? 4 : 8;
-      if (n * k > 96) k = Math.max(0, Math.floor(96 / n));
-      if (k && F.pts + n * k > F.budget) k = 0;         // over budget: straight chord at conductor height
-      P0.moveTo(A.x, A.y);
-      if (!k) P0.lineTo(B.x, B.y);
-      else {
-        F.sagged++;
-        var last = A;
-        for (var t = 0; t < n; t++) {                     // span t between implied towers t and t+1
-          for (var j = 1; j <= k; j++) {
-            var u = (t + j / k) / n, w = j / k, la = la1 + (la2 - la1) * u, lo = lo1 + (lo2 - lo1) * u;
-            var z = g1 + (g2 - g1) * u + G.H - 4 * G.sag * w * (1 - w);
-            var q = j === k && t === n - 1 ? B : v.project(la, lo, z); F.pts++;
-            if (!q) { last = null; continue; }
-            if (last) P0.lineTo(q.x, q.y); else P0.moveTo(q.x, q.y);
-            last = q;
-          }
-        }
-      }
-      // implied tower ticks (faint verticals) only when a tower would stand at least ~8 px tall
-      if (F.towers < F.towerCap && G.top * f / Math.max(1, d) > 8) {
-        for (var m = 0; m <= n && F.towers < F.towerCap; m++) {
-          var um = m / n, lam = la1 + (la2 - la1) * um, lom = lo1 + (lo2 - lo1) * um, gm = g1 + (g2 - g1) * um;
-          var b0 = v.project(lam, lom, gm), b1 = v.project(lam, lom, gm + G.top);
-          if (b0 && b1) { towers.moveTo(b0.x, b0.y); towers.lineTo(b1.x, b1.y); F.towers++; }
-        }
+      F.segs++; used[bi]++;
+      paths[bi].moveTo(A.x, A.y); paths[bi].lineTo(B.x, B.y);
+      // tower markers: own explicit overhead tag only, at the two MAPPED points of this segment, never between them
+      if (placeOf && F.towers < F.towerCap && G.top * f / Math.max(1, d) > 8 && towerTagged(placeOf(s))) {
+        towers = towers || new Path2D(); seen = seen || {};
+        [[s, la1, lo1, g1, A], [s + 1, la2, lo2, g2, B]].forEach(function (t) {
+          if (seen[t[0]] || F.towers >= F.towerCap) return; seen[t[0]] = 1;
+          var top = v.project(t[1], t[2], t[3] + G.top); if (!top) return;
+          towers.moveTo(t[4].x, t[4].y); towers.lineTo(top.x, top.y);
+          var arm = Math.max(2, (t[4].y - top.y) * 0.18); towers.moveTo(top.x - arm, top.y + arm * 0.6); towers.lineTo(top.x + arm, top.y + arm * 0.6);
+          F.towers++;
+        });
       }
       if (onPick) onPick(A.x, A.y, B.x, B.y, s);
     }
     g.save(); g.lineCap = 'round'; g.lineJoin = 'round';
-    if (F.towers) { g.strokeStyle = 'rgba(205,215,228,0.35)'; g.lineWidth = 1; g.stroke(towers); }
     for (var b = 0; b < BANDS.length; b++) {
+      if (!used[b]) continue;
       var wd = G.w * BANDS[b][1];
-      if (used[b]) {
-        g.strokeStyle = 'rgba(0,0,0,0.55)'; g.lineWidth = wd + 2; g.stroke(paths[b]);
-        g.strokeStyle = col; g.lineWidth = wd; g.stroke(paths[b]);
-      }
-      if (ucab[b]) {
-        g.setLineDash([Math.max(3, 7 * BANDS[b][1]), Math.max(3, 5 * BANDS[b][1])]);
-        g.strokeStyle = 'rgba(0,0,0,0.5)'; g.lineWidth = wd + 1.6; g.stroke(cab[b]);
-        g.strokeStyle = col; g.lineWidth = Math.max(1, wd * 0.85); g.stroke(cab[b]);
-        g.setLineDash([]);
-      }
+      g.strokeStyle = 'rgba(0,0,0,0.55)'; g.lineWidth = wd + 2; g.stroke(paths[b]);
+      g.strokeStyle = col; g.lineWidth = wd; g.stroke(paths[b]);
     }
+    if (towers) { g.strokeStyle = 'rgba(205,215,228,0.6)'; g.lineWidth = 1; g.stroke(towers); }
     if (clipped.length && v.line) {   // segments crossing the near plane: the core clips them (nearest band)
       F.clipped += clipped.length;
-      [true, false].forEach(function (upGroup) {
-        var any = false; g.beginPath();
-        clipped.forEach(function (c) { if (c[6] === upGroup) { v.line([c[0], c[1], c[2]], [c[3], c[4], c[5]]); any = true; } });
-        if (!any) return;
-        if (!upGroup) g.setLineDash([11, 8]);   // cables stay dashed right up to the camera
-        g.strokeStyle = col; g.lineWidth = G.w * BANDS[0][1]; g.stroke(); g.setLineDash([]);
-      });
+      g.beginPath();
+      clipped.forEach(function (c) { v.line([c[0], c[1], c[2]], [c[3], c[4], c[5]]); });
+      g.strokeStyle = col; g.lineWidth = G.w * BANDS[0][1]; g.stroke();
     }
     g.restore();
     return F;
@@ -163,16 +167,16 @@
       this._n = 0;
       if (!st.on) return;
       var sl = P.layer && P.layer('grid-subs'); if (!sl || !sl.visible || !sl._drawn || !sl._drawn.length) return;
-      var F = frame(v, now), cap = F.phone ? BEACON_CAP.phone : BEACON_CAP.desk;
+      var F = frame(v, now), cap = F.beaconCap;   // PERF fix 3: min(class cap, PILOT.budget.caps(v).nodes)
       var list = sl._drawn.filter(function (o) { return o.c && o.la != null; });
       if (list.length > cap) { list.sort(function (a, b) { return b.c - a.c || a.d - b.d; }); list = list.slice(0, cap); }
       var agl = Math.max(1, (v.cam && v.cam.agl) || 1), grow = Math.min(60, Math.max(1, agl / 1200));
       var paths = {};   // class + near/far -> [halo, core, tip]
       for (var i = 0; i < list.length; i++) {
-        var o = list[i], B = BEACON[cls(o.c)], gz = gnd(o.la, o.lo), H = B.h * grow;
+        var o = list[i], bc = o.u ? 'u' : cls(o.c), B = BEACON[bc], gz = gnd(o.la, o.lo), H = B.h * grow;
         var mid = v.project(o.la, o.lo, gz + H * 0.55), top = v.project(o.la, o.lo, gz + H);
         if (!mid || !top) continue;
-        var key = cls(o.c) + (o.d > 15000 ? 'f' : 'n'), p = paths[key] || (paths[key] = [new Path2D(), new Path2D(), new Path2D()]);
+        var key = bc + (o.d > 15000 ? 'f' : 'n'), p = paths[key] || (paths[key] = [new Path2D(), new Path2D(), new Path2D()]);
         p[0].moveTo(o.x, o.y); p[0].lineTo(top.x, top.y);       // soft halo, full height
         p[1].moveTo(o.x, o.y); p[1].lineTo(mid.x, mid.y);       // bright lower core
         p[2].moveTo(mid.x, mid.y); p[2].lineTo(top.x, top.y);   // fading upper core
@@ -182,7 +186,7 @@
       if (!this._n) return;
       g.save(); g.globalCompositeOperation = 'lighter'; g.lineCap = 'round';
       Object.keys(paths).forEach(function (key) {
-        var c = +key.slice(0, -1), far = key.slice(-1) === 'f', w = BEACON[c].w * (far ? 0.6 : 1), p = paths[key];
+        var c = key.slice(0, -1), far = key.slice(-1) === 'f', w = BEACON[c].w * (far ? 0.6 : 1), p = paths[key];
         g.strokeStyle = rgba(COL[c], 0.16); g.lineWidth = w * 3.2; g.stroke(p[0]);
         g.strokeStyle = rgba(COL[c], 0.85); g.lineWidth = w; g.stroke(p[1]);
         g.strokeStyle = rgba(COL[c], 0.4); g.lineWidth = w * 0.8; g.stroke(p[2]);
@@ -191,15 +195,19 @@
     } };
   function rgba(hex, a) { var n = parseInt(hex.slice(1), 16); return 'rgba(' + (n >> 16 & 255) + ',' + (n >> 8 & 255) + ',' + (n & 255) + ',' + a + ')'; }
 
-  function cardNote(kv, place) {
-    var G = geo(kv), c = cls(kv);
-    var where = place === PLACE.cable ? 'Underground or subsea cable (as tagged in the source): drawn dashed at ground level.' :
-      place === PLACE.overhead ? 'Overhead line (as tagged in the source).' :
-      'Overhead or cable: not recorded in this release' + (st.unknownRaised ? '; drawn raised.' : '; drawn at ground.');
-    var h = place === PLACE.cable || (place !== PLACE.overhead && !st.unknownRaised) ? '' :
-      ' Height (' + G.H + ' m at implied towers every ~' + G.span + ' m, sag ~' + Math.round(G.sag) + ' m) is an illustrative ' + c + ' kV class value, not surveyed.';
-    return where + h;
+  // card text: overhead or underground as recorded data only (owner addendum 5); never a drawing claim
+  function cardNote(kv, code) {
+    var place = code & 3, src = code >> 2, c = cls(kv);
+    if (!place) return 'Overhead or underground: not recorded.';
+    var what = place === PLACE.cable ? 'underground or subsea cable' : 'overhead line';
+    if (src === SRC.index)
+      return 'Overhead or underground: ' + what + ' by the OpenStreetMap tag power=' + (place === PLACE.cable ? 'cable' : 'line') +
+        ', from GridAtlas v7 ' + PLACE_SRC.path.replace('{kv}', c) + ' (' + PLACE_SRC.repo + '@' + PLACE_SRC.sha.slice(0, 7) + '), © OpenStreetMap contributors (ODbL).' +
+        ' Data only: drawn the same as every route; a mapping tag, not a survey.';
+    return 'Overhead or underground: ' + what + ', tagged in this file (OpenStreetMap). ' +
+      (place === PLACE.overhead ? 'Tower markers at its mapped points only (' + G_TOP(c) + ' m class marker, not surveyed).' : 'Drawn the same as every route.');
   }
+  function G_TOP(c) { return GEO[c].top; }
 
   function set(on) {
     st.on = !!on;
@@ -213,11 +221,14 @@
 
   P.lines3d = {
     on: function () { return st.on; }, set: set, active: function () { return st.on; },
-    unknownRaised: function (x) { if (x != null) st.unknownRaised = !!x; return st.unknownRaised; },
-    placement: placement, PLACE: PLACE, placeName: function (p) { return PLACE_NAME[p] || 'unknown'; },
+    unknownRaised: function () { return false; },   // v1 option; v2 never lifts a line (owner addendum 5)
+    placement: placement, classify: classify, PLACE: PLACE, SRC: SRC, placeName: function (p) { return PLACE_NAME[p & 3] || 'unknown'; },
+    source: function () { return JSON.parse(JSON.stringify(PLACE_SRC)); },
+    indexInfo: function (kind) { var e = PLACE_IDX[kind], a = e && idxSet(kind); return e ? { n: e.n, cables: e.cables, ok: !!a, v7: e.v7, v9: e.v9 } : null; },
     geo: function (kv) { var g = geo(kv); return { H: g.H, top: g.top, span: g.span, sag: g.sag, w: g.w }; },
     altAt: altAt, strokeKind: strokeKind, cardNote: cardNote, band: band,
-    beacon: function (kv) { var b = BEACON[cls(kv)]; return { h: b.h, w: b.w }; },
+    beacon: function (kv) { var b = BEACON[kv === 'u' || kv == null ? 'u' : cls(kv)]; return { h: b.h, w: b.w }; },
+    colour: function (kv) { return COL[kv === 'u' || kv == null ? 'u' : cls(kv)]; },
     stats: function () { return st.stats ? JSON.parse(JSON.stringify(st.stats)) : null; }
   };
   if (P.addLayer) { P.addLayer(beaconLayer); P.setLayerVisible && P.setLayerVisible('lines3d-beacons', st.on); }

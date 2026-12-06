@@ -1,19 +1,23 @@
-"""Tests for the Drone View 3D grid lines module, theme/pilot-lines3d.js (Grid Highway lane LINES3D, CATENARY-58).
+"""Tests for the Drone View grid lines module, theme/pilot-lines3d.js (Grid Highway lane LINES3D, CATENARY-58), v2 under
+owner addendum 5 (2026-12-06 15:45), and the core 'places' layer in pilot.js that draws grid round the tour places.
 
 Static checks (module shell, honesty wording, pilot-grid.js hooks, inject order) and Playwright checks at 390x844
 and 1366x768. The grid lines and substations are a SYNTHETIC TEST FIXTURE (made-up names and coordinates round
 Cambridge, not real data) served through the grid layer's ?ga= localhost override; every external host is aborted.
 
-Covers: conductor height and catenary sag by class (the projected altitudes stay between attachment height and
-attachment minus sag), cables only from explicit tags and drawn at ground level, unknown placement drawn raised and
-labelled "not recorded", depth bands, the per-frame point budget on a phone (no sag when over budget, never nothing),
-sag skipped where it would be under 1 px, beacon heights by class and the beacon cap, the off switch, and a frame
-cost bound. Screenshots: $LINES3D_SHOTS (default /tmp/vk/hwy/LINES3D/shots).
+Addendum 5: overhead versus underground is NOT asserted visually. Every line is one clean route per voltage colour at
+ground level (no raised lines, no dashes, no sag, no implied or infill towers); tower markers only on sections with their
+own explicit overhead tag, at mapped points; cards say "Overhead or underground: not recorded" where untagged. The
+v7 cable index (PLACE-INDEX, OSM power=line / power=cable lifted from Ventusltd/globalgrid2050 repd_grid_atlasv7/data)
+stays as card data only; when the globalgrid2050 and gridatlas clones are present ($GG_REPO, $GA_REPO) it is rebuilt
+and compared. Substations with no voltage tag draw neutral grey, never the 33 kV class (lead decision 7). With every
+GRID layer off, the places layer over London draws nothing (owner's phone recording).
+Screenshots: $LINES3D_SHOTS (default /tmp/vk/build/WP15/shots).
 Run: python3 -m pytest -q tools/explore/theme/test_pilot_lines3d.py
 """
 from __future__ import annotations
 
-import functools, http.server, importlib.util, json, os, re, shutil, socketserver, tempfile, threading
+import functools, http.server, importlib.util, json, os, re, shutil, socketserver, subprocess, sys, tempfile, threading
 from pathlib import Path
 
 import pytest
@@ -21,7 +25,7 @@ import pytest
 HERE = Path(__file__).resolve().parent
 JS = HERE / 'pilot-lines3d.js'
 GRID = HERE / 'pilot-grid.js'
-SHOTS = Path(os.environ.get('LINES3D_SHOTS', '/tmp/vk/hwy/LINES3D/shots'))
+SHOTS = Path(os.environ.get('LINES3D_SHOTS', '/tmp/vk/build/WP15/shots'))
 ORIGIN = (52.2053, 0.1218)
 
 
@@ -41,16 +45,43 @@ def test_module_shell_and_no_data_fetch():
 
 def test_honesty_wording():
     s = JS.read_text(encoding='utf-8')
-    for t in ('not surveyed', 'not recorded in this release', 'not capacity or load', 'illustrative', 'IMPLIED'):
+    for t in ('Overhead or underground: not recorded.', 'not capacity or load', 'Data only: drawn the same as every route',
+              '© OpenStreetMap contributors (ODbL)', 'not a survey',
+              "repo: 'Ventusltd/globalgrid2050', sha: 'bec6cdd6af5aa0fa7a8c7abaf3a1f57dfbe851bc'", "path: 'repd_grid_atlasv7/data/grid_{kv}kv.geojson'",
+              'power=cable (cable) / power=line (overhead), as queried by repd_grid_atlasv7/scripts/fetch_grid_datav6.py'):
         assert t in s, t
-    assert 'a name is never used as evidence' in s
-    assert not re.search(r'\blive\b|\breal-time\b|telemetry', _code(), re.I)
+    assert 'A name is never used as evidence' in s
+    code = _code()
+    assert not re.search(r'\blive\b|\breal-time\b|telemetry', code, re.I)
+    # addendum 5: no visual overhead/underground claim
+    assert 'setLineDash' not in code, 'no dashes (and no per-frame setLineDash)'
+    assert 'drawn raised' not in s and 'drawn dashed' not in s and 'implied towers' not in s.lower().replace('no implied or infill towers', '')
+
+
+GG = os.environ.get('GG_REPO', '/home/claude/globalgrid2050')
+GA = os.environ.get('GA_REPO', '/home/claude/gridatlas')
+HAVE_REPOS = (Path(GG) / '.git').exists() and (Path(GA) / '.git').exists()
+GG_SHA = 'bec6cdd6af5aa0fa7a8c7abaf3a1f57dfbe851bc'
+CABLES = {'66': 414, '132': 1445, '275': 365, '400': 415}
+
+
+@pytest.mark.skipif(not HAVE_REPOS, reason='globalgrid2050 / gridatlas clones not present')
+def test_place_index_matches_sources():
+    import subprocess
+    r = subprocess.run([sys.executable, '-I', str(HERE / 'pilot_lines3d_place.py'), '--gg', GG, '--ga', GA, '--ref', GG_SHA, '--check'],
+                       capture_output=True, text=True, timeout=300)
+    assert r.returncode == 0, r.stdout + r.stderr
 
 
 def test_grid_hooks_and_inject_order():
     g = _code(GRID)
-    assert 'P.lines3d.placement(pr)' in g and 'L3.strokeKind(' in g and 'cardNote(' in g
-    assert 'c: S.cls[s], la: S.lat[s], lo: S.lon[s]' in g
+    assert 'P.lines3d.classify(kind, pr, fi, fs.length, release)' in g and 'L3.strokeKind(' in g and 'cardNote(' in g
+    assert 'c: S.cls[s], u: S.unk[s], la: S.lat[s], lo: S.lon[s]' in g
+    # the release flag tests the PATH (REL), never a host name, so the index still applies when the data comes from the
+    # new GridAtlas host, the pinned raw.githubusercontent copy or the old host (pilot.js fetchGA keeps the path)
+    assert "var release = base().indexOf(REL) >= 0 && !/[?&]ga=/.test(location.search);" in g
+    rel_line = next(x for x in g.splitlines() if 'var release =' in x)
+    assert 'github.io' not in rel_line and 'globalgrid2050' not in rel_line and 'raw.' not in rel_line
     assert 'coarseOwner' not in g, 'coarse owner is precomputed (cowner)'
     spec = importlib.util.spec_from_file_location('inject', HERE / 'inject.py')
     inj = importlib.util.module_from_spec(spec); spec.loader.exec_module(inj)
@@ -80,7 +111,7 @@ def line(name, kv, coords, **tags):
 
 
 def sub(name, kv, la, lo):
-    return {'type': 'Feature', 'geometry': {'type': 'Point', 'coordinates': [lo, la]}, 'properties': {'name': name, 'voltage': str(kv * 1000)}}
+    return {'type': 'Feature', 'geometry': {'type': 'Point', 'coordinates': [lo, la]}, 'properties': {'name': name, 'voltage': str(kv * 1000) if kv else ''}}
 
 
 LA, LO = ORIGIN
@@ -91,7 +122,7 @@ FX = {
     'grid_132kv.geojson': [line('Fixture 132 overhead', 132, [(LA + 0.002, LO - 0.03), (LA + 0.002, LO + 0.03)], power='line')],
     'grid_66kv.geojson': [line('Fixture 66 cable', 66, [(LA - 0.004, LO - 0.02), (LA - 0.004, LO + 0.02)], power='cable')],
     'grid_substations.geojson': [sub('Fixture 400 Sub', 400, LA + 0.006, LO + 0.004), sub('Fixture 132 Sub', 132, LA + 0.002, LO + 0.01),
-                                 sub('Fixture 33 Sub', 33, LA - 0.004, LO)],
+                                 sub('Fixture 33 Sub', 33, LA - 0.004, LO), sub('Fixture voltage-unknown Sub', 0, LA - 0.001, LO + 0.002)],
 }
 
 
@@ -128,14 +159,36 @@ def browser():
         b.close()
 
 
-def _open(browser, url, w=390, h=844):
+REL_PATH = 'atlas/releases/202608300453-atlas-v9/data/'
+GA_PIN = '98b5004c5eda9f2ed915fb6fca4b9bbcaa426ca5'   # gridatlas commit the PLACE-INDEX was built from (release files are immutable)
+REL_HOSTS = {'new': 'https://gridatlas.globalgrid2050.com/', 'raw': 'https://raw.githubusercontent.com/Ventusltd/gridatlas/main/',
+             'old': 'https://ventusltd.github.io/gridatlas/'}
+
+
+def _open(browser, url, w=390, h=844, release=False, serve=('new', 'raw', 'old'), hits=None):
+    """release=True: no ?ga=, and the release URLs are answered from the local gridatlas clone at GA_PIN (still offline),
+    on the hosts named in `serve` only (the others are aborted, as when a host fails); `hits` collects the host names used."""
     ctx = browser.new_context(viewport={'width': w, 'height': h}, has_touch=w < 900, is_mobile=w < 900, reduced_motion='reduce')
     pg = ctx.new_page(); errs = []
     pg.on('console', lambda m: errs.append(m.text) if m.type == 'error' and 'Failed to load resource' not in m.text else None)
     pg.on('pageerror', lambda e: errs.append(str(e)))
-    pg.route('**/*', lambda r: r.continue_() if r.request.url.startswith('http://127.0.0.1') else r.abort())
+
+    def router(r):
+        u = r.request.url
+        if u.startswith('http://127.0.0.1'):
+            return r.continue_()
+        for name, host in REL_HOSTS.items():
+            if release and name in serve and u.split('?')[0].startswith(host + REL_PATH):
+                rel = u.split('?')[0][len(host):]
+                got = subprocess.run(['git', '-C', GA, 'show', f'{GA_PIN}:{rel}'], capture_output=True)
+                if got.returncode == 0:
+                    if hits is not None:
+                        hits.append(name)
+                    return r.fulfill(status=200, content_type='application/json', headers={'access-control-allow-origin': '*'}, body=got.stdout)
+        return r.abort()
+    pg.route('**/*', router)
     pg.add_init_script("try { localStorage.setItem('p-grid-on', JSON.stringify({'400': true, '275': true, '132': true, '66': true, subs: true})); } catch (e) {}")
-    pg.goto(url + '?ga=/fx/', wait_until='load')
+    pg.goto(url + ('' if release else '?ga=/fx/'), wait_until='load')
     pg.wait_for_function('window.PILOT && PILOT.lines3d && PILOT.layer("grid") && PILOT.layer("grid")._api', timeout=15000)
     pg.evaluate("Promise.all(['400','275','132','66','subs'].map(k => PILOT.layer('grid')._api.load(k)))")
     return ctx, pg, errs
@@ -154,77 +207,74 @@ FAKE = r"""
     line: () => {} };
   const ll = new Float32Array(N * 4), segs = [];
   for (let i = 0; i < N; i++) { ll.set([52 + i * 1e-7, 0.1, 52 + i * 1e-7 + args.dlat, 0.1], i * 4); segs.push(i * 2); }
-  const c = new OffscreenCanvas(w, h).getContext('2d'), picks = [];
+  const c = new OffscreenCanvas(w, h).getContext('2d'), picks = []; let dash = 0;
+  c.setLineDash = () => { dash++; };
   const t0 = performance.now();
-  const F = L3.strokeKind(c, v, args.kv, segs, ll, () => args.place, '#4080ff', (a, b, c2, d, s) => picks.push(s), 'fake' + Math.random());
-  const G = L3.geo(args.kv), cond = rec.filter(a => a !== 0 && a !== G.top), towers = rec.length - cond.length;   // tower ticks ask ground and top
-  const use = cond.length ? cond : rec;
-  return { ms: performance.now() - t0, min: Math.min(...use), max: Math.max(...use), n: cond.length, towerPts: towers, towers: F.towers, picks: picks.length,
-           pts: F.pts, budget: F.budget, sagged: F.sagged, cable: F.cable, raised: F.raised, geo: L3.geo(args.kv) };
+  const F = L3.strokeKind(c, v, args.kv, segs, ll, () => args.code, '#4080ff', (a, b, c2, d, s) => picks.push(s), 'fake' + Math.random());
+  const G = L3.geo(args.kv);
+  return { ms: performance.now() - t0, alts: [...new Set(rec)], n: rec.length, towers: F.towers, segs: F.segs, picks: picks.length,
+           dash, raised: F.raised, cable: F.cable, sagged: F.sagged, top: G.top };
 }
 """
+TAG, IDX = 1, 2   # source codes (code = place | source << 2)
 
 
 @needs_browser
-def test_catenary_heights_and_sag(served, browser):
+def test_one_clean_route_no_visual_claim(served, browser):
+    """Untagged, indexed cable, indexed overhead and own-tagged cable: all at ground, no towers, no dashes."""
     ctx, pg, errs = _open(browser, served)
     try:
         for kv in (400, 275, 132, 66):
-            r = pg.evaluate(FAKE, {'kv': str(kv), 'place': 1, 'dist': 400, 'w': 390, 'h': 844, 'dlat': 0.009})  # ~1 km: 3 spans
-            G = r['geo']
-            assert abs(r['max'] - G['H']) < 1e-6, (kv, r)            # ground is 0 offline: attachment height at towers
-            assert G['H'] - G['sag'] - 0.01 <= r['min'] < G['H'] - 0.5 * G['sag'], (kv, r)   # dips by about the sag
-            assert r['sagged'] == 1 and r['picks'] == 1 and r['raised'] == 1 and r['towers'] >= 2   # implied towers when near
-        g4, g1 = pg.evaluate("[PILOT.lines3d.geo(400), PILOT.lines3d.geo(132)]")
-        assert g4['H'] > g1['H'] > 0 and 8 < g4['sag'] < 14
-        # far away the sag would be under a pixel: straight chord, no sub-points
-        r = pg.evaluate(FAKE, {'kv': '400', 'place': 1, 'dist': 60000, 'w': 390, 'h': 844, 'dlat': 0.009})
-        assert r['sagged'] == 0 and r['n'] == 2 and r['towers'] == 0 and r['min'] == r['max'] == r['geo']['H']
+            for code in (0, 2 | IDX << 2, 1 | IDX << 2, 2 | TAG << 2):
+                r = pg.evaluate(FAKE, {'kv': str(kv), 'code': code, 'dist': 400, 'w': 390, 'h': 844, 'dlat': 0.009})
+                assert r['alts'] == [0] and r['n'] == 2, (kv, code, r)       # two ground points, no sag sub-points
+                assert r['towers'] == 0 and r['dash'] == 0 and r['segs'] == 1 and r['picks'] == 1, (kv, code, r)
+                assert r['raised'] == 0 and r['cable'] == 0 and r['sagged'] == 0
+        # own explicit overhead tag: markers at the two mapped points only (no infill on a ~1 km section)
+        r = pg.evaluate(FAKE, {'kv': '400', 'code': 1 | TAG << 2, 'dist': 400, 'w': 390, 'h': 844, 'dlat': 0.009})
+        assert r['towers'] == 2 and sorted(r['alts']) == [0, r['top']], r
+        # far away a marker would be under 8 px: none
+        r = pg.evaluate(FAKE, {'kv': '400', 'code': 1 | TAG << 2, 'dist': 60000, 'w': 390, 'h': 844, 'dlat': 0.009})
+        assert r['towers'] == 0 and r['alts'] == [0]
+        assert pg.evaluate("PILOT.lines3d.altAt(400, 52.2, 0.12)") == 0   # lines are never lifted (ground is 0 offline)
+        assert pg.evaluate("PILOT.lines3d.unknownRaised(true)") is False
         assert not errs, errs
     finally:
         ctx.close()
 
 
 @needs_browser
-def test_cables_at_ground_and_placement_tags(served, browser):
+def test_placement_tags_and_card_wording(served, browser):
     ctx, pg, errs = _open(browser, served)
     try:
-        r = pg.evaluate(FAKE, {'kv': '275', 'place': 2, 'dist': 400, 'w': 390, 'h': 844, 'dlat': 0.009})
-        assert r['max'] == 0 and r['min'] == 0 and r['cable'] == 1 and r['raised'] == 0
         pl = pg.evaluate("""[{power: 'cable'}, {location: 'underground'}, {location: 'underwater'}, {power: 'line'}, {location: 'overhead'},
-                             {}, {name: 'Big cable tunnel'}, {voltage: '400000'}].map(p => PILOT.lines3d.placement(p))""")
-        assert pl == [2, 2, 2, 1, 1, 0, 0, 0]
-        # unknown drawn raised by default, at ground when asked
-        r = pg.evaluate(FAKE, {'kv': '132', 'place': 0, 'dist': 400, 'w': 390, 'h': 844, 'dlat': 0.009})
-        assert r['raised'] == 1
-        pg.evaluate("PILOT.lines3d.unknownRaised(false)")
-        r = pg.evaluate(FAKE, {'kv': '132', 'place': 0, 'dist': 400, 'w': 390, 'h': 844, 'dlat': 0.009})
-        assert r['cable'] == 1 and r['max'] == 0
-        pg.evaluate("PILOT.lines3d.unknownRaised(true)")
-        # packed placement and card wording from the fixture
+                             {}, {name: 'Big cable tunnel'}, {voltage: '400000'}, {power: 'line', location: 'underground'},
+                             {power: 'cable', location: 'overground'}].map(p => PILOT.lines3d.placement(p))""")
+        assert pl == [2, 2, 2, 1, 1, 0, 0, 0, 1, 2]   # the power tag decides, as in the v7 rule
         notes = pg.evaluate("""(() => { const a = PILOT.layer('grid')._api, out = {};
             for (const k of ['400', '275', '132', '66']) { const c = a.lineCard(k, 0); const m = /data-p-lines3d-note="1">([^<]*)</.exec(c.html); out[k] = [a.lines(k).place[0], m && m[1]]; }
             return out; })()""")
-        assert notes['400'][0] == 0 and 'not recorded in this release' in notes['400'][1] and 'not surveyed' in notes['400'][1]
-        assert notes['275'][0] == 2 and 'dashed at ground level' in notes['275'][1] and 'm at implied towers' not in notes['275'][1]
-        assert notes['132'][0] == 1 and 'Overhead line (as tagged' in notes['132'][1] and '19 m at implied towers' in notes['132'][1]
-        assert notes['66'][0] == 2
+        # fixture via ?ga=: never the release, so PLACE-INDEX is not applied; own tags only (place | source << 2)
+        assert notes['400'][0] == 0 and notes['400'][1] == 'Overhead or underground: not recorded.'
+        assert notes['275'][0] == 2 | TAG << 2 and 'underground or subsea cable, tagged in this file' in notes['275'][1] and 'Drawn the same as every route' in notes['275'][1]
+        assert notes['132'][0] == 1 | TAG << 2 and 'overhead line, tagged in this file' in notes['132'][1] and 'Tower markers at its mapped points only' in notes['132'][1]
+        assert notes['66'][0] == 2 | TAG << 2
         assert not errs, errs
     finally:
         ctx.close()
 
 
 @needs_browser
-def test_phone_budget_and_cost(served, browser):
+def test_phone_cost_and_tower_cap(served, browser):
     ctx, pg, errs = _open(browser, served)
     try:
-        # 3,000 near segments of ~1 km each on a phone: sag sub-points stop at the budget, every segment still drawn
-        r = pg.evaluate(FAKE, {'kv': '400', 'place': 1, 'dist': 300, 'w': 390, 'h': 844, 'dlat': 0.009, 'n': 3000})
-        assert r['budget'] == 2400 and r['pts'] <= r['budget'] and r['raised'] == 3000 and r['picks'] == 3000
-        assert 0 < r['sagged'] < 3000
+        r = pg.evaluate(FAKE, {'kv': '400', 'code': 0, 'dist': 300, 'w': 390, 'h': 844, 'dlat': 0.009, 'n': 3000})
+        assert r['segs'] == 3000 and r['picks'] == 3000 and r['n'] == 6000 and r['towers'] == 0
         assert r['ms'] < 60, r['ms']   # loose: the machine is shared; typical is a few ms
-        r = pg.evaluate(FAKE, {'kv': '400', 'place': 1, 'dist': 300, 'w': 1366, 'h': 768, 'dlat': 0.009, 'n': 3000})
-        assert r['budget'] == 7000 and r['pts'] <= 7000
+        r = pg.evaluate(FAKE, {'kv': '400', 'code': 1 | TAG << 2, 'dist': 300, 'w': 390, 'h': 844, 'dlat': 0.009, 'n': 3000})
+        assert r['towers'] == 80 and r['segs'] == 3000, r          # phone tower-marker cap
+        r = pg.evaluate(FAKE, {'kv': '400', 'code': 1 | TAG << 2, 'dist': 300, 'w': 1366, 'h': 768, 'dlat': 0.009, 'n': 3000})
+        assert r['towers'] == 240, r
         assert pg.evaluate("[0, 1199, 1200, 4999, 5000, 19999, 20000, 1e6].map(PILOT.lines3d.band)") == [0, 0, 1, 1, 2, 2, 3, 3]
         assert not errs, errs
     finally:
@@ -239,7 +289,8 @@ def test_live_frame_beacons_and_off_switch(served, browser, w, h):
         pg.evaluate(f"PILOT.flyTo({LA}, {LO}, {{alt: 260, dist: 1400, hdg: 0, pitch: -0.25, instant: true, beacon: false}}).catch(() => 0)")
         _frames(pg, 10)
         s = pg.evaluate("PILOT.lines3d.stats()")
-        assert s and s['raised'] >= 1 and s['cable'] >= 1 and s['pts'] <= s['budget'], s
+        assert s and s['segs'] >= 3 and s['raised'] == 0 and s['cable'] == 0, s
+        assert s['towers'] >= 1, s   # the fixture's own power=line section (132 kV) gets markers at its mapped points
         assert 1 <= s['beacons'] <= (120 if w < 600 else 360), s
         b4, b1, b0 = pg.evaluate("[PILOT.lines3d.beacon(400), PILOT.lines3d.beacon(132), PILOT.lines3d.beacon(33)]")
         assert b4['h'] > b1['h'] > b0['h'] and b4['w'] > b1['w'] > b0['w']
@@ -256,3 +307,151 @@ def test_live_frame_beacons_and_off_switch(served, browser, w, h):
         assert not errs, errs
     finally:
         ctx.close()
+
+
+@needs_browser
+def test_place_index_classify_and_card_source(served, browser):
+    ctx, pg, errs = _open(browser, served)
+    try:
+        info = pg.evaluate("Object.fromEntries(['66', '132', '275', '400'].map(k => [k, PILOT.lines3d.indexInfo(k)]))")
+        for k, n in CABLES.items():
+            assert info[k]['ok'] and info[k]['cables'] == n, (k, info[k])
+        assert [info[k]['n'] for k in ('66', '132', '275', '400')] == [1171, 6227, 2935, 4106]
+        r = pg.evaluate("""(() => { const L = PILOT.lines3d, n = 6227, out = { cab: [], ohl: [] };
+            for (let i = 0; i < n && (out.cab.length < 5 || out.ohl.length < 5); i++) {
+              const c = L.classify('132', { voltage: '132000' }, i, n, true);
+              if ((c & 3) === 2 && out.cab.length < 5) out.cab.push(i); if ((c & 3) === 1 && out.ohl.length < 5) out.ohl.push(i); }
+            const i = out.cab[0];
+            out.code = L.classify('132', {}, i, n, true);
+            out.notRelease = L.classify('132', {}, i, n, false);
+            out.wrongN = L.classify('132', {}, i, n - 1, true);
+            out.tagWins = L.classify('132', { power: 'line' }, i, n, true);
+            out.note = L.cardNote(132, out.code);
+            out.noteOhl = L.cardNote(400, L.classify('400', {}, 0, 4106, true));
+            out.noteNone = L.cardNote(400, 0);
+            return out; })()""")
+        assert r['code'] == 2 | 2 << 2 and r['notRelease'] == 0 and r['wrongN'] == 0 and r['tagWins'] == 1 | 1 << 2
+        assert ('Overhead or underground: underground or subsea cable by the OpenStreetMap tag power=cable, from GridAtlas v7 '
+                'repd_grid_atlasv7/data/grid_132kv.geojson (Ventusltd/globalgrid2050@bec6cdd), © OpenStreetMap contributors (ODbL).') in r['note']
+        assert 'Data only: drawn the same as every route' in r['note'] and 'Tower markers' not in r['noteOhl']
+        assert 'overhead line by the OpenStreetMap tag power=line, from GridAtlas v7 repd_grid_atlasv7/data/grid_400kv.geojson' in r['noteOhl']
+        assert r['noteNone'] == 'Overhead or underground: not recorded.'
+        if HAVE_REPOS:   # the sampled feature numbers really are power=cable / power=line in the v7 file
+            feats = json.loads(subprocess.run(['git', '-C', GG, 'show', f'{GG_SHA}:repd_grid_atlasv7/data/grid_132kv.geojson'],
+                                              capture_output=True, check=True).stdout)['features']
+            assert all(feats[i]['properties']['power'] == 'cable' for i in r['cab'])
+            assert all(feats[i]['properties']['power'] == 'line' for i in r['ohl'])
+        assert not errs, errs
+    finally:
+        ctx.close()
+
+
+@needs_browser
+@pytest.mark.skipif(not HAVE_REPOS, reason='gridatlas clone not present')
+def test_release_files_get_cables_from_index(served, browser):
+    """The real atlas-v9 files (served offline from the gridatlas clone): every section gets overhead or cable.
+    The new GridAtlas host is made to fail, so the files come from the pinned raw.githubusercontent fallback: the index
+    must still apply (it is keyed on the release path, not on a host name)."""
+    hits = []
+    ctx, pg, errs = _open(browser, served, release=True, serve=('raw',), hits=hits)
+    try:
+        assert hits and set(hits) == {'raw'}, hits
+        got = pg.evaluate("""Object.fromEntries(['66', '132', '275', '400'].map(k => { const L = PILOT.layer('grid')._api.lines(k), c = [0, 0, 0];
+            L.place.forEach(x => { c[x & 3]++; if ((x >> 2) !== 2) c[0] += 1000000; }); return [k, c]; }))""")
+        for k, n in CABLES.items():
+            assert got[k][2] == n and got[k][0] == 0, (k, got[k])   # cables as indexed, none unknown, all from PLACE-INDEX
+        pg.evaluate("PILOT.flyTo(51.4925, -0.4590, {alt: 600, dist: 2500, pitch: -0.3, instant: true, beacon: false}).catch(() => 0)")
+        _frames(pg, 10)
+        s = pg.evaluate("PILOT.lines3d.stats()")
+        assert s and s['segs'] >= 1 and s['towers'] == 0 and s['raised'] == 0 and s['cable'] == 0, s   # release data has no own tags: no towers
+        SHOTS.mkdir(parents=True, exist_ok=True)
+        pg.screenshot(path=str(SHOTS / 'lines3d-release-390x844.png'))
+        errs = [e for e in errs if 'gridatlas.globalgrid2050.com' not in e]   # the new host was failed on purpose
+        assert not errs, errs
+    finally:
+        ctx.close()
+
+
+@needs_browser
+def test_unknown_voltage_is_neutral_not_33kv(served, browser):
+    """Lead decision 7: a substation with no voltage tag draws neutral grey, its card and query reply say unknown,
+    and its beacon is the neutral style, never the 33 kV class."""
+    ctx, pg, errs = _open(browser, served)
+    try:
+        assert pg.evaluate("PILOT.lines3d.colour('u')") != pg.evaluate("PILOT.lines3d.colour(33)")
+        assert pg.evaluate("PILOT.lines3d.colour(null)") == pg.evaluate("PILOT.lines3d.colour('u')")
+        pg.evaluate(f"PILOT.flyTo({LA}, {LO}, {{alt: 260, dist: 1400, hdg: 0, pitch: -0.25, instant: true, beacon: false}}).catch(() => 0)")
+        _frames(pg, 10)
+        d = pg.evaluate("PILOT.layer('grid-subs')._drawn.map(o => ({ u: o.u, c: o.c, i: o.i }))")
+        assert any(o['u'] == 1 for o in d), d
+        card = pg.evaluate("""(() => { const l = PILOT.layer('grid-subs'), o = l._drawn.find(x => x.u === 1); return l.pick(o.x, o.y); })()""")
+        assert card['title'] == 'Fixture voltage-unknown Sub', card
+        assert card['cap'] == 'SUBSTATION · VOLTAGE UNKNOWN' and '33' not in card['cap'] and 'voltage not mapped' in card['html']
+        rep = pg.evaluate(f"""new Promise(r => PILOT.emit('grid:query', {{ lat: {LA - 0.001}, lon: {LO + 0.002}, n: 1, reply: (l) => r(l) }}))""")
+        assert rep[0]['name'] == 'Fixture voltage-unknown Sub' and rep[0]['kv'] is None, rep
+        g = _code(GRID)
+        assert "g.fillStyle = u ? UNK_COL : CLS_COL[c]" in g and "var UNK_COL = '#6f7782'" in g
+        assert not errs, errs
+    finally:
+        ctx.close()
+
+
+# Counts canvas stroke()/fill() calls made inside the grid-type layers' draw functions (places, grid, grid-subs,
+# lines3d-beacons) over the next frames.
+COUNT = r"""
+(ids) => new Promise(res => {
+  const C = CanvasRenderingContext2D.prototype, out = {}, os = C.stroke, of = C.fill; let cur = null;
+  ids.forEach(id => { out[id] = 0; const l = PILOT.layer(id); if (!l || !l.draw || l._wrapped) return; const d = l.draw;
+    l.draw = function () { cur = id; try { return d.apply(this, arguments); } finally { cur = null; } }; l._wrapped = 1; });
+  C.stroke = function () { if (cur) out[cur]++; return os.apply(this, arguments); };
+  C.fill = function () { if (cur) out[cur]++; return of.apply(this, arguments); };
+  let k = 8; const f = () => { if (--k > 0) return requestAnimationFrame(f); C.stroke = os; C.fill = of; res(out); }; requestAnimationFrame(f);
+})
+"""
+LAYERS = ['places', 'grid', 'grid-subs', 'lines3d-beacons']
+
+
+def _london(browser, url, on):
+    ctx = browser.new_context(viewport={'width': 390, 'height': 844}, has_touch=True, is_mobile=True, reduced_motion='reduce')
+    pg = ctx.new_page(); errs = []
+    pg.on('pageerror', lambda e: errs.append(str(e)))
+    pg.route('**/*', lambda r: r.continue_() if r.request.url.startswith('http://127.0.0.1') else r.abort())
+    pg.add_init_script(f"try {{ localStorage.setItem('p-grid-on', JSON.stringify({json.dumps(on)})); }} catch (e) {{}}")
+    pg.goto(url + '?ga=/fx/', wait_until='load')
+    pg.wait_for_function('window.PILOT && PILOT.layer("places") && window.__pilot && PILOT.places().length', timeout=15000)
+    name = pg.evaluate("PILOT.places()[0].name")
+    assert name == 'London', name
+    pg.evaluate("PILOT.flyToPlace(0, {instant: true}).catch(() => 0)")
+    _frames(pg, 6)
+    return ctx, pg, errs
+
+
+@needs_browser
+def test_places_layer_obeys_grid_toggles_over_london(served, browser):
+    """Owner's phone, 15:45: with every GRID layer off a blue 400 kV line with pylon ticks stayed over central London
+    (the core places layer). All off must leave zero line, tower or marker strokes; 400 on draws the route again."""
+    off = {'400': False, '275': False, '132': False, '66': False, 'subs': False}
+    ctx, pg, errs = _london(browser, served, off)
+    try:
+        assert pg.evaluate("__pilot.towers()") == 0   # no assumed towers, ever
+        got = pg.evaluate(COUNT, LAYERS)
+        assert all(v == 0 for v in got.values()), got
+        SHOTS.mkdir(parents=True, exist_ok=True)
+        pg.screenshot(path=str(SHOTS / 'places-london-grid-off-390x844.png'))
+        assert not errs, errs
+    finally:
+        ctx.close()
+    ctx, pg, errs = _london(browser, served, dict(off, **{'400': True}))
+    try:   # control: the counter sees the places route when 400 kV is on
+        assert pg.evaluate("__pilot.towers()") == 0
+        got = pg.evaluate(COUNT, ['places'])
+        assert got['places'] >= 1, got
+        assert not errs, errs
+    finally:
+        ctx.close()
+
+
+def test_places_layer_has_no_assumed_towers_static():
+    js = (HERE / 'pilot.js').read_text(encoding='utf-8')
+    assert 'estimated tower' not in js and 'est: true' not in js
+    assert "function gridOn(k)" in js and "localStorage.getItem('p-grid-on')" in js

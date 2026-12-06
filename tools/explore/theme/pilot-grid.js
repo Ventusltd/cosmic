@@ -7,7 +7,8 @@
      grid_66kv.geojson   1,171 lines   grid_substations.geojson 5,800 points (name, operator, voltage)
    Each file is fetched only when its layer is switched on, after the page has painted.
    Lines are drawn along their mapped vertices; nothing here invents a location. With pilot-lines3d.js (LINES3D) on,
-   overhead lines are lifted to an illustrative conductor height for their class (implied towers, approximate sag).
+   each line is one clean route per voltage colour with depth-scaled width; overhead or underground is not drawn as a
+   claim (owner addendum 5): tower markers only where a section has its own overhead tag, the rest is card data.
    Built against /tmp/vk/pilot200/CONTRACT.md v1 (window.PILOT). No globals besides window.PILOT. */
 (function () {
   'use strict';
@@ -29,6 +30,7 @@
   var ORDER = ['400', '275', '132', '66', 'subs'];
   var CLS = [400, 275, 132, 66, 33];
   var CLS_COL = { 400: '#4080ff', 275: '#ff4d4d', 132: '#33e666', 66: '#ffab2e', 33: '#d9d9d9' };
+  var UNK_COL = '#6f7782';  // LINES3D (lead decision 7): voltage not mapped draws neutral grey, never the 33 kV class
   var CELL = 10;            // index cells of 0.1 degree
   var COARSE_M = 450;       // vertex spacing kept at high LOD
   var SEG_CAP = [14000, 10000, 7000, 5000];   // segments per frame by v.lod
@@ -45,7 +47,7 @@
           return u.href.replace(/\/?$/, '/');
       } catch (e) { /* ignore a bad override */ }
     }
-    return ((P.data && P.data.GA) || 'https://ventusltd.github.io/gridatlas/') + REL;
+    return ((P.data && P.data.GA) || 'https://gridatlas.globalgrid2050.com/') + REL;
   }
   function src(kind) { return K[kind] ? base() + K[kind].file : null; }
 
@@ -86,13 +88,14 @@
     var ll = new Float32Array(tot * 2), at = 0;
     var cll = [], cseg = [];
     var fine = new Map(), coarse = new Map();
-    fs.forEach(function (f) {
+    var release = base().indexOf(REL) >= 0 && !/[?&]ga=/.test(location.search);   // LINES3D: PLACE-INDEX fits the release files only
+    fs.forEach(function (f, fi) {
       var g = f.geometry, pr = f.properties || {}; if (!g) return;
       var parts = g.type === 'LineString' ? [g.coordinates] : g.type === 'MultiLineString' ? g.coordinates : [];
       parts.forEach(function (c) {
         if (!c || c.length < 2) return;
         var L = { name: pr.name || '', op: pr.operator || '', v: pr.voltage || '', kind: kind, s: at, n: c.length, cs: cll.length / 2, cn: 0,
-                  pl: P.lines3d ? P.lines3d.placement(pr) : 0 };   // LINES3D: 0 not recorded, 1 overhead, 2 cable (explicit tags only)
+                  pl: P.lines3d ? P.lines3d.classify(kind, pr, fi, fs.length, release) : 0 };   // LINES3D: place (0 not recorded, 1 overhead, 2 cable) | source << 2
         var li = lines.length; lines.push(L);
         for (var i = 0; i < c.length; i++) {
           ll[at * 2] = c[i][1]; ll[at * 2 + 1] = c[i][0];
@@ -126,11 +129,12 @@
   // ---- S05 pack substations
   function packSubs(gj) {
     var fs = ((gj && gj.features) || []).filter(function (f) { return f.geometry && f.geometry.type === 'Point'; }), n = fs.length;
-    var S = { n: n, lat: new Float64Array(n), lon: new Float64Array(n), cls: new Uint16Array(n), name: [], op: [], volt: [], named: new Uint8Array(n), idx: new Map() };
+    var S = { n: n, lat: new Float64Array(n), lon: new Float64Array(n), cls: new Uint16Array(n), unk: new Uint8Array(n), name: [], op: [], volt: [], named: new Uint8Array(n), idx: new Map() };
     fs.forEach(function (f, i) {
       var c = f.geometry.coordinates, pr = f.properties || {}, vs = voltages(pr.voltage);
       S.lat[i] = c[1]; S.lon[i] = c[0];
-      S.cls[i] = vs.length ? clsOf(Math.max.apply(null, vs)) : 33;
+      S.cls[i] = vs.length ? clsOf(Math.max.apply(null, vs)) : 33;   // no voltage: ranked with the lowest class for level of detail only
+      S.unk[i] = vs.length ? 0 : 1;                                  // ...but drawn, carded and reported as "voltage unknown"
       S.named[i] = pr.name ? 1 : 0;
       S.name.push(pr.name || 'Substation (unnamed in OSM)'); S.op.push(pr.operator || ''); S.volt.push(pr.voltage || '');
       addCell(S.idx, ckey(c[1], c[0]), i);
@@ -146,7 +150,8 @@
     if (s.p && !retry) return s.p;
     if (P.offline) { s.state = 'offline'; renderToggles(); return Promise.reject(new Error('offline')); }
     s.state = 'loading'; s.err = ''; renderToggles();
-    var url = src(kind) + (retry ? (src(kind).indexOf('?') < 0 ? '?' : '&') + 'r=' + Date.now() : '');
+    // retry bypasses the in-page memo only; no cache-busting query, so a saved offline pack (sw.js, exact URL) still answers
+    var url = src(kind);
     var t0 = performance.now();
     s.p = P.data.fetchJSON(url, { cache: !retry, timeout: 30000 }).then(function (gj) {
       s.count = kind === 'subs' ? packSubs(gj) : packLines(kind, gj);
@@ -181,7 +186,8 @@
       frame++; this._nseg = 0; this._segLine.length = 0; this._drawnSegs = 0;
       var b = clampBox(v); if (!b) return;
       var lod = v.lod || 0, cap = SEG_CAP[Math.min(3, lod)], useCoarse = lod >= 2, self = this, total = 0;
-      if (P.budget) cap = P.budget.take('grid', cap);   // PERF: one shared segment pool per frame
+      // PERF (WP14): one shared segment pool per frame, granted per voltage at the count actually drawn (400 kV
+      // first), so the rest of the pool stays for the layers after this one
       var kinds = lodKinds(lod).filter(function (k) { return on[k] && LN[k]; });
       g.save(); g.lineCap = 'round'; g.lineJoin = 'round';
       kinds.forEach(function (k) {
@@ -190,10 +196,11 @@
         var segs = [];
         cellsOf(b, function (key) { var a = idx.get(key); if (!a) return; for (var i = 0; i < a.length; i++) { var s = a[i]; if (stp[s] !== frame && ok[s]) { stp[s] = frame; segs.push(s); } } });
         if (total + segs.length > cap) segs.length = Math.max(0, cap - total);
+        if (P.budget) segs.length = P.budget.take('grid', segs.length);
         total += segs.length;
         var pts = [];
-        // LINES3D: overhead at an illustrative conductor height with sag between implied towers, cables dashed at
-        // ground, widths by depth; chords come back for taps. Without the module the lines stay on the ground.
+        // LINES3D: clean ground routes with widths by depth and tower markers only on own-tagged overhead sections;
+        // chords come back for taps. Without the module the lines are drawn flat below.
         var L3 = P.lines3d && P.lines3d.active() ? P.lines3d : null;
         if (L3) {
           var own = useCoarse ? Lk.cowner : Lk.owner, plc = Lk.place;
@@ -250,16 +257,16 @@
         for (var i = 0; i < a.length; i++) {
           var s = a[i]; if (S.cls[s] < minC) continue;
           var p = v.project(S.lat[s], S.lon[s], null); if (!p || p.x < -20 || p.y < -20 || p.x > v.w + 20 || p.y > v.h + 20) continue;
-          dr.push({ i: s, x: p.x, y: p.y, d: p.d, c: S.cls[s], la: S.lat[s], lo: S.lon[s] });   // c/la/lo: LINES3D beacons
+          dr.push({ i: s, x: p.x, y: p.y, d: p.d, c: S.cls[s], u: S.unk[s], la: S.lat[s], lo: S.lon[s] });   // c/u/la/lo: LINES3D beacons (u = voltage unknown)
         }
       });
       var nMax = P.budget ? P.budget.caps(v).nodes : 3000;   // PERF: node markers by level of detail
       if (dr.length > nMax) { dr.sort(function (a, c) { return S.cls[c.i] - S.cls[a.i] || a.d - c.d; }); dr.length = nMax; }
       dr.forEach(function (o) {
-        var c = S.cls[o.i], r = c >= 400 ? 6 : c >= 275 ? 5.5 : c >= 132 ? 4.5 : c >= 66 ? 3.8 : 3;
+        var c = S.cls[o.i], u = S.unk[o.i], r = u ? 3 : c >= 400 ? 6 : c >= 275 ? 5.5 : c >= 132 ? 4.5 : c >= 66 ? 3.8 : 3;
         if (o.d > 20000) r *= 0.7;
         g.beginPath(); g.rect(o.x - r, o.y - r, r * 2, r * 2);
-        g.fillStyle = CLS_COL[c]; g.fill(); g.lineWidth = 1.5; g.strokeStyle = 'rgba(0,0,0,0.8)'; g.stroke();
+        g.fillStyle = u ? UNK_COL : CLS_COL[c]; g.fill(); g.lineWidth = 1.5; g.strokeStyle = 'rgba(0,0,0,0.8)'; g.stroke();
       });
       // labels: named, near, no overlap (nearest first)
       var near = dr.filter(function (o) { return S.named[o.i] && o.d < (S.cls[o.i] >= 275 ? 6000 : 3000); }).sort(function (a, c) { return a.d - c.d; });
@@ -293,10 +300,10 @@
   }
   function srcLine(kind) { return '<p class="p-grid-src">Source: GridAtlas atlas-v9 ' + esc(K[kind].file) + ' · Data © ' + OSM_LINK + ' (ODbL)</p>'; }
   function subCard(i) {
-    var S = SB, c = S.cls[i];
-    P.emit('grid:select', { name: S.name[i], kv: c, lat: S.lat[i], lon: S.lon[i] });
+    var S = SB, c = S.cls[i], u = S.unk[i];
+    P.emit('grid:select', { name: S.name[i], kv: u ? null : c, lat: S.lat[i], lon: S.lon[i] });
     return {
-      title: S.name[i], lat: S.lat[i], lon: S.lon[i], id: 'grid-sub-' + i, cap: 'SUBSTATION ' + c + ' kV CLASS',
+      title: S.name[i], lat: S.lat[i], lon: S.lon[i], id: 'grid-sub-' + i, cap: u ? 'SUBSTATION · VOLTAGE UNKNOWN' : 'SUBSTATION ' + c + ' kV CLASS',
       html: '<div class="p-grid-card"><p><b>' + esc(kvText(S.volt[i])) + '</b>' + (S.op[i] ? ' · ' + esc(S.op[i]) : ' · operator not mapped') + '</p>' +
         '<p class="p-grid-dim">' + S.lat[i].toFixed(5) + ', ' + S.lon[i].toFixed(5) + '</p>' +
         flyBtn(S.lat[i], S.lon[i], S.name[i], c) + srcLine('subs') + '</div>'
@@ -463,7 +470,7 @@
       else {
         var r = findSubs(ql, cls, 30);
         msg = r.total.toLocaleString() + ' match' + (r.total === 1 ? '' : 'es') + (r.total > 30 ? ', showing 30' : '');
-        html = r.rows.map(function (o) { var i = o.i; return '<li><button type="button" class="p-grid-jump" data-p-grid-jump="s:' + i + '"><i class="p-grid-sw p-grid-sq" style="background:' + CLS_COL[SB.cls[i]] + '"></i><span>' + esc(SB.name[i]) + '</span><small>' + esc(kvText(SB.volt[i])) + (SB.op[i] ? ' · ' + esc(SB.op[i]) : '') + '</small></button></li>'; }).join('');
+        html = r.rows.map(function (o) { var i = o.i; return '<li><button type="button" class="p-grid-jump" data-p-grid-jump="s:' + i + '"><i class="p-grid-sw p-grid-sq" style="background:' + (SB.unk[i] ? UNK_COL : CLS_COL[SB.cls[i]]) + '"></i><span>' + esc(SB.name[i]) + '</span><small>' + esc(kvText(SB.volt[i])) + (SB.op[i] ? ' · ' + esc(SB.op[i]) : '') + '</small></button></li>'; }).join('');
       }
     } else {
       var f = findLines(ql, cls, 30), missing = f.kinds.filter(function (k) { return !LN[k]; });
@@ -481,7 +488,7 @@
     cand.sort(function (a, b) { return a[0] - b[0]; });
     return cand.slice(0, n || 10).map(function (c) {
       var i = c[1], d = P.dist(lat, lon, S.lat[i], S.lon[i]);
-      return { i: i, name: S.name[i], operator: S.op[i], kv: S.cls[i], voltage: S.volt[i], lat: S.lat[i], lon: S.lon[i], d: d, brg: bearing(lat, lon, S.lat[i], S.lon[i]) };
+      return { i: i, name: S.name[i], operator: S.op[i], kv: S.unk[i] ? null : S.cls[i], voltage: S.volt[i], lat: S.lat[i], lon: S.lon[i], d: d, brg: bearing(lat, lon, S.lat[i], S.lon[i]) };
     }).sort(function (a, b) { return a.d - b.d; });
   }
   // ---- S17 HUD: legend only (the nearest asset is core #h-near's one read-out, DUPLICATES.md)
@@ -519,6 +526,8 @@
     if (W.requestIdleCallback) W.requestIdleCallback(go, { timeout: 2500 }); else setTimeout(go, 1200);
   }
   if (P.ready) P.ready(start); else start();
+  // DATA-1: the core 'all hosts failed' message has one Retry; it reloads every switched-on layer that failed
+  if (P.on) P.on('data:retry', function () { if (P.offline) return; ORDER.forEach(function (k) { if (on[k] && st[k].state === 'failed') load(k, true).catch(function () {}); }); });
   // test hooks (on the layer objects, not globals)
   lineLayer._api = { src: src, load: load, nearest: nearest, findSubs: findSubs, findLines: findLines, jumpLine: jumpLine, setOn: setOn, state: st, on: on,
                      subs: function () { return SB; }, lines: function (k) { return LN[k]; }, endSub: endSub, lineCard: lineCard, subCard: subCard, kvText: kvText };

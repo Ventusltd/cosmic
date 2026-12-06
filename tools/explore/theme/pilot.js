@@ -13,7 +13,9 @@
    - lattice(), attach(), KV and the vertex/infill tower rules. Originally CERN-OHL-S-2.0 (Ventusltd/globalgrid2050@9a12d0e24526a90dc1c75ac7d372c95e58d0c8ad energy-transition-simulator/202610290235/mod/pylons-real.js). Ventus Ltd additionally licenses this material under Apache-2.0 to the extent it holds the rights, effective 2026-12-05. Third-party material is excluded.
      The text came via Ventusltd/kuiper-belt@2b2d48dac5d132a2be9f127c430af5837c12e8c9 see-through/202610050356/model.js:150-167
      (Apache-2.0; the crossarm callback at lines 55-57 here equals model.js:163-165). Adapted to this renderer; tower
-     shapes and sag are ESTIMATED by voltage class there and here; towers are ASSUMED at mapped line vertices.
+     shapes and sag are ESTIMATED by voltage class there and here. Owner addendum 5 (2026-12-06 15:45): no tower is drawn
+     unless one is mapped; places.json carries no mapped towers, so the 'places' layer draws each line as one flat route
+     in its voltage colour and the tower geometry is kept for mapped towers only. The layer obeys the GRID toggles.
    - ease() and turn() for the arrival flight. Originally CERN-OHL-S-2.0 (Ventusltd/globalgrid2050@9a12d0e24526a90dc1c75ac7d372c95e58d0c8ad solar-design-studio/202609271853-site-world/world/arrival.mjs). Ventus Ltd additionally licenses this material under Apache-2.0 to the extent it holds the rights, effective 2026-12-05. Third-party material is excluded.
    - Tile sources and credits as in globalgrid2050@9a12d0e24526a90dc1c75ac7d372c95e58d0c8ad
      energy-transition-simulator/202609282123/overlay.html lines 43-46 (Esri World Imagery; AWS Terrain Tiles).
@@ -88,7 +90,7 @@
   var flight = null, last = performance.now(), built = 0, frameNo = 0, fps = 60;
   var satFails = 0, demFails = 0, inflight = 0;
   var tiles = {}, nTiles = 0, dems = {}, satOK = false, demOK = false, satTried = false;
-  var towers = [], subs = [], target = null;            // target: { lat, lon, label } beacon of the last flyTo
+  var towers = [], routes = [], subs = [], target = null;   // towers: mapped towers only (none in places.json); routes: flat lines            // target: { lat, lon, label } beacon of the last flyTo
   var lat0 = 0, lon0 = 0, kx = 111320, originVer = 0;
   var FASTV = [140, 400, 1000, 2500], fast = 0, cruise = 0, settle = false, timeScale = 1;
   // ZOOMOUT (APOGEE-71): climb to ~1000 km to see the whole GB transmission network; zoomT = height above ground the
@@ -243,31 +245,20 @@
     return { s: s, n: n, w: w, e: e };
   }
 
-  // ---- build the place: towers along its real lines, substations (origin is already at the place)
+  // ---- build the place: its real lines as flat routes, substations (origin is already at the place)
+  // Owner addendum 5: no assumed or infill towers. A line's mapped vertices are not evidence of a tower (the
+  // section may be underground), so nothing is drawn above the route; overhead or underground is not asserted.
   function dist(a, b) { return Math.hypot(b[0] - a[0], b[1] - a[1]); }
   function buildPlace() {
-    towers = []; subs = [];
+    towers = []; routes = []; subs = [];
     (P.lines || []).forEach(function (ln) {
-      var g = KV[ln.kv]; if (!g) return;
-      var pts = ln.c.map(function (q) { return toLocal(q[1], q[0]); });
-      var Pk = []; pts.forEach(function (p) { if (!Pk.length || dist(Pk[Pk.length - 1].p, p) >= MERGE_M) Pk.push({ p: p, est: false }); });
-      var T = [];
-      for (var i = 0; i < Pk.length; i++) {
-        T.push(Pk[i]);
-        if (i + 1 < Pk.length) { var d = dist(Pk[i].p, Pk[i + 1].p), n = Math.round(d / g.span) - 1;
-          for (var k = 1; k <= n; k++) { var t = k / (n + 1), a = Pk[i].p, b = Pk[i + 1].p; T.push({ p: [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t], est: true }); } }
-      }
-      T.forEach(function (tw, i) {
-        var dir = [0, 0];
-        [i - 1, i + 1].forEach(function (j) { var o = T[j]; if (!o) return; var s = j < i ? 1 : -1, dx = (tw.p[0] - o.p[0]) * s, dy = (tw.p[1] - o.p[1]) * s, l = Math.hypot(dx, dy) || 1; dir[0] += dx / l; dir[1] += dy / l; });
-        var l = Math.hypot(dir[0], dir[1]) || 1; tw.u = [dir[0] / l, dir[1] / l]; tw.kv = ln.kv; tw.next = T[i + 1] || null;
-        tw.r = Math.hypot(tw.p[0], tw.p[1]);
-        towers.push(tw);
-      });
+      if (!KV[ln.kv]) return;
+      var pts = []; ln.c.forEach(function (q) { var p = toLocal(q[1], q[0]); if (!pts.length || dist(pts[pts.length - 1], p) >= MERGE_M) pts.push(p); });
+      if (pts.length < 2) return;
+      var r = Infinity; pts.forEach(function (p) { r = Math.min(r, Math.hypot(p[0], p[1])); p.push(ground(p[0], p[1])); });
+      routes.push({ kv: String(ln.kv), pts: pts, r: r });
     });
-    towers.sort(function (a, b) { return a.r - b.r; });
-    towers = towers.slice(0, 220);
-    towers.forEach(function (t) { t.gz = ground(t.p[0], t.p[1]); });
+    routes.sort(function (a, b) { return a.r - b.r; });
     subs = (P.subs || []).map(function (s) { var q = toLocal(s[0], s[1]); return { p: q, name: s[2] || 'Substation (unnamed in OSM)', lat: s[0], lon: s[1] }; });
     built = performance.now();
     demAt(P.lat, P.lon);
@@ -351,8 +342,10 @@
     cancelFlight('cancelled');
     setOrigin(P.lat, P.lon); buildPlace();
     // Frame the beacon with the nearest real line behind it: stand on the far side of the coordinate.
-    var cxm = 0, cym = 0, nn = Math.min(20, towers.length);
-    for (var q = 0; q < nn; q++) { cxm += towers[q].p[0]; cym += towers[q].p[1]; }
+    var near = []; routes.forEach(function (rt) { rt.pts.forEach(function (p) { near.push(p); }); });
+    near.sort(function (a, b) { return Math.hypot(a[0], a[1]) - Math.hypot(b[0], b[1]); });
+    var cxm = 0, cym = 0, nn = Math.min(20, near.length);
+    for (var q = 0; q < nn; q++) { cxm += near[q][0]; cym += near[q][1]; }
     var dir = nn ? [cxm / nn, cym / nn] : [420, 680];
     cardMode = 'place'; renderCard(); credits();
     return flyTo(P.lat, P.lon, { hdg: Math.atan2(dir[0], dir[1]) / RAD, dist: 800, alt: 230, pitch: -0.26, label: P.name, source: 'place', id: idx, instant: instant, _swoop: first });
@@ -386,7 +379,6 @@
   function nearest() {
     var best = null, bd = 1e12;
     subs.forEach(function (s) { var d = Math.hypot(s.p[0] - cam.x, s.p[1] - cam.y); if (d < bd) { bd = d; best = { n: s.name, kind: 'substation (OSM)' }; } });
-    towers.forEach(function (t) { var d = Math.hypot(t.p[0] - cam.x, t.p[1] - cam.y); if (d < bd) { bd = d; best = { n: t.kv + ' kV line ' + (t.est ? 'span (estimated tower)' : 'vertex'), kind: 'pylon' }; } });
     if (target) { var tp = toLocal(target.lat, target.lon), dp = Math.hypot(tp[0] - cam.x, tp[1] - cam.y); if (dp < bd) { bd = dp; best = { n: target.label || 'target', kind: 'target' }; } }
     return best ? { n: best.n, kind: best.kind, d: bd } : null;
   }
@@ -738,34 +730,23 @@
   modes.sat = { title: 'Satellite', ground: drawSat };
   modes.grid = { title: 'Grid', credit: CREDIT.off.replace('Imagery offline: ', 'Ground: '), ground: drawGrid };
 
+  // Respect the GRID voltage toggles (pilot-grid.js keeps them in localStorage 'p-grid-on'; its defaults when unset).
+  function gridOn(k) {
+    var sv = null; try { sv = JSON.parse(localStorage.getItem('p-grid-on') || 'null'); } catch (e) { sv = null; }
+    if (!sv || !(k in sv)) return k === '400' || k === '275' || k === 'subs';
+    return !!sv[k];
+  }
   function drawPlaces(g, v, now) {
-    var grow = REDUCED ? 1 : Math.min(1, (now - built) / 2200);   // pylons rise in order of distance: the build-up
-    var pulse = REDUCED ? 0 : (now / 1000) % 1, far = v.lod >= 3 ? 0 : 7000;
-    towers.forEach(function (t, n) {
-      var share = Math.min(1, Math.max(0, grow * 1.4 - n / towers.length * 0.4)); if (share <= 0) return;
-      var d = Math.hypot(t.p[0] - cam.x, t.p[1] - cam.y); if (d > far) return;
-      var gk = KV[t.kv], u = t.u, vv = [-u[1], u[0]], o = t.p, gz = t.gz || 0;
-      var X = function (a, l, z) { return [o[0] + u[0] * a + vv[0] * l, o[1] + u[1] * a + vv[1] * l, z * share + gz]; };
-      cx.strokeStyle = d < 2500 ? 'rgba(210,220,230,.85)' : 'rgba(210,220,230,.45)'; cx.lineWidth = 1;
-      cx.beginPath();
-      if (d < 2200) gk.lat.forEach(function (s) { line3(X(s[0], s[1], s[2]), X(s[3], s[4], s[5])); });
-      else { line3(X(0, 0, 0), X(0, 0, gk.H)); line3(X(0, -gk.arm[1], gk.armZ[1] * gk.H), X(0, gk.arm[1], gk.armZ[1] * gk.H)); }
-      cx.stroke();
-      if (t.next && share >= 1) {
-        var nx = t.next, nv = [-nx.u[1], nx.u[0]], span = dist(o, nx.p), sag = span * span / (8 * gk.a);
-        cx.strokeStyle = gk.col; cx.globalAlpha = .8; cx.beginPath();
-        gk.att.forEach(function (at) {
-          var A = X(0, at[0], at[1]), B = [nx.p[0] + nv[0] * at[0], nx.p[1] + nv[1] * at[0], at[1] + (nx.gz || 0)], prev = A;
-          for (var k = 1; k <= SEG; k++) { var s = k / SEG, p = [A[0] + (B[0] - A[0]) * s, A[1] + (B[1] - A[1]) * s, A[2] + (B[2] - A[2]) * s - 4 * sag * s * (1 - s) * (at[0] ? 1 : 0.7)]; line3(prev, p); prev = p; }
-        });
-        cx.stroke(); cx.globalAlpha = 1;
-        if (!REDUCED && d < 4000) {   // energy pulse travelling along the line
-          var s = pulse, at = gk.att[2], A = X(0, at[0], at[1]), B = [nx.p[0] + nv[0] * at[0], nx.p[1] + nv[1] * at[0], at[1] + (nx.gz || 0)];
-          var c3 = cam3(A[0] + (B[0] - A[0]) * s, A[1] + (B[1] - A[1]) * s, A[2] + (B[2] - A[2]) * s - 4 * sag * s * (1 - s));
-          if (c3[2] > NEAR) { var q = scr(c3); cx.fillStyle = '#fff'; cx.shadowColor = gk.col; cx.shadowBlur = 8; cx.beginPath(); cx.arc(q[0], q[1], Math.max(1.5, 160 / c3[2]), 0, 7); cx.fill(); cx.shadowBlur = 0; }
-        }
-      }
+    var high = v.lod >= 3, onK = { subs: gridOn('subs') };   // from high up the grid module draws the network
+    routes.forEach(function (rt) {   // one clean route per voltage colour, at ground level; nothing above it
+      if (high) return;
+      if (!(rt.kv in onK)) onK[rt.kv] = gridOn(rt.kv);
+      if (!onK[rt.kv]) return;
+      cx.strokeStyle = KV[rt.kv].col; cx.globalAlpha = .85; cx.lineWidth = 2; cx.beginPath();
+      for (var i = 1; i < rt.pts.length; i++) line3(rt.pts[i - 1], rt.pts[i]);
+      cx.stroke(); cx.globalAlpha = 1;
     });
+    if (!onK.subs) return;
     subs.forEach(function (s) {
       var gz = ground(s.p[0], s.p[1]), sz = 30;
       cx.strokeStyle = '#ffae00'; cx.lineWidth = 1.5; cx.beginPath();
