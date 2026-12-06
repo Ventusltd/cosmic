@@ -75,7 +75,7 @@
   var DIST_NOTE = 'nearest by distance, not a known connection';
   // B01 (R1 items 1 and 3, owner addendum 9): Next is a low patrol along the mapped line to the next substation, then a
   // hover beside it. Over PATROL_MAX_KM (50 miles, owner addendum 10) the hop is a long leg and flies the arc profile.
-  var PATROL_AGL = 180, PATROL_MAX_KM = LONG_LEG_KM, PATROL_S = { hyper: 6, fast: 10, normal: 16 }, TRAIL_MAX = 32;
+  var PATROL_AGL = 180, PATROL_MAX_V = 2000, PATROL_MAX_KM = LONG_LEG_KM, PATROL_S = { hyper: 6, fast: 10, normal: 16 }, TRAIL_MAX = 32;
   var LINE_END = 'Mapped line ends here; onward connection unknown.';
   var GRAPH_FAILED = 'Network model could not be loaded; tap to try again.';
   S.trail = []; S.trailAt = null;
@@ -342,7 +342,7 @@
   function patrolTo(job, dst, o, through, start, started) {
     var poly = [{ lat: start.lat, lon: start.lon }].concat(through.map(function (p) { return { lat: p.lat, lon: p.lon }; }), [{ lat: dst.lat, lon: dst.lon }]);
     var cum = [0]; for (var i = 1; i < poly.length; i++) cum.push(cum[i - 1] + P.dist(poly[i - 1].lat, poly[i - 1].lon, poly[i].lat, poly[i].lon));
-    var L = cum[cum.length - 1], v = clampN(L / (PATROL_S[o.speed] || 10), 60, 2500), hand = Math.min(L * 0.3, Math.max(400, v * 0.9));
+    var L = cum[cum.length - 1], v = clampN(L / (PATROL_S[o.speed] || 10), 60, PATROL_MAX_V), hand = Math.min(L * 0.3, Math.max(400, v * 0.9));
     var finalMs = Math.round(clampN(hand / Math.max(v, 80) * 1600, 1200, 3500));
     started(dst, 'network', L / 1000, L / v * 1000 + finalMs);
     job.profile = 'low'; hudOn(job, dst);   // WP12 cockpit line: true speed, height, distance left
@@ -368,7 +368,7 @@
         seg = best.k;
         var rem = L - best.m;
         if (rem <= hand) { end(true); return null; }
-        var sp = Math.min(v, Math.max(80, rem / 1.2)), look = clampN(Math.max(c.speed, sp) * 1.4, 250, 5000), aim = at(best.m + look);
+        var sp = Math.min(v, Math.max(80, rem / 1.2)), look = clampN(Math.max(c.speed, sp) * 0.9, 200, 2500), aim = at(best.m + look);
         return { hdg: P.bearing(c.lat, c.lon, aim.lat, aim.lon), speed: sp, agl: clampN(PATROL_AGL + sp * 0.1, PATROL_AGL, 450), pitch: -0.28 };
       });
       if (!ok) end(false);
