@@ -43,8 +43,8 @@
      At rest the canvas transform is exactly none. Automated browsers (navigator.webdriver) get no visual feel unless a test
      asks for it with localStorage p-feel=1, as pilot-opening.js does: the other suites measure pixels and positions.
      Taps on the view while it is banked land a few pixels off at the edges; at a hover the view is level, so picks are exact.
-   Vendored: dipAt() and its constants OMEGA, DIP_PER_MS, DIP_MAX_M, verbatim from jump.mjs lines 9-10, 17 and 26-30 (the
-     landing dip, "felt, not shown", WALK study technique 4). Originally CERN-OHL-S-2.0
+   Vendored: dipAt() and its constants OMEGA, DIP_PER_MS, DIP_MAX_M, verbatim from jump.mjs lines 17 and 25-30 (the landing
+     dip, "felt, not shown", WALK study technique 4); only the export keyword is dropped, SETTLE_S is not taken. Originally CERN-OHL-S-2.0
      (Ventusltd/globalgrid2050@9a12d0e24526a90dc1c75ac7d372c95e58d0c8ad solar-design-studio/202609271853-site-world/world/jump.mjs).
      Ventus Ltd additionally licenses this material under Apache-2.0 to the extent it holds the rights, effective 2026-12-05.
      Third-party material is excluded. descend() (nav-flight.mjs:149-178) is a whole arrival flight and belongs to the
