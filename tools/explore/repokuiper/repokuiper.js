@@ -17,7 +17,7 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&
 const fmt = (n) => n.toLocaleString('en-GB');
 const RM = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-let D = null, NF = 0, NB = 0, ready = false;
+let D = null, NF = 0, NB = 0, ready = false, given = false;   // given: d.polar places (the root is no ring)
 let fpar, fdepth, fth, fdr, fom, fx, fy, fr, fpath, fkids, fnfiles;   // folders
 let bfo, bth, bdr, bom, bx, by, brw, bcol, breach, bentry, bout, bin;  // bodies
 let fsub, fcol, fsmall, frep, erep;                                          // level of detail per folder
@@ -54,6 +54,7 @@ function prepare(d) {
   // optional: a page that draws another estate law computes each place itself, as [theta, d / R_parent] per folder
   // and per file (d.polar = {folders, files}); those orbits stand still. Without d.polar nothing below changes.
   const PF = d.polar && d.polar.folders, PB = d.polar && d.polar.files;
+  given = !!PF;
   fpar = new Int32Array(NF); fdepth = new Int32Array(NF); fth = new Float64Array(NF); fdr = new Float64Array(NF);
   fom = new Float64Array(NF); fx = new Float64Array(NF); fy = new Float64Array(NF); fr = new Float64Array(NF);
   fpath = []; fkids = []; fnfiles = new Int32Array(NF);
@@ -218,11 +219,11 @@ function draw() {
     const sx = SX(fx[i], fy[i]), sy = SY(fx[i], fy[i]);
     if (sx + R < 0 || sx - R > W || sy + R < 0 || sy - R > H) continue;
     if (R > big6 && i !== focus) continue;
-    if (i !== focus) { g.moveTo(sx + R, sy); g.arc(sx, sy, R, 0, TAU); }
+    if (i !== focus && !(given && i === 0)) { g.moveTo(sx + R, sy); g.arc(sx, sy, R, 0, TAU); }
     if (i > 0 && R > (showNames ? 26 : 60) && labels < 120) { labels++; flabels.push(i, sx, sy, R); }
   }
   g.stroke();
-  if (focus >= 0 && fr[focus] * s >= 3) {
+  if (focus >= 0 && fr[focus] * s >= 3 && !(given && focus === 0)) {
     const sx = SX(fx[focus], fy[focus]), sy = SY(fx[focus], fy[focus]);
     g.globalAlpha = 0.55; g.strokeStyle = '#00ffff'; g.beginPath(); g.arc(sx, sy, fr[focus] * s, 0, TAU); g.stroke();
   }
