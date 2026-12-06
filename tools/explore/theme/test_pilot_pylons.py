@@ -81,14 +81,16 @@ def test_one_flag_for_rule_drawn_equipment_and_it_is_off():
 def test_label_wording_and_honesty():
     s = JS.read_text(encoding='utf-8')
     assert "drawn by voltage class, not surveyed'" in s
-    # a mapped point is usually a tower but is not tagged as one in the data: markers at mapped points of overhead
-    # lines (order RELAY-1909), until the owner rules on calling them pylons
+    # a mapped point is usually a tower but is not tagged as one in the data. The owner allows "pylons" as long as the
+    # page says they stand at mapped points of the line (addendum 26, RELAY-1948)
     label = re.search(r"var LABEL = '([^']+)'", s).group(1); note = re.search(r"var NOTE = '([^']+)'", s).group(1)
     title = re.search(r"id: 'pylons', title: '([^']+)'", s).group(1)
+    claim = (r'estimated towers?|infill|implied towers?|(towers?|pylons?)\W{0,3}(are\s+|were\s+)?assumed|assumed (towers?|pylons?)|drawn raised'
+             r'|(towers?|pylons?)\b[^.;]{0,60}\bshape\s+(is\s+|are\s+)?estimated|\b(tower |pylon )?shapes? and sag (are\s+)?estimated')
     for text in (label, note, title):
-        assert text.startswith('Markers at mapped points of overhead lines'), text
-        assert not re.search(r'pylon', text, re.I), 'not called pylons on the page until the owner rules'
-        assert not re.search(r'estimated tower|infill|implied tower|towers?\W{0,2}\s*(?:are\s+)?assumed|drawn raised', text, re.I), 'no claim of a tower that is not mapped'
+        assert text.startswith('Pylons ') and re.search(r'\bat the mapped points of (overhead lines|the line)\b', text), text
+        assert not re.search(claim, text, re.I), 'no claim of a pylon that is not mapped'
+    assert label.startswith('Pylons stand at the mapped points of overhead lines') and note.startswith('Pylons stand at the mapped points of the line')
     assert 'not tagged as one' in label and 'not tagged as one' in note and 'OpenStreetMap' in label
     assert 'drawn by voltage class, not surveyed' in label and 'drawn by voltage class, not surveyed' in note
     assert len(note) < 150, 'one short note for a phone'
@@ -103,6 +105,7 @@ def test_budget_jump_and_reduced_motion_hooks():
     assert "B.take('pylons', ask)" in js and 'B.jumping()' in js and '!caps.towers' in js
     assert 'prefers-reduced-motion: reduce' in js and js.count('REDUCED ?') >= 5
     assert "P.lines3d.markers(false)" in js, 'the grid module\'s plain markers stand down for the towers'
+    assert "if (took && layer.visible === false) { took = false; if (P.lines3d && P.lines3d.markers) P.lines3d.markers(true);" in js, 'and are handed back when this layer is switched off'
 
 
 def test_outline_file_is_pinned_and_streamed():
@@ -116,25 +119,43 @@ def test_outline_file_is_pinned_and_streamed():
         assert "var FP_ATLAS = '202608300453-atlas-v9';" in s
 
 
-def test_points_reader_is_off_until_the_pin_moves():
-    """Order RELAY-1909: nothing may read the points release in a release until it is merged and the shared pin moves."""
+def _pin():
+    return re.search(r"var LP_PIN = '([^']*)';", _code()).group(1)
+
+
+def test_points_reader_is_off_until_the_release_is_pinned():
+    """Order RELAY-1909: nothing may read the points release in a release until pull request 173 is merged. The one
+    switch is LP_PIN: empty (off, nothing asks) or the full GridAtlas commit that holds the release."""
     js = _code()
-    assert js.count("var LP_RELEASE = '';") == 1 and not re.search(r"LP_RELEASE\s*=\s*'[^']", js), 'off: no release named'
-    assert js.count("'data/line-points/'") == 1 and "LP_RELEASE && P.data && P.data.GA ? { url: P.data.GA + 'data/line-points/' + LP_RELEASE + '/'" in js
-    assert 'if (LPB) lpAsk(v, f, B, gridApi());' in js, 'no base, no ask'
-    assert "layer.credit = points ? LP_CREDIT : ''" in js and "credit: '', draw: draw" in js, 'the data credit shows only while markers stand from that release'
+    pin = _pin()
+    assert pin == '' or re.fullmatch(r'[0-9a-f]{40}', pin), 'empty (off) or a full commit, never a branch or a short sha'
+    assert js.count("var LP_RELEASE = '202612061900';") == 1 and js.count("var LP_PIN = ") == 1
+    assert "if (!/^[0-9a-f]{40}$/.test(LP_PIN) || !P.data || !P.data.GA || /[?&]ga=/.test(location.search)) return null;" in js, 'no pin, no address'
+    assert js.count("'data/line-points/'") == 1 and "url: P.data.GA + path, pinned: 'https://raw.githubusercontent.com/Ventusltd/gridatlas/' + LP_PIN + '/' + path" in js
+    assert 'if (LPB) lpAsk(v, f, B, gridApi());' in js, 'no address, no ask'
+    assert "layer.credit = points ? LP_CREDIT : ''" in js and "credit: '', draw: draw" in js, 'the data credit shows only while pylons stand from that release'
     assert "var LP_CREDIT = 'Line points: Data © OpenStreetMap contributors (ODbL), via GridAtlas';" in js
     assert "u.origin === location.origin || /^(localhost|127\\.0\\.0\\.1)$/.test(u.hostname)" in js, '?lp= only same origin or localhost (tests)'
     ask = js[js.index('function lpAsk('):js.index('function lpFits(')]
-    # per voltage, only when that voltage is on and loaded, low enough for a marker of that class, the budget allows
+    # per voltage, only when that voltage is on and loaded, low enough for a pylon of that class, the budget allows
     for need in ("!a.on[k]", "a.state[k].state !== 'ready'", 'v.cam.agl > sh.H * f / PX.min', "B.allow('pylons')", 'P.offline', "'grid_' + k + 'kv.points.json'", 'cache: false'):
         assert need in ask, need
     assert ask.count('fetchJSON(') == 1 and 'P.note' not in ask and 'console' not in ask, 'a missing file is not announced'
-    sec = js[js.index('function lpSections('):js.index('// Where the sections come from')]
-    assert "P.seen(L.pl) !== 'seen'" in sec and "P.lines3d.placeName(L.pl) !== 'overhead'" in sec, 'PILOT.seen decides, row by row'
+    sec = js[js.index('function lpVouch('):js.index('// Where the sections come from')]
+    assert "P.seen(code) !== 'seen' || P.lines3d.placeName(code) !== 'overhead'" in sec, 'PILOT.seen decides, row by row'
     assert 'L.n !== q.at[i + 1] - q.at[i]' in sec, 'a row is used only for the line with the same number of points'
-    fits = js[js.index('function lpFits('):js.index('function lpSections(')]
+    fits = js[js.index('function lpFits('):js.index('function lpVouch(')]
     assert 'Lk.lines.length !== q.pk.features' in fits and 'src.slice(-q.pk.path.length) === q.pk.path' in fits
+    if pin and (Path(GA) / '.git').exists():   # the pinned commit holds the release, file for file as its manifest says
+        import hashlib
+        show = lambda p: subprocess.run(['git', '-C', GA, 'show', f'{pin}:{p}'], capture_output=True)
+        man = show('data/line-points/202612061900/manifest.json')
+        if man.returncode != 0:
+            pytest.skip('the pinned commit is not in the local GridAtlas clone')
+        for f in json.loads(man.stdout)['files']:
+            got = show('data/line-points/202612061900/' + f['path'])
+            assert got.returncode == 0 and hashlib.sha256(got.stdout).hexdigest() == f['sha256'], f['path']
+        assert _git(GA, 'rev-parse', f'{pin}:atlas/releases/202608300453-atlas-v9/data/grid_400kv.geojson').strip() == _git(GA, 'rev-parse', f'{GA_SHA}:atlas/releases/202608300453-atlas-v9/data/grid_400kv.geojson').strip(), 'the same line files the points are keyed to'
 
 
 def test_licence_header_and_owner_tables():
@@ -303,8 +324,8 @@ def test_points_reader_rejects_what_is_not_the_release_form():
     assert p['schema'] is None and p['scale'] is None and p['no_rows'] is None and p['no_target'] is None
     assert (p['ok']['n'], p['ok']['pts'], p['ok']['bad'], p['ok']['listed'], p['ok']['features']) == (2, 5, 3, 6, 6), p['ok']
     assert p['ok']['first'] == [_f32(52.0), _f32(0.1), _f32(52.002), _f32(0.101)], 'lat then lon, the second point is the first plus its step'
-    # off: with no release named and no ?lp= the reader has no address at all
-    assert out['reader'] == {'on': False, 'release': '', 'local': False, **{k: {'state': 'idle'} for k in ('400', '275', '132', '66')}}
+    # here there is no data door at all (a bare stub), so the reader has no address whatever the pin
+    assert out['reader'] == {'on': False, 'release': '202612061900', 'pin': _pin(), 'local': False, **{k: {'state': 'idle'} for k in ('400', '275', '132', '66')}}
 
 
 @pytest.mark.skipif(not LP_DIR.exists(), reason='the points release (GridAtlas draft pull request #173) is not on this machine')
@@ -521,9 +542,12 @@ def test_headless_what_is_drawn():
     print(r.stdout[-7000:])
     assert r.returncode == 0, r.stdout[-3000:] + r.stderr[-3000:]
     assert 'headless pylons: all checks passed' in r.stdout
+    assert '  FAIL ' not in r.stdout
+    xfail = re.findall(r'^  xfail (.*)$', r.stdout, re.M)   # only the line card, which is WP15B's file (HUNKS/WP15B-with-pylons.diff)
+    assert all('needs the line card hunk for pkg/WP15' in x for x in xfail), xfail
     if HAVE_DATA and LP_DIR.exists() and env['PYLONS_FP']:
         assert '  skip ' not in r.stdout, 'with the data on this machine every check runs'
-        assert len(re.findall(r'^  ok  ', r.stdout, re.M)) >= 34
+        assert len(re.findall(r'^  ok  ', r.stdout, re.M)) + len(xfail) >= 38
 
 
 # ---------------------------------------------------------------- browser
@@ -718,6 +742,20 @@ def test_arrival_at_294_m_towers_stand_up_nearest_first(served, browser):
         ck(first['window']['plan']['landed'] == 1 and first['window']['plan']['merged'] >= 1, f'{T}: landing and merge: {first["window"]["plan"]}')
         ck(abs(first['window']['lat'] - SUB[0]) < 1e-6 and first['window']['sideM'] == 10000, f'{T}: the window is centred on the place he came to: {first["window"]}')
         ck(first['frame']['standing'] == 0, f'{T}: on arrival nothing stands yet: {first["frame"]}')
+        # the look of the rise, which only a browser shows: four pictures while the markers stand up (evidence, not a gate)
+        try:
+            t_arr, rise = pg.evaluate('performance.now()'), []
+            SHOTS.mkdir(parents=True, exist_ok=True)
+            for i, at in enumerate((900, 1500, 2200, 3000)):
+                wait = at - (pg.evaluate('performance.now()') - t_arr)
+                if wait > 0:
+                    pg.wait_for_timeout(wait)
+                f0 = pg.evaluate(STATS)['frame']
+                pg.screenshot(path=str(SHOTS / f'rise-{i + 1}-390x844.png'))
+                rise.append({'asked_ms': at, 'taken_ms': round(pg.evaluate('performance.now()') - t_arr), 'before': {k: f0[k] for k in ('waiting', 'rising', 'standing', 'spans', 'segs')}})
+            DIAG['rise_shots'] = rise
+        except Exception as e:
+            DIAG['rise_shots'] = f'not taken: {type(e).__name__}: {str(e)[:200]}'
         seen_rising, s = False, None
         try:
             pg.wait_for_function("['ready', 'failed'].includes(PILOT.pylons.stats().footprints.state)", timeout=8000)
