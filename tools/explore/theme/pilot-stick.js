@@ -24,7 +24,7 @@
    RELEASE = HOVER (addendum 9; flight tester F01: 77 m/s still held 2.5 s after release, FAST off left 216 km/h):
      when forward input ends (disc, buttons, or the W / S keys) with FAST off, the speed holds for COAST_S, then eases to zero
      on a half-cosine (no jerk at either end) over settleSeconds(v) = clamp(SETTLE_BASE_S + v / SETTLE_MPS, SETTLE_MIN_S,
-     SETTLE_MAX_S). Worst case under 1 m/s by COAST_S + SETTLE_MAX_S = 3.25 s; from 77 m/s 2.35 s. Height is not touched
+     SETTLE_MAX_S). Worst case under 1 m/s by COAST_S + SETTLE_MAX_S = 3.25 s; from 77 m/s 2.25 s (peak 60 m/s2). Height is not touched
      (rail at rest = hold height). Under reduced motion: no coast, 0.5 to 1.0 s. A flight, a steer module (route, GPS
      follow, long leg), PILOT.stop / setSpeed from another module, FAST on, the wheel or any new forward input cancels it.
      The first touch after the opening ("touch to fly") settles the same way and shows a cue: the stick lights up and the
@@ -233,7 +233,7 @@
   function ease(dt) {   // momentum: the sent values glide to the stick, quicker on the way back to centre
     ['yaw', 'thr', 'lift'].forEach(function (ax) {
       var t = axes[ax], o = out[ax], d = t - o;
-      if (Math.abs(d) < 0.004) { out[ax] = t; return; }
+      if (Math.abs(d) < 0.004 || (ax === 'thr' && !t)) { out[ax] = t; return; }   // the settle is the throttle's ease out
       var tau = Math.abs(t) > Math.abs(o) || t * o < 0 ? TAU_IN[ax] : TAU_OUT;
       out[ax] = o + d * lp(dt, tau);
     });
@@ -416,7 +416,7 @@
   }
   P.on('fast', function (d) {
     var l = d && d.level; syncFast(l);
-    if (l > 0) settleCancel('fast'); else if (!thrHeld()) setTimeout(function () { settleStart('fast off'); }, 0);   // after the core set its cruise
+    if (l > 0) settleCancel('fast'); else if (!thrHeld()) settleStart('fast off');   // the core emits after setting its cruise
   });
   bl.addEventListener('click', function (e) {
     if (e.target !== fastB && !fastB.contains(e.target)) return;

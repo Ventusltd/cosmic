@@ -152,21 +152,24 @@ def browser():
         b.close()
 
 
-def _open(browser, url, w=390, h=844, reduced=False, hint_seen=True, ctx=None, init=None):
+def _open(browser, url, w=390, h=844, reduced=False, hint_seen=True, ctx=None, init=None, q='', feel=False, stop=True):
     if ctx is None:
         ctx = browser.new_context(viewport={'width': w, 'height': h}, has_touch=w < 900, is_mobile=w < 900,
                                   reduced_motion='reduce' if reduced else 'no-preference')
         if hint_seen:
             ctx.add_init_script("try { localStorage.setItem('p-stick-hint', '1'); } catch (e) {}")
+        if feel:   # automated browsers get no visual feel unless they ask (pilot-stick.js, like pilot-opening.js)
+            ctx.add_init_script("try { localStorage.setItem('p-feel', '1'); } catch (e) {}")
         if init:
             ctx.add_init_script(init)
     pg = ctx.new_page(); errs = []
     pg.on('console', lambda m: errs.append(m.text) if m.type == 'error' and 'Failed to load resource' not in m.text else None)
     pg.on('pageerror', lambda e: errs.append(str(e)))
     pg.route('**/*', lambda r: r.continue_() if r.request.url.startswith('http://127.0.0.1') else r.abort())
-    pg.goto(url + '?offline=1', wait_until='load')
+    pg.goto(url + '?offline=1' + q, wait_until='load')
     pg.wait_for_function('window.PILOT && PILOT.debug && PILOT.debug().ready && PILOT.stick', timeout=15000)
-    pg.evaluate('PILOT.stop()')
+    if stop:
+        pg.evaluate('PILOT.stop()')
     pg.wait_for_timeout(400)
     return ctx, pg, errs
 
@@ -363,7 +366,7 @@ def test_turn_left_and_right(scratch, browser, variant):
 
 
 @pytest.mark.parametrize('variant', INT)
-def test_speed_up_holds_and_slows_analogue(scratch, browser, variant):
+def test_speed_up_analogue_and_release_settles_to_a_hover(scratch, browser, variant):
     ctx, pg, errs = _open(browser, scratch[variant]['url'])
     try:
         assert _cam(pg)['speed'] < 1
@@ -376,10 +379,11 @@ def test_speed_up_holds_and_slows_analogue(scratch, browser, variant):
         assert v_full > 18 and v_half < v_full * 0.8, (v_half, v_full)
         if p0 is not None:
             assert abs(_cam(pg)['pitch'] - p0) < 2, 'the stick no longer pitches the view'
-        pg.wait_for_timeout(800); v_hold = _cam(pg)['speed']
-        assert v_hold > v_full * 0.8, 'speed holds after release (cruise)'
+        pg.wait_for_timeout(3400); c = _cam(pg)
+        assert c['speed'] < 1, f'let go = hover (addendum 9): {c["speed"]} m/s 3.4 s after release'
+        _hold(pg, DISC, 0, -0.98, 1000)
         _hold(pg, DISC, 0, 0.98, 1500); v_slow = _cam(pg)['speed']
-        assert v_slow < v_hold - 25 or v_slow < 1, (v_hold, v_slow)
+        assert v_slow < 1, v_slow
         assert v_full <= 140 + 1, 'normal mode never passes the level 0 top speed'
         assert not errs, errs
     finally:
@@ -411,8 +415,11 @@ def test_forward_and_back_buttons_hold_to_move(scratch, browser, variant):
         assert ax['thr'] == 1 and ax['yaw'] == 0, ax
         assert v1 > 18, v1
         assert pg.evaluate('PILOT.stick.axes().thr') == 0
-        pg.wait_for_timeout(600); v2 = _cam(pg)['speed']
-        assert v2 > v1 * 0.8, 'speed holds after release, like the stick'
+        pg.wait_for_timeout(150); v2 = _cam(pg)['speed']
+        assert v2 > v1 * 0.8, 'a short coast first, never a sudden stop'
+        pg.wait_for_timeout(3300)
+        assert _cam(pg)['speed'] < 1, 'then it settles into a hover, like the stick'
+        _hold(pg, FWD, 0, 0, 1200); v2 = _cam(pg)['speed']
         ax = _hold(pg, BACK, 0, 0, 2500); v3 = _cam(pg)['speed']
         assert ax['thr'] == -1, ax
         assert v3 < 2, f'holding back slows to a stop ({v2} -> {v3}); the core never flies backwards'
@@ -447,8 +454,10 @@ def test_two_thumbs_turn_and_climb_together(scratch, browser):
         px, py, pb = _centre(pg, DISC); rx, ry, rb = _centre(pg, RAIL)
         cdp = ctx.new_cdp_session(pg)
         c0 = _cam(pg)
-        pts = [{'x': px + pb['width'] * 0.45, 'y': py, 'id': 1}, {'x': rx, 'y': ry - rb['height'] * 0.45, 'id': 2}]
+        pts = [{'x': px, 'y': py, 'id': 1}, {'x': rx, 'y': ry, 'id': 2}]
         cdp.send('Input.dispatchTouchEvent', {'type': 'touchStart', 'touchPoints': pts})
+        pts = [{'x': px + pb['width'] * 0.45, 'y': py, 'id': 1}, {'x': rx, 'y': ry - rb['height'] * 0.45, 'id': 2}]
+        cdp.send('Input.dispatchTouchEvent', {'type': 'touchMove', 'touchPoints': pts})   # floating origin: deflection = drag
         pg.wait_for_timeout(900)
         ax = pg.evaluate('PILOT.stick.axes()')
         cdp.send('Input.dispatchTouchEvent', {'type': 'touchEnd', 'touchPoints': []})
@@ -468,7 +477,8 @@ def test_left_thumb_turns_while_right_thumb_speeds_up(scratch, browser):
         px, py, pb = _centre(pg, DISC); fx, fy, fb = _centre(pg, FWD)
         cdp = ctx.new_cdp_session(pg)
         c0 = _cam(pg)
-        cdp.send('Input.dispatchTouchEvent', {'type': 'touchStart', 'touchPoints': [{'x': px - pb['width'] * 0.45, 'y': py, 'id': 1}, {'x': fx, 'y': fy, 'id': 2}]})
+        cdp.send('Input.dispatchTouchEvent', {'type': 'touchStart', 'touchPoints': [{'x': px, 'y': py, 'id': 1}, {'x': fx, 'y': fy, 'id': 2}]})
+        cdp.send('Input.dispatchTouchEvent', {'type': 'touchMove', 'touchPoints': [{'x': px - pb['width'] * 0.45, 'y': py, 'id': 1}, {'x': fx, 'y': fy, 'id': 2}]})
         pg.wait_for_timeout(1000)
         ax = pg.evaluate('PILOT.stick.axes()')
         cdp.send('Input.dispatchTouchEvent', {'type': 'touchEnd', 'touchPoints': []})
@@ -661,7 +671,10 @@ def test_module_is_haptic_free_and_self_contained():
     js = (MOD / 'pilot-stick.js').read_text()
     assert 'vibrate' not in js.replace('No vibration', ''), 'no haptics'
     assert 'fetch(' not in js and 'innerHTML' not in js
-    assert 'FASTV' not in js and 'cam.yaw' not in js and 'cam.z' not in js, 'drives the core, never its internals'
+    assert 'FASTV' not in js, 'drives the core, never its internals'
+    # WP28 feel: the only camera writes are the settle speed, centimetre height nudges and the pitch bound
+    assert not re.search(r'cam\.(yaw|x|y)\s*[-+*/]?=(?!=)', js), 'never moves or turns the camera itself'
+    assert 'Ventus Ltd additionally licenses this material under Apache-2.0' in js, 'vendored dipAt notice'
     css = (MOD / 'pilot-stick.css').read_text()
     assert 'prefers-reduced-motion' in css and 'safe-area-inset-bottom' in css
     assert not re.search(r'@keyframes|animation\s*:(?!\s*none)', css), 'no animations'
@@ -672,3 +685,251 @@ def test_theme_static_suite_passes_on_integrated_copy(scratch):
     r = subprocess.run([sys.executable, '-m', 'pytest', '-q', '-p', 'no:cacheprovider', str(theme / 'test_pilot_static.py')],
                        capture_output=True, text=True, cwd=str(theme))
     assert r.returncode == 0, r.stdout[-3000:] + r.stderr[-2000:]
+
+
+# ------------------------------------------------------------------ WP28: release = hover, flight feel (addenda 9 and 11)
+# Records every frame in the page: time, speed, height, the stick's raw throttle and the feel state.
+REC_JS = '''() => { window.__rec = []; if (window.__recOff) window.__recOff();
+  window.__recOff = PILOT.onFrame(() => { const c = PILOT.camLL(), f = PILOT.feel.state();
+    __rec.push({t: performance.now(), v: PILOT.cam.speed, z: PILOT.cam.z, agl: c.agl, pitch: PILOT.cam.pitch, thr: PILOT.stick.axes().thr,
+      roll: f.roll, nose: f.nose, heave: f.heave, rush: f.rush, drift: f.drift, k: f.k, q: f.q, tf: f.transform, settling: f.settling}); }); }'''
+
+
+def _rec(pg):
+    return pg.evaluate('window.__rec.slice()')
+
+
+def _hover_after(rec, t0):
+    """Seconds from t0 (ms) to the first frame under 1 m/s, and the speed at t0."""
+    after = [r for r in rec if r['t'] >= t0]
+    v0 = after[0]['v']
+    hit = next((r for r in after if r['v'] < 1), None)
+    return ((hit['t'] - t0) / 1000 if hit else None), v0, after
+
+
+def test_release_settles_to_a_hover_in_stated_time_height_held(scratch, browser):
+    """Flight test F01: 77 m/s was still held 2.5 s after release. Now: a short coast, then a smooth settle, under 1 m/s
+    within COAST_S + settleSeconds(v) (2.25 s from 77 m/s; never more than 3.25 s), height held."""
+    ctx, pg, errs = _open(browser, scratch['integrated']['url'])
+    try:
+        lim = pg.evaluate('PILOT.feel.LIMITS')
+        assert abs(lim['RELEASE_MAX_S'] - 3.25) < 1e-9, lim
+        cx, cy, b = _centre(pg, DISC)
+        pg.mouse.move(cx, cy); pg.mouse.down(); pg.mouse.move(cx, cy - b['height'] * 0.49, steps=4)
+        pg.wait_for_function('PILOT.cam.speed >= 77', timeout=15000)
+        pg.evaluate(REC_JS)
+        pg.mouse.up()
+        pg.wait_for_timeout(3600)
+        rec = _rec(pg)
+        t0 = next(r['t'] for r in rec if r['thr'] == 0)
+        th, v0, after = _hover_after(rec, t0)
+        bound = pg.evaluate(f'PILOT.feel.COAST_S + PILOT.feel.settleSeconds({v0})')
+        assert 77 <= v0 <= 100, v0
+        assert th is not None and th <= bound + 0.12, f'under 1 m/s after {th} s (stated {bound:.2f} s from {v0:.0f} m/s)'
+        assert bound <= 2.6, bound
+        v02 = next(r['v'] for r in after if r['t'] >= t0 + 180)
+        assert v02 >= 0.9 * v0, f'a short coast first, not a sudden stop ({v0} -> {v02})'
+        win = [r for r in after]
+        dec = max((win[i]['v'] - win[j]['v']) / ((win[j]['t'] - win[i]['t']) / 1000)
+                  for i in range(len(win)) for j in range(i + 1, len(win)) if win[j]['t'] - win[i]['t'] >= 100 and win[j]['t'] - win[i]['t'] < 140)
+        assert dec <= 90, f'eased out, no slam: peak deceleration {dec:.0f} m/s2'
+        z0 = after[0]['z']
+        assert max(abs(r['z'] - z0) for r in after) <= 1.0, 'height held through the settle'
+        assert all(r['v'] < 1 for r in after if r['t'] > t0 + th * 1000), 'and it stays in the hover'
+        assert pg.evaluate('PILOT.feel.state().last.why') == 'hover'
+        assert not errs, errs
+    finally:
+        ctx.close()
+
+
+def test_fast_off_settles_to_a_hover(scratch, browser):
+    """Flight test F01: FAST off left 216 km/h. FAST on is the transit cruise; FAST off settles like a release."""
+    ctx, pg, errs = _open(browser, scratch['integrated']['url'])
+    try:
+        pg.click(FAST)
+        pg.wait_for_function('PILOT.cam.speed > 100', timeout=15000)
+        pg.wait_for_timeout(300)
+        assert pg.evaluate('PILOT.cam.speed') > 100, 'FAST on holds its cruise with the stick at rest'
+        pg.evaluate(REC_JS)
+        t0 = pg.evaluate('performance.now()')
+        pg.click(FAST)
+        pg.wait_for_timeout(3700)
+        th, v0, after = _hover_after(_rec(pg), t0)
+        assert th is not None and th <= 3.25 + 0.15, f'FAST off: under 1 m/s after {th} s from {v0:.0f} m/s'
+        # above 160 m/s the core's FAST floor (pilot.js: height >= 2.5 s of travel) may still lift the view; below it the
+        # height holds. It never drops.
+        z0 = after[0]['z']
+        assert min(r['z'] for r in after) >= z0 - 1.0, 'no drop'
+        slow = [r for r in after if r['v'] < 160]
+        assert max(r['z'] for r in slow) - min(r['z'] for r in slow) <= 1.0, 'height held once below the FAST floor speed'
+        assert not errs, errs
+    finally:
+        ctx.close()
+
+
+def test_floating_origin_first_touch_never_jumps(scratch, browser):
+    ctx, pg, errs = _open(browser, scratch['integrated']['url'])
+    try:
+        cx, cy, b = _centre(pg, DISC)
+        pg.mouse.move(cx + 18, cy); pg.mouse.down(); pg.wait_for_timeout(60)
+        a = pg.evaluate('[PILOT.stick.axes(), PILOT.stick.sent()]')
+        assert a[0]['yaw'] == 0 and a[0]['thr'] == 0 and a[1]['yaw'] == 0 and a[1]['thr'] == 0, a
+        pg.mouse.move(cx + 18 + 25, cy, steps=3); pg.wait_for_timeout(250)
+        a = pg.evaluate('[PILOT.stick.axes(), PILOT.stick.sent()]')
+        pg.mouse.up()
+        assert a[0]['yaw'] > 0.2 and abs(a[0]['thr']) < 0.05 and a[1]['yaw'] > 0, a
+        rx, ry, rb = _centre(pg, RAIL)
+        pg.mouse.move(rx, ry - 18); pg.mouse.down(); pg.wait_for_timeout(60)
+        assert pg.evaluate('PILOT.stick.axes().lift') == 0
+        pg.mouse.move(rx, ry - 18 - 25, steps=3); pg.wait_for_timeout(100)
+        assert pg.evaluate('PILOT.stick.axes().lift') > 0.2
+        pg.mouse.up()
+        assert not errs, errs
+    finally:
+        ctx.close()
+
+
+def test_forward_and_brake_glyphs_do_not_read_as_climb(scratch, browser):
+    ctx, pg, errs = _open(browser, scratch['integrated']['url'])
+    try:
+        g = pg.evaluate('''['#p-stick-fwd', '#p-stick-back', '#joy-rail .p-stick-chev-up'].map(s => { const c = getComputedStyle(document.querySelector(s), s.includes('chev') ? null : '::before');
+          return {clip: c.clipPath, tf: c.transform, w: parseFloat(c.width), h: parseFloat(c.height), bw: parseFloat(c.borderTopWidth) || 0, bg: c.backgroundColor}; })''')
+        fwd, back, chev = g
+        assert 'polygon' in fwd['clip'] and fwd['tf'] == 'none', f'forward is a filled arrowhead, not a rotated chevron: {fwd}'
+        assert back['clip'] == 'none' and abs(back['w'] - back['h']) < 0.5 and back['tf'] == 'none', f'brake is a stop square: {back}'
+        assert chev['tf'] != 'none' and chev['bw'] > 0, f'the rail keeps its thin chevrons: {chev}'
+        assert pg.get_attribute(FWD, 'aria-label').startswith('Forward') and pg.get_attribute(BACK, 'aria-label').startswith('Brake')
+        assert not errs, errs
+    finally:
+        ctx.close()
+
+
+def test_pitch_is_bounded_at_level(scratch, browser):
+    """Flight test F01 item 3: swiping up tilted into empty sky."""
+    ctx, pg, errs = _open(browser, scratch['integrated']['url'])
+    try:
+        lim = pg.evaluate('PILOT.feel.LIMITS.PITCH_UP_MAX')
+        pg.mouse.move(195, 560); pg.mouse.down()
+        worst = -9
+        for k in range(1, 9):
+            pg.mouse.move(195, 560 - k * 40, steps=2)
+            worst = max(worst, pg.evaluate('PILOT.cam.pitch'))
+        pg.mouse.up()
+        assert worst <= lim + 1e-9, f'pitch {worst} above level'
+        pg.keyboard.down('ArrowUp'); pg.wait_for_timeout(1200); pg.keyboard.up('ArrowUp')
+        assert pg.evaluate('PILOT.cam.pitch') <= lim + 1e-9
+        assert not errs, errs
+    finally:
+        ctx.close()
+
+
+def test_flight_feel_effects_exist_and_are_bounded(scratch, browser):
+    ctx, pg, errs = _open(browser, scratch['integrated']['url'], feel=True)
+    try:
+        L = pg.evaluate('PILOT.feel.LIMITS')
+        assert (L['ROLL_MAX_DEG'], L['PITCH_MAX_DEG'], L['HEAVE_MAX_PX'], L['VIG_MAX'], L['DRIFT_M'], L['DIP_MAX_M']) == (3, 2, 6, 0.3, 0.03, 0.06), L
+        pg.evaluate('PILOT.budget && PILOT.budget.quality(0)')
+        assert pg.evaluate('PILOT.feel.state().auto') is False
+        # bank and nose-down: forward and right together, then release (braking lifts the nose)
+        pg.evaluate(REC_JS)
+        cx, cy, b = _centre(pg, DISC)
+        pg.mouse.move(cx, cy); pg.mouse.down(); pg.mouse.move(cx + b['width'] * 0.45, cy - b['height'] * 0.45, steps=4)
+        pg.wait_for_timeout(2500)
+        t_rel = pg.evaluate('performance.now()'); pg.mouse.up()
+        pg.wait_for_timeout(4500)
+        rec = [r for r in _rec(pg) if r['q'] <= 2]
+        hold = [r for r in rec if r['t'] < t_rel]; brake = [r for r in rec if r['t'] >= t_rel]
+        assert max(abs(r['roll']) for r in hold) > 0.5, 'banks into the turn'
+        assert all(abs(r['roll']) <= 3 + 1e-6 for r in rec)
+        assert min(r['nose'] for r in hold) < -0.2, 'nose dips while accelerating'
+        assert max(r['nose'] for r in brake) > 0.2, 'nose lifts while braking'
+        assert all(abs(r['nose']) <= 2 + 1e-6 for r in rec)
+        assert any(r['tf'] for r in hold), 'the view (canvas) carries the motion'
+        st = pg.evaluate('PILOT.feel.state()')
+        assert st['transform'] == '' and pg.evaluate("document.getElementById('pv').style.transform") == '', f'level and still at a hover: {st}'
+        # hover drift: a few centimetres at rest, net zero
+        pg.evaluate(REC_JS); pg.wait_for_timeout(2500)
+        rest = _rec(pg); rest = [r for r in rest if r['t'] >= rest[0]['t'] + 1600]
+        d = [r['drift'] for r in rest]
+        assert max(abs(x) for x in d) <= 0.03 + 1e-9 and max(abs(x) for x in d) > 0.003, d[:10]
+        assert max(r['z'] for r in rest) - min(r['z'] for r in rest) <= 0.07
+        # the vendored landing dip stays within 6 cm
+        dips = pg.evaluate('[...Array(300).keys()].map(i => PILOT.feel.dipAt(i / 1000, 100))')
+        assert min(dips) >= -0.06 - 1e-9 and pg.evaluate('PILOT.feel.dipAt(0.022, 4)') < -0.01
+        # heave: a climb launch moves the view, bounded
+        pg.evaluate(REC_JS)
+        _hold(pg, RAIL, 0, -0.95, 700); pg.wait_for_timeout(600)
+        hv = [r['heave'] for r in _rec(pg)]
+        assert max(abs(x) for x in hv) > 1 and max(abs(x) for x in hv) <= 6 + 1e-6, max(hv)
+        # ground rush: low and fast
+        pg.evaluate('PILOT.stop(); PILOT.cam.z = PILOT.cam.z - PILOT.camLL().agl + 20; PILOT.setSpeed(100)')
+        pg.wait_for_timeout(1800)
+        st = pg.evaluate('PILOT.feel.state()')
+        vig = pg.evaluate("(() => { const e = document.getElementById('p-feel-rush'); return [e.hidden, +e.style.opacity, getComputedStyle(e).pointerEvents]; })()")
+        assert 0.1 < st['rush'] <= 0.3 + 1e-9, st
+        assert vig[0] is False and 0 < vig[1] <= 0.3 and vig[2] == 'none', vig
+        pg.evaluate('PILOT.stop()')
+        assert not errs, errs
+    finally:
+        ctx.close()
+
+
+def test_feel_is_off_under_reduced_motion_and_scaled_by_the_budget(scratch, browser):
+    ctx, pg, errs = _open(browser, scratch['integrated']['url'], reduced=True, feel=True)
+    try:
+        pg.evaluate('PILOT.budget && PILOT.budget.quality(0)')
+        pg.evaluate(REC_JS)
+        cx, cy, b = _centre(pg, DISC)
+        pg.mouse.move(cx, cy); pg.mouse.down(); pg.mouse.move(cx + b['width'] * 0.45, cy - b['height'] * 0.45, steps=4)
+        pg.wait_for_timeout(1500)
+        t0 = pg.evaluate('performance.now()'); pg.mouse.up()
+        pg.wait_for_timeout(1600)
+        rec = _rec(pg)
+        assert all(r['k'] == 0 and r['roll'] == 0 and r['nose'] == 0 and r['heave'] == 0 and r['rush'] == 0 and r['drift'] == 0 and r['tf'] == '' for r in rec), 'no feel under reduced motion'
+        assert pg.evaluate("document.getElementById('p-feel-rush').hidden") is True
+        th, v0, _ = _hover_after(rec, t0)
+        assert th is not None and th <= 1.0 + 0.15, f'reduced motion: no coast, a short settle ({th} s from {v0} m/s)'
+    finally:
+        ctx.close()
+    ctx, pg, errs2 = _open(browser, scratch['integrated']['url'], feel=True)
+    try:
+        for q, kk in ((3, 0), (2, 0.5)):
+            pg.evaluate(f'PILOT.budget.quality({q})'); pg.evaluate(REC_JS)
+            _hold(pg, DISC, 0.45, -0.45, 1500)
+            rec = [r for r in _rec(pg) if r['q'] == q]
+            assert rec and all(r['k'] == kk for r in rec), (q, rec[:2])
+            assert all(abs(r['roll']) <= 3 * kk + 1e-6 and abs(r['nose']) <= 2 * kk + 1e-6 for r in rec), q
+            if kk == 0:
+                assert all(r['tf'] == '' for r in rec), 'off at the lowest phone budget step'
+            pg.evaluate('PILOT.stop()'); pg.wait_for_timeout(300)
+        assert not errs2, errs2
+    finally:
+        ctx.close()
+    ctx, pg, errs3 = _open(browser, scratch['integrated']['url'])
+    try:
+        st = pg.evaluate('PILOT.feel.state()')
+        assert st['auto'] is True and st['k'] == 0, 'automation without p-feel=1 sees no visual feel (like the opening)'
+    finally:
+        ctx.close()
+
+
+def test_touch_to_fly_hand_over_hovers_with_a_cue(scratch, browser):
+    """Flight test F01 item 2: after "touch to fly" a tap parked the view with no cue."""
+    ctx, pg, errs = _open(browser, scratch['integrated']['url'], q='&opening=1', stop=False)
+    try:
+        if not pg.evaluate('PILOT.opening && PILOT.opening.state().on'):
+            pytest.skip('opening not running in this build: ' + str(pg.evaluate('PILOT.opening && PILOT.opening.state()')))
+        pg.evaluate(REC_JS)
+        t0 = pg.evaluate('performance.now()')
+        pg.touchscreen.tap(195, 420)
+        pg.wait_for_timeout(150)
+        cue = pg.evaluate("[document.getElementById('p-bl').classList.contains('p-stick-cue'), (() => { const n = document.getElementById('note'); return n.hidden ? '' : n.textContent; })()]")
+        assert cue[0], 'the stick lights up'
+        assert 'Hovering' in cue[1] or 'Flight stick' in cue[1], cue
+        pg.wait_for_timeout(2300)
+        th, v0, after = _hover_after(_rec(pg), t0)
+        assert v0 > 15 and th is not None and 0.15 < th <= 2.0, f'coast then settle from the circling speed ({v0} m/s, {th} s)'
+        assert pg.evaluate("document.getElementById('p-bl').classList.contains('p-stick-cue')") is False, 'the cue goes away'
+        assert not errs, errs
+    finally:
+        ctx.close()
