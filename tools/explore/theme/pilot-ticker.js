@@ -282,6 +282,7 @@
   function mount() {
     if (!host || !host.parentNode) {
       host = D.createElement('div'); host.id = 'p-ticker-edge'; host.className = 'p-ticker'; host.setAttribute('role', 'region');
+      host.setAttribute('data-p-label-avoid', '');   // core label placer: no map names under the strip (.p-ticker-host is gone)
       D.body.appendChild(host); wire(host);
     }
     D.body.classList.add('p-news-on');

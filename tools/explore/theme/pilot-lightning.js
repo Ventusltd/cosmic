@@ -583,7 +583,8 @@ const STRAIGHT_LINE_CAVEAT = P.geo.STRAIGHT_LINE_CAVEAT;   // grid-distance-math
       layer._labels.push(t);
     });
     g.beginPath(); g.arc(o.x, o.y, 7, 0, 6.2832); g.strokeStyle = '#ffe14d'; g.lineWidth = 2.5; g.stroke();
-    if (lab) { // label last, beside the point and clear of the pin, kept inside the view
+    if (lab && P.label) P.label(lab.t, lab.x, lab.y, { pri: 85, color: '#f4f0c8', r: 5, max: 40, group: 'lightning', key: 'lt:sel' });   // UI3 LABELS: core placer
+    else if (lab) { // label last, beside the point and clear of the pin, kept inside the view
       var tw = g.measureText(lab.t).width, lx = Math.max(4, Math.min(v.w - tw - 6, Math.max(lab.x, o.x) + 14)), ly = Math.max(14, Math.min(v.h - 4, Math.min(lab.y, o.y) - 10));
       g.fillStyle = 'rgba(0,0,0,0.75)'; g.fillRect(lx - 3, ly - 12, tw + 6, 16); g.fillStyle = '#f4f0c8'; g.fillText(lab.t, lx, ly);
     }

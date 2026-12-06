@@ -166,6 +166,7 @@
     g.font = '12px system-ui, sans-serif'; g.textBaseline = 'middle';
     near.forEach(function (o) {
       var r = recs[o.i], txt = String(r.name || 'REPD ' + r.repd_ref).slice(0, 40) + (MW[o.i] === MW[o.i] ? ' · ' + fmtMW(MW[o.i]) : '');
+      if (P.label) { P.label(txt, o.x, o.y, { pri: 35, d: o.d, r: o.r, max: 52, group: 'repd', key: 'rp:' + o.i }); return; }   // UI3 LABELS: core placer
       var w = g.measureText(txt).width + 8, bx = [o.x + o.r + 4, o.y - 9, w, 18];
       if (bx[0] + w > v.w) return;
       for (var k = 0; k < boxes.length; k++) { var q = boxes[k]; if (bx[0] < q[0] + q[2] && q[0] < bx[0] + bx[2] && bx[1] < q[1] + q[3] && q[1] < bx[1] + bx[3]) return; }

@@ -326,7 +326,7 @@
     var y = Math.sin((lo2 - lo1) * rad) * Math.cos(la2 * rad), x = Math.cos(la1 * rad) * Math.sin(la2 * rad) - Math.sin(la1 * rad) * Math.cos(la2 * rad) * Math.cos((lo2 - lo1) * rad);
     return (Math.atan2(y, x) / rad + 360) % 360;
   }
-  function fmtD(m) { return m < 1000 ? Math.round(m) + ' m' : (m / 1000).toFixed(m < 10000 ? 1 : 0) + ' km'; }
+  function fmtD(m) { if (m == null || !isFinite(m)) return 'unknown'; return m < 1000 ? Math.round(m) + ' m' : (m / 1000).toFixed(m < 10000 ? 1 : 0) + ' km'; }
   function fly(lat, lon, c, label, hdg) {
     var h = hoverFor(c), o = { alt: h.alt, dist: h.dist, label: label, source: 'grid' };
     if (hdg != null && !isNaN(hdg)) { o.hdg = hdg; o.dist = 600; }

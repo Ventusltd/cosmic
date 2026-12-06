@@ -553,7 +553,27 @@ def _legible(pg, kinds):
     import sys
     sys.path.insert(0, str(THEME))
     import pilot_legibility as LG
-    return LG.failures(LG.measure(pg, kinds))
+    pg.evaluate(FREEZE_HUD_JS, True)   # live readouts (ALT, SPD, HDG tape) must not change between the 4 screenshots
+    try:
+        return LG.failures(LG.measure(pg, kinds))
+    finally:
+        pg.evaluate(FREEZE_HUD_JS, False)
+
+
+# FLAKE (UI3): the HUD redraws ALT/SPD/HDG/POS every frame while the drone drifts, so a value could change between
+# pilot_legibility's A1/R/G/A2 shots (wrong coverage, moved text rects) and the gate failed at random. Test-only hook:
+# an own textContent accessor on every HUD readout (#h-*) swallows writes while frozen; unfreezing deletes it, so the
+# prototype setter is back and the next frame repaints the real values. The product code is untouched.
+FREEZE_HUD_JS = r'''
+(on) => {
+  const P = Object.getOwnPropertyDescriptor(Node.prototype, 'textContent');
+  for (const el of document.querySelectorAll('[id^="h-"]')) {
+    if (on) Object.defineProperty(el, 'textContent', { configurable: true, get() { return P.get.call(this); }, set() {} });
+    else delete el.textContent;
+  }
+  return document.querySelectorAll('[id^="h-"]').length;
+}
+'''
 
 
 @pytest.mark.parametrize('view', list(VIEWS))

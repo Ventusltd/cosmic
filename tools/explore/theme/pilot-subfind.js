@@ -194,7 +194,7 @@
     text = String(text == null ? '' : text).trim().replace(/\s+/g, ' ');
     var my = ++S.serial;
     if (P.setLayerVisible) P.setLayerVisible('subfind', false);
-    S.q = text; S.named = null; S.namedErr = ''; S.alts = []; S.origin = null; S.grid = null; S.gridErr = ''; S.ukpn = null; S.rows = []; S.total = 0;
+    S.q = text; S.named = null; S.namedFrom = ''; S.namedErr = ''; S.alts = []; S.origin = null; S.grid = null; S.gridErr = ''; S.ukpn = null; S.rows = []; S.total = 0;
     if (text.length < 2) { S.busy = false; setMsg('Type a postcode, town, place or substation name.', 'info'); render(); return Promise.resolve(); }
     S.busy = true; setMsg('Searching for “' + text + '”…', 'busy'); render();
     if (P.hash) try { P.hash('subfind', text); } catch (e) {}
@@ -216,6 +216,7 @@
       }
       var named = nm && nm.list ? nm.list : null;
       if (named) { var c = P.camLL ? P.camLL() : null; var ref = places[0] || c;
+        S.namedFrom = places[0] ? '' : c ? 'from the current view' : '';
         S.named = ref ? measure(named, ref).sort(function (x, y) { return x.rank - y.rank || byDist(x, y); }) : named; }
       S.alts = places.slice(0, 5);
       var placeFail = pl.failed || (!places.length && failText(pl.msg));
@@ -313,7 +314,7 @@
     st.textContent = S.msg; st.className = 'p-subfind-status' + (S.msgKind ? ' p-subfind-' + S.msgKind : '');
     var h = '';
     if (S.named && S.named.length) {
-      h += '<h3 class="p-subfind-h">Substations named “' + esc(S.q) + '” <small>' + S.named.length + (S.named.length > NAMED_MAX ? ', showing ' + NAMED_MAX : '') + '</small></h3>' +
+      h += '<h3 class="p-subfind-h">Substations named “' + esc(S.q) + '” <small>' + S.named.length + (S.named.length > NAMED_MAX ? ', showing ' + NAMED_MAX : '') + (S.namedFrom && !S.origin ? ' · straight line ' + S.namedFrom : '') + '</small></h3>' +
         '<ol class="p-subfind-list p-subfind-named">' + S.named.slice(0, NAMED_MAX).map(rowHtml).join('') + '</ol>';
     }
     if (S.origin) {

@@ -30,8 +30,10 @@
   // groups of the home view, in order. Panels not named here and not hidden go under "More".
   var LAYER_ROWS = [['grid', 'Grid'], ['repd', 'REPD sites'], ['lightning', 'Lightning']];   // Vicinity lives under SUBS (owner rule)
   // GRID on/off switches relayed to the module's own control (GridAtlas proxy rule: original.click(), never a copy)
-  var RELAY = { repd: ['.p-repd-tog input[type=checkbox]', function (o) { return !!o.checked; }, 'REPD sites on map'],
-    lightning: ['[data-p-lightning="toggle"]', function (o) { return o.getAttribute('aria-pressed') === 'true'; }, 'Lightning archive on map'] };
+  // state comes from the drawn layer itself (true state), the module's control only as a fallback
+  function layerOn(id, o, dom) { var l = P.layer && P.layer(id); return l ? l.visible !== false : dom(o); }
+  var RELAY = { repd: ['.p-repd-tog input[type=checkbox]', function (o) { return layerOn('repd', o, function (x) { return !!x.checked; }); }, 'REPD sites on map'],
+    lightning: ['[data-p-lightning="toggle"]', function (o) { return layerOn('lightning', o, function (x) { return x.getAttribute('aria-pressed') === 'true'; }); }, 'Lightning archive on map'] };
   var OWNED = { menu: 1, goto: 1, nav: 1, keys: 1, ukpn: 1, credits: 1, subfind: 1, grid: 1, vicinity: 1, repd: 1, lightning: 1 };
   var FIND_HINT = 'Postcode, town or name · nearest list · kV · radius · UKPN secondaries';
 
@@ -53,7 +55,7 @@
     '</form>' +
     '<section class="p-sheet-grp" data-p-sheet-cat="go" aria-labelledby="p-sheet-h-go"><h3 class="p-sheet-h" id="p-sheet-h-go">Go to</h3>' +
       '<button type="button" class="p-sheet-row" data-p-panel="goto"><span class="p-sheet-row-t">Recent and where am I<small>Search history, coordinates and OS grid reference of the view</small></span><i aria-hidden="true">›</i></button>' +
-      '<button type="button" class="p-sheet-row" data-p-panel="nav"><span class="p-sheet-row-t">SatNav<small>Route to a destination and fly it</small></span><i aria-hidden="true">›</i></button></section>' +
+      '<button type="button" class="p-sheet-row" data-p-panel="nav"><span class="p-sheet-row-t">SatNav<small>Straight-line air route to a destination (not by road) and fly it</small></span><i aria-hidden="true">›</i></button></section>' +
     '<section class="p-sheet-grp" data-p-sheet-cat="go" aria-labelledby="p-sheet-h-places"><h3 class="p-sheet-h" id="p-sheet-h-places">Place tour</h3>' +
       '<button type="button" class="p-sheet-row" data-p-places><span class="p-sheet-row-t">Fly between places<small>Real places this site\'s code is about, each with links to its source files</small></span><i aria-hidden="true">›</i></button>' +
       '<p class="p-sheet-place" data-p-sheet-place aria-live="polite"></p><div class="p-sheet-trio" data-p-sheet-host="places"></div></section>' +
@@ -153,7 +155,9 @@
   P.on('panel', function (d) {
     if (d && !d.open && current() === null) {      // a real close (a switch emits close while openName is the old panel)
       var a = D.activeElement;
-      if (!a || a === D.body || sheet.contains(a)) { try { tog.focus({ preventScroll: true }); } catch (e) { tog.focus(); } }
+      // focus goes back to the category button that owns the closed panel (a panel opened by key or by another module too)
+      var rt = (d.name && btns[catOf(d.name)]) || tog;
+      if (!a || a === D.body || sheet.contains(a)) { try { rt.focus({ preventScroll: true }); } catch (e) { rt.focus(); } }
     }
     if (d && d.open && d.name === 'subfind') findExtras();
     if (d && d.open && d.name === MENU) { adoptPlaces(); renderRows(); placeName(); }

@@ -464,7 +464,9 @@
         if (!a || !b) continue;
         var last = k === S.length - 1;
         g.strokeStyle = last ? '#ff3df0' : '#ffd23d'; g.lineWidth = 3; g.beginPath(); g.moveTo(a.x, a.y); g.lineTo(b.x, b.y); g.stroke();
-        g.fillStyle = g.strokeStyle; g.font = 'bold 12px ui-monospace,monospace'; g.fillText((last ? '◎ ' : k + ' ') + S[k].name.slice(0, 32), b.x + 6, b.y);
+        var nt = (last ? '◎ ' : k + ' ') + S[k].name.slice(0, 32);
+        if (PILOT.label) PILOT.label(nt, b.x, b.y, { pri: last ? 95 : 70 - k, color: g.strokeStyle, r: 2, weight: 700, max: 36, group: 'nav', key: 'nv:' + k });   // UI3 LABELS: core placer
+        else { g.fillStyle = g.strokeStyle; g.font = 'bold 12px ui-monospace,monospace'; g.fillText(nt, b.x + 6, b.y); }
       }
       g.restore();
     },

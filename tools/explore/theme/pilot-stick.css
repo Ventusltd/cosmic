@@ -68,7 +68,7 @@
 @media (max-height: 700px) and (max-width: 899px) {
   #p-bl .p-stick-joy { width: 104px; height: 104px; }
   #p-bl .p-stick-rail { height: 104px; }
-  #p-bl .p-stick-col { gap: 2px; }
+  #p-bl .p-stick-col { gap: 6px; }   /* FWD / FAST / BACK: a clear gap so a held FWD never lands on the FAST toggle */
 }
 /* wide screens: the same two clusters, a little smaller; the right one moves left of an open side sheet */
 @media (min-width: 900px) {

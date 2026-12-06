@@ -33,7 +33,8 @@
   P.module('stick', { version: '2', owner: 'GIMBAL-38' });
 
   var MAXV = [140, 400, 1000, 2500];   // m/s top speed per FAST level (CONTRACT.md section 3)
-  var DEAD = 0.12, HINT_KEY = 'p-stick-hint', FB_KEY = 'p-stick-fb';
+  var DEAD = 0.18,   // about 9 px of a 120 px disc: thumb wobble while turning no longer changes the held speed
+      HINT_KEY = 'p-stick-hint', FB_KEY = 'p-stick-fb';
   var MQ = W.matchMedia ? W.matchMedia('(prefers-reduced-motion: reduce)') : null;
   function reduced() { return !!P.reduced || !!(MQ && MQ.matches); }
   var axes = { yaw: 0, thr: 0, lift: 0 }, padThr = 0, btnThr = 0;
@@ -269,14 +270,14 @@
   D.addEventListener('visibilitychange', function () { if (D.hidden) releaseAll(); });
 
   // ---- one-time hint: on first use (touch or keyboard focus), through the core's own note; never at rest
-  var HINT = 'Flight stick (left thumb): up faster, down slower, left and right turn. Right thumb: thin rail up to climb, ' +
-    'down to descend; arrows hold to speed up or slow down; FAST on or off.';
+  var HINT = 'Flight stick, left thumb: up faster, down slower, sideways to turn; let go and the speed holds. ' +
+    'Right thumb: slide the rail to climb or descend; FAST on or off.';
   var hinted = false;
   function used() {
     if (hinted) return; hinted = true;
     if (store(HINT_KEY) === '1') return;
     store(HINT_KEY, '1');
-    if (P.note) P.note(HINT, 6000);
+    if (P.note) P.note(HINT, 8000);
   }
   joy.addEventListener('focus', function () { if (joy.matches && joy.matches(':focus-visible')) used(); });
 

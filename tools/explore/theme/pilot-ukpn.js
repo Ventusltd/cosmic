@@ -289,7 +289,7 @@
       if (rs.length > 1) h += '<div>Source records: conflicting published values retained</div>';
       rs.forEach(function (r) {
         h += '<div>Primary winding (source value): ' + nv(r[1]) + '</div><div>Secondary winding (source value): ' + nv(r[2]) +
-          '</div><div>ONAN rating (source value): ' + nv(r[3]) + '</div><div>Operating voltage (source value): ' + nv(r[4]) + '</div>';
+          '</div><div>Rating with natural cooling, ONAN (source value): ' + nv(r[3]) + '</div><div>Operating voltage (source value): ' + nv(r[4]) + '</div>';
       });
       h += '</div>';
     });

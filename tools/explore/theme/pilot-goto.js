@@ -478,7 +478,7 @@
     buildPanel();
     P.on('tap', onTap);
     P.onFrame(hudTick);
-    P.credit('goto', 'Go to search: postcodes.io · Nominatim / OpenStreetMap (as GridAtlas) · overview map © OpenStreetMap contributors');
+    P.credit('goto', 'Go to search: postcodes.io (contains OS data © Crown copyright and database right; Royal Mail data © Royal Mail copyright and database right; ONS data, OGL v3) · Nominatim / OpenStreetMap (as GridAtlas) · overview map © OpenStreetMap contributors');
     // keys through the core keymap (M belongs to modes: cycle views); the overview picker moved from M to O
     var ovShut = function () { return !(ov && !ov.root.hidden); };
     P.key('g', 'go to', openSearch, { owner: 'goto', when: ovShut, el: '[data-p-panel="goto"], #p-tab-goto' });
