@@ -4,7 +4,7 @@
    What is mapped and what is drawn by class
      - WHERE a tower stands: only at a mapped point of a section that PILOT.seen calls 'seen' (the source way is tagged
        as an overhead line). pilot-lines3d.js keeps that index and hands the sections over through
-       PILOT.lines3d.seenPoints(kind, box); this module reads nothing else and guesses nothing. Never between mapped
+       PILOT.lines3d.seenPoints(kind, box); this module reads no other data and guesses nothing. Never between mapped
        points, never on a cable, never where the source is silent. A point closer than 60 m to the last tower kept on
        its section is skipped, never moved (pylons-real.js MERGE_M); an end point that sits on a substation's own
        point is where the line lands, not a tower; sections that share a point share one tower; a point inside a
@@ -33,8 +33,8 @@
    owner's own code (Ventus Ltd):
    - KV, lattice(), attach(), MERGE_M and the sag rule span^2 / (8 a), the earth wire at 0.7 of it. Originally
      CERN-OHL-S-2.0 (Ventusltd/globalgrid2050@9a12d0e24526a90dc1c75ac7d372c95e58d0c8ad
-     energy-transition-simulator/202609282123/mod/pylons-real.js lines 14, 19-23, 94-112, 126-129). Ventus Ltd
-     additionally licenses this material under Apache-2.0 to the extent it holds the rights, effective 2026-12-05.
+     energy-transition-simulator/202609282123/mod/pylons-real.js lines 14, 19-23, 94-112, 126-129).
+     Ventus Ltd additionally licenses this material under Apache-2.0 to the extent it holds the rights, effective 2026-12-05.
      Third-party material is excluded. lattice() and attach() are the text already carried in pilot.js.
    - ease(): the cubic in-out of the same simulator's mod/morph.js line 30, same commit and grant.
    - Method and numbers only, no code: the wire colour #9cdbff over imagery (mod/wire-look.js lines 3 and 17) and,
@@ -90,7 +90,9 @@
   var FENCE_H = 2.4, POST_M = 8, FENCE_RANGE_M = 2500, FP_LOAD_M = 3000, FP_LOAD_AGL = 1500;
   var STEEL = '156,219,255'; // #9cdbff, the simulator's wire colour
   var KINDS = ['400', '275', '132', '66'];
-  var COL = { '400': '#4080ff', '275': '#ff4d4d', '132': '#33e666', '66': '#ffab2e' };   // only if the grid module gives no colour
+  // conductor colours come from the grid module at run time; only if it gives none, GridAtlas's own (gridatlas@98b5004c5eda
+  // atlas/releases/202608300453-atlas-v9/index.html lines 146-150)
+  var COL = { '400': '#0054ff', '275': '#ff0000', '132': '#00cc00', '66': '#b200ff' };
   var LABEL = 'Towers stand at the mapped points of lines tagged overhead in OpenStreetMap; tower shape and conductor sag are drawn by voltage class, not surveyed';
   var FP_CREDIT = 'Substation outlines © OpenStreetMap contributors (ODbL)';
   var NOTE = 'Towers stand at the line’s mapped points. Their shape and the sag are drawn by voltage class, not surveyed.';
@@ -208,9 +210,24 @@
   }
   function boxRound(lat, lon) { var dLat = WINDOW_M / 2 / 111320, dLon = WINDOW_M / 2 / (111320 * Math.cos(lat * RAD)); return { s: lat - dLat, n: lat + dLat, w: lon - dLon, e: lon + dLon }; }
 
+  // The seen sections of one voltage inside the box, from the grid module's own accessor. If that accessor answers
+  // nothing while the voltage is switched on and loaded (it is wired when the grid module loads, which can be before
+  // pilot-lines3d.js exists), the same sections are read from the grid layer with the same verdict, towerOK.
+  function sectionsOf(k, box, a) {
+    var got = P.lines3d.seenPoints(k, box) || [];
+    if (got.length || !a || !a.on || !a.on[k] || !a.lines || !P.lines3d.towerOK) return got;
+    var Lk = a.lines(k); if (!Lk || !Lk.lines) return got;
+    var ll = Lk.ll, out = [];
+    Lk.lines.forEach(function (L, li) {
+      if (!P.lines3d.towerOK(L.pl)) return;
+      for (var i = L.s * 2, e = (L.s + L.n) * 2, hit = false; i < e && !hit; i += 2) hit = ll[i] >= box.s && ll[i] <= box.n && ll[i + 1] >= box.w && ll[i + 1] <= box.e;
+      if (hit) out.push({ id: 'grid-' + k + '-' + li, kind: k, kv: +k, seen: P.seen(L.pl), ends: L.ends | 0, pts: ll.subarray(L.s * 2, (L.s + L.n) * 2) });
+    });
+    return out;
+  }
   function rebuild(lat, lon) {
     var box = boxRound(lat, lon), secs = [], a = gridApi();
-    KINDS.forEach(function (k) { try { (P.lines3d.seenPoints(k, box) || []).forEach(function (s) { secs.push(s); }); } catch (e) { /* one voltage failing leaves the others */ } });
+    KINDS.forEach(function (k) { try { sectionsOf(k, box, a).forEach(function (s) { if (!s.seen || s.seen === 'seen') secs.push(s); }); } catch (e) { /* one voltage failing leaves the others */ } });
     var isSub = a && a.endSub ? function (la, lo) { var r = a.endSub(la, lo); return !!r && r.d < 3; } : null;
     var pl = plan(secs, { box: box, centre: [lat, lon], isSub: isSub, inFence: fp.state === 'ready' ? inFence : null, max: MAX_TOWERS });
     var old = {}; if (win) win.towers.forEach(function (t) { old[t.key] = t; });
@@ -276,7 +293,7 @@
   }
 
   // ---- drawing
-  function newStats(why) { return { why: why || '', towers: 0, exact: 0, lattice: 0, frame: 0, bars: 0, masts: 0, spans: 0, fences: 0, segs: 0, want: 0, granted: 0, skipped: 0, rising: 0, waiting: 0, standing: 0 }; }
+  function newStats(why) { return { why: why || '', towers: 0, exact: 0, lattice: 0, frame: 0, bars: 0, masts: 0, spans: 0, fences: 0, segs: 0, want: 0, granted: 0, skipped: 0, rising: 0, waiting: 0, standing: 0, clipped: 0 }; }
   function say(towers, fence) {   // the label, once, in the credit line, only while there is something it describes
     if (towers !== credited && P.credit) { credited = towers; P.credit('pylons', towers ? LABEL : ''); }
     if (fence !== creditedFp && P.credit) { creditedFp = fence; P.credit('pylons-outline', fence ? FP_CREDIT : ''); }
@@ -334,6 +351,20 @@
     }
     return nw * K;
   }
+  // A span whose other tower is behind the viewer (flying along the line, the wires overhead): each wire in world
+  // metres through the core's clipped line (view.line), so it runs off the screen edge instead of vanishing.
+  function drawSpanClipped(g, v, sp, a, b) {
+    var sh = shape(sp.kind), sag = sp.len * sp.len / (8 * sh.a), K = 6, n = 0;
+    var sa = a.ux * sp.ux + a.uy * sp.uy < 0 ? -1 : 1, sb = b.ux * sp.ux + b.uy * sp.uy < 0 ? -1 : 1;
+    for (var w = 0; w < sh.att.length; w++) {
+      var l = sh.att[w][0], z = sh.att[w][1], drop = l ? sag : sag * 0.7;
+      var x0 = a.x - a.uy * l * sa, y0 = a.y + a.ux * l * sa, z0 = a.gz + z, x1 = b.x - b.uy * l * sb, y1 = b.y + b.ux * l * sb, z1 = b.gz + z;
+      var p = P.toLatLon(x0, y0), pz = z0;
+      for (var k = 1; k <= K; k++) { var u = k / K, q = P.toLatLon(x0 + (x1 - x0) * u, y0 + (y1 - y0) * u), qz = z0 + (z1 - z0) * u - 4 * drop * u * (1 - u);
+        v.line([p[0], p[1], pz], [q[0], q[1], qz]); p = q; pz = qz; n++; }
+    }
+    return n;
+  }
   function drawFence(path, f, v, now, left) {
     if (f.ov !== originVer || (frameNo & 127) === 0) { for (var i = 0; i < f.n; i++) { var q = P.fromLatLon(f.r[2 * i], f.r[2 * i + 1]); f.x[i] = q[0]; f.y[i] = q[1]; f.gz[i] = ground(f.r[2 * i], f.r[2 * i + 1]); } f.ov = originVer; }
     var age = now - f.t0; if (age <= 0) return 0;
@@ -381,19 +412,21 @@
       if (s < 1) st.rising++; else st.standing++;
       var b = v.projectXYZ(t.x, t.y, t.gz); if (!b) continue;
       sh = shape(t.kind); var hpx = sh.H * f / b.d;
-      if (hpx < PX.min || b.x < -hpx || b.x > v.w + hpx || b.y < -20 || b.y > v.h + hpx * 1.2) continue;
-      t._bx = b.x; t._by = b.y; t._d = b.d; t._h = hpx; t._s = s; vis.push(t);
+      var mx = hpx * (1 + 450 / sh.H);   // its own width and one long span to the side
+      if (hpx < PX.min || b.x < -mx || b.x > v.w + mx || b.y < -20 || b.y > v.h + hpx * 1.2) continue;
+      t._bx = b.x; t._by = b.y; t._d = b.d; t._h = hpx; t._s = s; t._off = b.x < -hpx || b.x > v.w + hpx; vis.push(t);
     }
     vis.sort(function (a, b2) { return a._d - b2._d; });
     var wantSeg = 0;
     for (i = 0; i < vis.length; i++) { sh = shape(vis[i].kind); wantSeg += cost(sh, lodOf(sh, vis[i]._h)) + (vis[i]._h >= PX.frame ? 42 : vis[i]._h >= PX.bar ? 9 : 1); }
-    var own = phone(v) ? OWN_SEG.phone : OWN_SEG.desk, ask = Math.min(wantSeg, own);
+    var own = phone(v) ? OWN_SEG.phone : OWN_SEG.desk, ask = Math.min(wantSeg + (vis.length && vis[0]._h >= PX.frame ? 126 : 0), own);   // room for the spans behind the viewer
     var left = ask && B && B.take ? B.take('pylons', ask) : ask;
     st.want = wantSeg; st.granted = left;
     var near = new Path2D(), farP = new Path2D(), wires = {}, fenceP = null, nearN = 0, farN = 0;
     for (i = 0; i < vis.length; i++) {
       t = vis[i]; sh = shape(t.kind);
       var lod = lodOf(sh, t._h), keep = vis.length - i - 1;   // every tower still to come keeps one segment for its mast
+      if (t._off && lod > 1) lod = 1;                          // off the side of the screen: only what its span needs
       while (lod > 0 && cost(sh, lod) > left - keep) lod = lod === 4 ? 2 : lod - 1;
       if (left < 1) { st.skipped++; continue; }
       var isNear = t._h >= PX.frame, c = drawTower(isNear ? near : farP, t, sh, lod, t._s, v);
@@ -401,6 +434,17 @@
       if (isNear) nearN++; else farN++;
       left -= c; st.segs += c; st.towers++; t._f = frameNo;
       if (t._lod === 4) st.exact++; else if (t._lod === 3) st.lattice++; else if (t._lod === 2) st.frame++; else if (t._lod === 1) st.bars++; else st.masts++;
+    }
+    var clip = [];
+    for (i = 0; i < n; i++) {   // spans with one tower in view, close, and the other behind the viewer
+      t = T[i]; if (clip.length >= 3) break;
+      for (var kc = 0; kc < t.out.length; kc++) {
+        var sc = t.out[kc], ta = sc.a, tb = sc.b, inA = ta._f === frameNo, inB = tb._f === frameNo;
+        if (inA === inB || (inA ? ta : tb)._h < PX.frame || (inA ? ta : tb)._s < 1) continue;
+        var hid = inA ? tb : ta; if (v.projectXYZ(hid.x, hid.y, hid.gz + 20)) continue;          // only when it is truly behind
+        if (!REDUCED && now - hid.t0 < RISE_MS * (1 + STRING_AT) + STRING_MS) continue;          // its tower is up and strung
+        clip.push(sc);
+      }
     }
     for (i = 0; i < vis.length && left > 0; i++) {
       t = vis[i]; if (t._f !== frameNo) continue;
@@ -439,6 +483,14 @@
         g.strokeStyle = 'rgba(' + STEEL + ',0.9)'; g.lineWidth = 1; g.stroke(near);
       }
       if (fenceP) { g.strokeStyle = 'rgba(' + STEEL + ',0.85)'; g.lineWidth = 1.25; g.stroke(fenceP); }
+      if (clip.length && v.line && P.toLatLon && g.canvas && g.canvas.id === 'pv') {   // the core's clip draws on the page's own canvas only
+        for (i = 0; i < clip.length && left >= 42; i++) {
+          g.beginPath(); var cc = drawSpanClipped(g, v, clip[i], clip[i].a, clip[i].b);
+          g.strokeStyle = colour(clip[i].kind); g.globalAlpha = 0.9; g.lineWidth = 1; g.stroke(); g.beginPath();
+          left -= cc; st.segs += cc; st.clipped++;
+        }
+        g.globalAlpha = 1;
+      }
       g.restore();
       if (!noted && st.towers) {   // said once, where the reader will see it; the credit line carries it for as long as the layer shows
         noted = true; var seen = false; try { seen = sessionStorage.getItem('p-pylons-note') === '1'; sessionStorage.setItem('p-pylons-note', '1'); } catch (e) { /* private mode */ }
