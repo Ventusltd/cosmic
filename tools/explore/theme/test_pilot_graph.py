@@ -499,3 +499,57 @@ def test_names_match_the_way_people_type(tmp_path):
     assert R['kemsley'] == [['sub:kemsley-substation-400', 'Kemsley Substation']], R['kemsley']
     assert R['kemsleyFull'] == ['sub:kemsley-substation-400'], R['kemsleyFull']
     assert R['lovedean'] == ['sub:lovedean-substation-400'], R['lovedean']
+
+
+# ---------------------------------------------------------------- B01 (review R1 item 1): hops land on substations
+HARNESS_HOPS = r"""
+const fs = require('fs'), vm = require('vm');
+const [js, data] = process.argv.slice(2);
+const PILOT = { module() { return this; }, emit() {}, data: { GA: 'https://gridatlas.globalgrid2050.com/', fetchJSON(url) {
+  if (url === 'graph.json') return Promise.resolve(JSON.parse(fs.readFileSync(data, 'utf8')));
+  return Promise.reject(new Error('offline: not fetching ' + url)); } } };
+const ctx = { window: { PILOT }, location: { search: '', href: 'http://localhost/pilot/' }, URL, Math, Promise, Float64Array, Int32Array, Uint8Array, console };
+vm.createContext(ctx); vm.runInContext(fs.readFileSync(js, 'utf8'), ctx);
+const G = PILOT.graph, R = { before: G.hops('s194') };
+const raw = fs.readFileSync(data);
+G.load({ all: false }).then(() => {
+  const subs = G.nodes.filter(n => n.kind === 'substation' && G.neighbours(n.id));
+  R.connected = subs.length; R.bad = []; R.nulls = 0; R.junctionFirst = 0; R.deg1 = 0; R.through = 0;
+  for (const s of subs) {
+    const h = G.hops(s.id);
+    if (G.neighbours(s.id).some(x => x.node.kind === 'junction')) R.junctionFirst++;
+    if (!h) { R.nulls++; continue; }
+    if (h.length === 1) R.deg1++;
+    for (const x of h) {
+      if (x.node.kind !== 'substation' || /^pt:/.test(x.nid) || x.id === s.id || !(x.km > 0) || x.through.some(t => t.kind !== 'junction'))
+        R.bad.push([s.id, x.id]);
+      R.through += x.through.length;
+    }
+    // km is the summed edge length along through
+    const x = h[0]; let k = 0, prev = s;
+    for (const t of x.through.concat([x.node])) { const e = G.neighbours(prev.id).filter(n => n.id === t.id).sort((a, b) => a.km - b.km)[0]; if (!e) { R.bad.push([s.id, 'gap']); break; } k += e.km; prev = t; }
+    if (Math.abs(k - x.km) > 1e-6) R.bad.push([s.id, 'km', k, x.km]);
+  }
+  R.unknownId = G.hops('zzz'); R.junctionStart = (() => { const j = G.nodes.find(n => n.kind === 'junction'); const h = G.hops(j.id); return h && h.every(x => x.node.kind === 'substation'); })();
+  R.rec = G.record('s194').neighbours.length; R.sameFile = raw.equals(fs.readFileSync(data));
+  process.stdout.write(JSON.stringify(R));
+}, e => process.stdout.write(JSON.stringify({ error: String(e) })));
+"""
+
+
+def test_b01_hops_land_on_substations(tmp_path, graph):
+    if not shutil.which('node'):
+        pytest.skip('node not installed')
+    h = tmp_path / 'hops.js'
+    h.write_text(HARNESS_HOPS)
+    r = subprocess.run(['node', str(h), str(JS), str(DATA)], capture_output=True, text=True, timeout=120)
+    assert r.returncode == 0, r.stderr
+    R = json.loads(r.stdout)
+    assert 'error' not in R, R
+    assert R['before'] is None and R['unknownId'] is None
+    assert R['connected'] == 1497 == graph['stats']['substations_connected']
+    assert R['bad'] == [], R['bad'][:5]
+    assert R['nulls'] == 0          # every connected substation reaches at least one other substation
+    assert R['junctionFirst'] == 656 and R['through'] > 0
+    assert R['junctionStart'] is True and R['rec'] >= 1 and R['sameFile']
+    print(f"hops: {R['connected']} connected substations, {R['junctionFirst']} with a junction neighbour, {R['deg1']} with one hop")

@@ -77,6 +77,18 @@ bearing is closest to the current camera heading (`+1`) or its reverse (`-1`), t
 Rejects `UNKNOWN_TARGET` if `here()` has `neighbours === null` (unknown) or `[]` (known to have none); the message must
 say which.
 
+Drone View refinement (B01, review R1 item 1; Drone View only until GridAtlas adopts it, so parity cases for step are
+marked Drone View only): the candidates are the first substation on every mapped branch (`PILOT.graph.hops`), walking
+through inferred junctions (`pt:` nodes are flown past, never arrived at), so the arrival record is always kind
+`substation`. Drone View keeps a trail (`PILOT.hyperjump.trail()`, the last 32 substations you came from, cleared when you
+fly off by hand): `step(-1)` goes back along it, `step(+1)` never picks the trail top, and when nothing else remains it
+rejects `UNKNOWN_TARGET` "Mapped line ends here; onward connection unknown." without moving. One step emits one
+`navigate:start` and one `navigate:arrive`, never `navigate:hop`. A failed graph rejects `UNAVAILABLE` "Network model
+could not be loaded; tap to try again." (not "loading").
+
+`route(target, {from})` (Drone View addition): resolves `{known:true, km, hops, kv, stops, coords}` along mapped lines
+or `{known:false, why}`; it never moves the camera.
+
 ## 3. Targets
 
 ### 3.1 Resolution order (fixed; implemented once, in `GRIDNAV.resolve`)

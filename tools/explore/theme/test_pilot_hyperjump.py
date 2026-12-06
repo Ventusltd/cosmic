@@ -113,7 +113,7 @@ def browser():
         b.close()
 
 
-def _open(browser, url, reduced=False, graph=True, w=390, h=844, query='', init=''):
+def _open(browser, url, reduced=False, graph=True, w=390, h=844, query='', init='', pre=None):
     ctx = browser.new_context(viewport={'width': w, 'height': h}, has_touch=w < 900, is_mobile=w < 900,
                               reduced_motion='reduce' if reduced else 'no-preference')
     ctx.add_init_script("try { localStorage.setItem('p-stick-hint', '1'); } catch (e) {}" + init)
@@ -121,11 +121,15 @@ def _open(browser, url, reduced=False, graph=True, w=390, h=844, query='', init=
     pg.on('console', lambda m: errs.append(m.text) if m.type == 'error' and 'Failed to load resource' not in m.text else None)
     pg.on('pageerror', lambda e: errs.append(str(e)))
     pg.route('**/*', lambda r: r.continue_() if r.request.url.startswith('http://127.0.0.1') else r.abort())
+    if pre:
+        pre(pg)   # extra routes (B01): registered after the catch-all, so they win
     pg.goto(url + '?offline=1' + query, wait_until='load')
     pg.wait_for_function('window.PILOT && PILOT.debug && PILOT.debug().ready && PILOT.hyperjump && window.GRIDNAV', timeout=20000)
     pg.wait_for_timeout(300)
     pg.evaluate('PILOT.stop()')
-    if graph:
+    if graph == 'skip':
+        pass
+    elif graph:
         pg.evaluate('PILOT.graph.load().then(() => 0)')
     else:
         pg.evaluate('PILOT.graph = null')
@@ -247,12 +251,14 @@ def test_network_hops_and_step(scratch, browser):
     assert pg.evaluate("gridatlas.here().id") == harker
     # on a node: no pill of this module's own (the jump module draws the step control); '.' steps ahead, ',' back
     assert pg.evaluate("document.querySelector('#p-hj') === null")
-    nb = pg.evaluate("gridatlas.here().neighbours")
+    nb = pg.evaluate("PILOT.graph.hops(gridatlas.here().id).map(x => x.nid)")   # B01: the substations one Next away
+    pg.evaluate('PILOT._timeScale = 4')   # B01: Next is a patrol now; run it at 4x
     pg.keyboard.press('.')
-    pg.wait_for_function(f"!PILOT.hyperjump.busy() && gridatlas.here() && gridatlas.here().id !== '{harker}'", timeout=15000)
+    pg.wait_for_function(f"!PILOT.hyperjump.busy() && gridatlas.here() && gridatlas.here().id !== '{harker}'", timeout=30000)
     a = pg.evaluate("gridatlas.here().id"); assert a in nb
     pg.keyboard.press(',')
-    pg.wait_for_function(f"!PILOT.hyperjump.busy() && gridatlas.here() && gridatlas.here().id !== '{a}'", timeout=15000)
+    pg.wait_for_function(f"!PILOT.hyperjump.busy() && gridatlas.here() && gridatlas.here().id !== '{a}'", timeout=30000)
+    pg.evaluate('PILOT._timeScale = 1')
     assert pg.evaluate("gridatlas.here().id") == harker      # back the way we came
     keys = pg.evaluate("PILOT.keys().filter(k => k.owner === 'hyperjump').map(k => k.keys.join(''))")
     assert keys == ['.>', ',<'] and pg.evaluate('PILOT.keys.conflicts().length') == 0
@@ -613,6 +619,176 @@ def test_fly_here_from_the_country_view(scratch, browser):
     sp = _speeds([[x[0], x[1], x[2], x[3]] for x in r['tr']])
     meas = [((_km(r['tr'][i][1:3], r['tr'][i + 1][1:3]) * 1000) ** 2 + (alts[i + 1] - alts[i]) ** 2) ** 0.5 / max(1e-3, (r['tr'][i + 1][0] - r['tr'][i][0]) / 1000) for i in range(n - 1)]
     assert tel and max(t[0] for t in tel) > 0.4 * max(meas), (max(t[0] for t in tel), max(meas))   # the readout counts the fall, not only the ground track
+    assert not errs, errs
+    ctx.close()
+
+
+# ---------------------------------------------------------------- B01 (review R1 items 1 and 3; owner addendum 9)
+LOVEDEAN = (50.91704, -1.03976)   # s194 in pilot-graph.json, a connected 400 kV substation
+SEA = "PILOT.flyTo(50.2, -6.9, { instant: true, dist: 600 })"   # away from every node; a hand flight clears the trail
+EVLOG = ("window._ev = []; ['navigate:start', 'navigate:hop', 'navigate:arrive', 'navigate:abort'].forEach(n => "
+         "gridatlas.on(n, d => window._ev.push([n, performance.now(), d.record ? d.record.kind : null]))); 0")
+SAMPLE = """(n) => { const g = PILOT.graph;
+  const c = g.nodes.filter(x => x.kind === 'substation' && g.neighbours(x.id) && g.hops(x.id));
+  const step = Math.max(1, Math.floor(c.length / n)); const out = [];
+  for (let i = 0; i < c.length && out.length < n; i += step) out.push(g.record(c[i].id).id);
+  return [c.length, out]; }"""
+ROUND = """async (ids) => { const bad = []; let kinds = 0;
+  for (const id of ids) {
+    PILOT.flyTo(50.2, -6.9, { instant: true, dist: 600 });
+    await gridatlas.navigate(id, { instant: true });
+    window._ev = [];
+    let a, b;
+    try { a = await gridatlas.step(1); } catch (e) { bad.push([id, 'next', e.code, e.message]); continue; }
+    const ev1 = window._ev.slice(); window._ev = [];
+    try { b = await gridatlas.step(-1); } catch (e) { bad.push([id, 'prev', e.code, e.message]); continue; }
+    const ev2 = window._ev.slice();
+    const cnt = (ev, n) => ev.filter(x => x[0] === n).length;
+    if (a.kind !== 'substation' || /^pt:/.test(a.id) || b.kind !== 'substation') bad.push([id, 'kind', a.id, b.id]);
+    if (gridatlas.here().id !== id) bad.push([id, 'back', gridatlas.here().id]);
+    if (cnt(ev1, 'navigate:arrive') !== 1 || cnt(ev1, 'navigate:hop') !== 0 || cnt(ev2, 'navigate:arrive') !== 1 || cnt(ev2, 'navigate:hop') !== 0)
+      bad.push([id, 'events', ev1.map(x => x[0]), ev2.map(x => x[0])]);
+    kinds++;
+  }
+  return { bad, done: kinds }; }"""
+
+
+def test_b01_next_lands_on_substations_and_previous_returns(scratch, browser):
+    ctx, pg, errs = _open(browser, scratch['integrated'], reduced=True)
+    pg.wait_for_function('PILOT.graph.ready', timeout=20000)
+    assert pg.evaluate('PILOT.hyperjump.trail().length') == 0
+    pg.evaluate(EVLOG)
+    n, ids = pg.evaluate(SAMPLE, 50)
+    assert n == 1497 and len(ids) == 50
+    # trail: 0 at load, 1 after one step
+    pg.evaluate(SEA); pg.wait_for_timeout(50)
+    pg.evaluate(f"gridatlas.navigate('{ids[0]}', {{ instant: true }}).then(() => 0)")
+    assert pg.evaluate('PILOT.hyperjump.trail().length') == 0
+    pg.evaluate('gridatlas.step(1).then(() => 0)')
+    assert pg.evaluate('PILOT.hyperjump.trail()') == [ids[0]]
+    r = pg.evaluate(ROUND, ids)
+    assert r['bad'] == [] and r['done'] == 50, r['bad'][:5]
+    # a degree-1 substation reached from its only neighbour: Next says the line ends and the camera stays
+    xy = pg.evaluate("""(() => { const g = PILOT.graph;
+      for (const x of g.nodes) { if (x.kind !== 'substation') continue; const h = g.hops(x.id);
+        if (h && h.length === 1) { const y = h[0].node, back = g.hops(y.id) || [];
+          if (back.some(z => z.id === x.id) && back.length > 1) return [g.record(x.id).id, g.record(y.id).id]; } }
+      return null; })()""")
+    assert xy, 'no degree-1 substation found'
+    pg.evaluate(SEA); pg.wait_for_timeout(50)
+    pg.evaluate(f"gridatlas.navigate('{xy[1]}', {{ instant: true }}).then(() => gridatlas.navigate('{xy[0]}', {{ instant: true }})).then(() => 0)")
+    assert pg.evaluate('PILOT.hyperjump.trail()') == [xy[1]]
+    c0 = pg.evaluate('PILOT.camLL()')
+    e = pg.evaluate("gridatlas.step(1).then(r => ['ok', r.id], e => [e.code, e.message])")
+    assert e == ['UNKNOWN_TARGET', 'Mapped line ends here; onward connection unknown.'], e
+    c1 = pg.evaluate('PILOT.camLL()')
+    assert abs(c0['lat'] - c1['lat']) < 1e-9 and abs(c0['lon'] - c1['lon']) < 1e-9
+    assert pg.evaluate("gridatlas.step(-1).then(r => r.id)") == xy[1]   # Previous still goes back
+    assert pg.evaluate('PILOT.hyperjump.trail().length') == 0
+    # flying off by hand clears the trail
+    pg.evaluate(f"gridatlas.step(1).then(() => 0)"); assert pg.evaluate('PILOT.hyperjump.trail().length') == 1
+    pg.evaluate(SEA); pg.wait_for_timeout(50)
+    assert pg.evaluate('PILOT.hyperjump.trail().length') == 0
+    assert not errs, errs
+    ctx.close()
+
+
+PATROL = """async () => {
+  const g = PILOT.graph, h = gridatlas.here(), hops = g.hops(h.id);
+  const tr = []; const off = PILOT.onFrame(() => { const c = PILOT.camLL(); tr.push([c.lat, c.lon, c.agl, c.speed]); });
+  window._ev = []; let r = null, code = null;
+  try { r = await gridatlas.step(1); } catch (e) { code = e.code + ' ' + e.message; }
+  off();
+  const hop = r && hops.find(x => x.nid === r.id);
+  return { r, code, ev: window._ev.map(x => [x[0], x[2]]), tr, through: hop ? hop.through.map(n => [n.lat, n.lon]) : null, km: hop ? hop.km : null }; }"""
+
+
+def test_b01_next_is_a_low_patrol_and_a_touch_hands_back(scratch, browser):
+    ctx, pg, errs = _open(browser, scratch['integrated'])
+    pg.wait_for_function('PILOT.graph.ready', timeout=20000)
+    # a start whose every hop has junctions to pass and stays under 40 km, so the test is about the patrol
+    sid = pg.evaluate("""(() => { const g = PILOT.graph;
+      const x = g.nodes.find(n => { if (n.kind !== 'substation') return false; const h = g.hops(n.id);
+        return h && h.length >= 1 && h.every(z => z.through.length >= 2 && z.km > 4 && z.km < 40); });
+      return x ? g.record(x.id).id : null; })()""")
+    assert sid, 'no suitable start'
+    pg.evaluate(f"gridatlas.navigate('{sid}', {{ instant: true }}).then(() => 0)")
+    pg.evaluate(EVLOG)
+    pg.evaluate('PILOT._timeScale = 3')
+    r = pg.evaluate(PATROL)
+    pg.evaluate('PILOT._timeScale = 1')
+    assert r['code'] is None, r['code']
+    assert r['r']['kind'] == 'substation' and r['r']['arrival']['via'] == 'network' and r['r']['arrival']['through'] == len(r['through'])
+    assert [e[0] for e in r['ev']] == ['navigate:start', 'navigate:arrive'], r['ev']
+    tr = r['tr']; mid = tr[len(tr) // 4: 3 * len(tr) // 4]
+    assert mid and max(p[2] for p in mid) < 900, max(p[2] for p in mid)   # low: a patrol, not an arc over the country
+    for t in r['through']:   # passes over the mapped junctions it walked through
+        assert min(_km(t, (p[0], p[1])) for p in tr) < 2.0, t
+    assert pg.evaluate('gridatlas.here().id') == r['r']['id']
+    # a touch on the view mid-patrol aborts and leaves you hovering where you are
+    pg.evaluate("window._p = gridatlas.step(-1).then(() => 'arrived', e => e.code); 0")
+    pg.wait_for_timeout(900)
+    pg.dispatch_event('#pv', 'pointerdown')
+    assert pg.evaluate('window._p') == 'ABORTED'
+    pg.wait_for_timeout(2500)
+    assert pg.evaluate('PILOT.camLL().speed') < 5 and not pg.evaluate('PILOT.hyperjump.busy()')
+    assert not errs, errs
+    ctx.close()
+
+
+def test_b01_first_next_needs_only_the_graph(scratch, browser):
+    held = []
+    def pre(pg):
+        pg.route('**/ga/grid_substations.geojson', lambda rt: held.append(rt))   # never answered: the 1.2 MB list stays pending
+        pg.route('**/pilot/graph.json', lambda rt: held.append(rt))               # answered below, on cue
+    ctx, pg, errs = _open(browser, scratch['integrated'], reduced=True, graph='skip', query=GA_Q, pre=pre)
+    pg.evaluate(f"PILOT.flyTo({LOVEDEAN[0]}, {LOVEDEAN[1]}, {{ instant: true, dist: 300 }})")
+    pg.evaluate("window._t = {}; PILOT.on('graph:ready', () => window._t.graph = performance.now());"
+                "gridatlas.on('navigate:start', () => { if (!window._t.start) window._t.start = performance.now(); });"
+                "window._s = gridatlas.step(1).then(r => r.kind, e => e.code + ' ' + e.message); 0")
+    pg.wait_for_timeout(1500)
+    gj = [rt for rt in held if rt.request.url.endswith('/graph.json')]
+    assert gj, 'graph.json was not requested (prewarm or step)'
+    assert pg.evaluate('PILOT.graph.status.all') in ('off', 'loading')
+    gj[0].continue_()
+    pg.wait_for_function('window._t.start', timeout=10000)
+    t = pg.evaluate('window._t')
+    assert t['start'] - t['graph'] < 1000, t
+    assert pg.evaluate('window._s') == 'substation'
+    assert pg.evaluate('PILOT.graph.status.all') in ('off', 'loading')   # the full list was not needed: never joined, never waited for
+    assert not errs, errs
+    ctx.close()
+
+
+def test_b01_failed_graph_says_so_and_retries(scratch, browser):
+    def pre(pg):
+        pg.route('**/pilot/graph.json', lambda rt: rt.fulfill(status=500, body='no'))
+    ctx, pg, errs = _open(browser, scratch['integrated'], reduced=True, graph='skip', pre=pre)
+    pg.evaluate(f"PILOT.flyTo({LOVEDEAN[0]}, {LOVEDEAN[1]}, {{ instant: true, dist: 300 }})")
+    e = pg.evaluate("gridatlas.step(1).then(r => ['ok'], e => [e.code, e.message])")
+    assert e[0] == 'UNAVAILABLE' and 'loading' not in e[1].lower() and 'could not be loaded' in e[1], e
+    pg.unroute('**/pilot/graph.json')
+    assert pg.evaluate("gridatlas.step(1).then(r => r.kind, e => e.code + ' ' + e.message)") == 'substation'
+    errs[:] = [x for x in errs if 'graph' not in x.lower() and '500' not in x]
+    assert not errs, errs
+    ctx.close()
+
+
+def test_b01_route_dry_run(scratch, browser):
+    ctx, pg, errs = _open(browser, scratch['integrated'], query=GA_Q)
+    pg.wait_for_function("PILOT.graph.ready && PILOT.graph.status.all === 'ready'", timeout=30000)
+    a, b = _nid(pg, 'Sizewell', 400), _nid(pg, 'Pembroke', 400)
+    assert a and b, (a, b)
+    c0 = pg.evaluate('PILOT.camLL()')
+    r = pg.evaluate(f"gridatlas.route('{b}', {{ from: '{a}' }})")
+    km = pg.evaluate(f"PILOT.graph.path('{a}', '{b}').km")
+    assert r['known'] is True and abs(r['km'] - km) < 0.001 and r['hops'] >= 1 and r['stops'][0]['id'] == a and r['stops'][-1]['id'] == b
+    assert all(s['kind'] == 'substation' for s in r['stops']) and len(r['coords']) >= len(r['stops'])
+    unk = pg.evaluate("""(() => { const g = PILOT.graph; const n = g.nodes.find(x => x.conn === 'unknown' && x.kind === 'substation'); return g.record(n.id).id; })()""")
+    u = pg.evaluate(f"gridatlas.route('{unk}', {{ from: '{a}' }})")
+    assert u['known'] is False and 'unknown' in u['why']
+    c1 = pg.evaluate('PILOT.camLL()')
+    assert abs(c0['lat'] - c1['lat']) < 1e-9 and abs(c0['lon'] - c1['lon']) < 1e-9 and not pg.evaluate('PILOT.hyperjump.busy()')
     assert not errs, errs
     ctx.close()
 

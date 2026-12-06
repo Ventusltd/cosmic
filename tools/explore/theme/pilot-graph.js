@@ -17,6 +17,8 @@
      record(id)            CONTRACT 3.2 node record {id:nid, name, kind, kv, lat, lon, neighbours:[nid]|null, source}
      byId(nid), byName(q)  CONTRACT 3.1 resolve hooks (records; byName returns every equal name, else up to 10)
      nearest(lat, lon, o)  {node, km} (o.n > 1: array); o.graph: only nodes with inferred links; o.kv: minimum class
+     hops(id)              the substations one Next away: walks through inferred junctions only and stops at the first
+                           substation per branch; [{node, id, nid, km, kv (lowest), through:[junctions]}] or null (unknown)
      path(a, b, o)         shortest route by mapped line length: {ids, nodes, coords:[[lat,lon]...], km, hops, kv:[...]}
                            or null (graph.why says why). a/b: node id, node record or {lat, lon} (snapped to the
                            nearest graph node). o.kv: use only edges of at least this class (e.g. 275).
@@ -226,6 +228,40 @@
     var nodes = seq.map(function (j) { return G.nodes[j]; });
     return { ids: nodes.map(function (n) { return n.id; }), nodes: nodes, coords: nodes.map(function (n) { return [n.lat, n.lon]; }),
              km: dist[B.i], hops: seq.length - 1, kv: kvs };
+  };
+
+  // ---- hops (B01, review R1 item 1): the substations one Next away. From a node, walk outward through inferred
+  // junctions only (Dijkstra on mapped line length) and stop at the first substation on every branch. Returns
+  // [{node, id, nid, km (summed), kv (lowest class on the way), through:[junction nodes in order]}] sorted by km, or
+  // null when the onward connection is unknown (no inferred link, or every branch ends at a junction). Never [].
+  // record() and neighbours() are unchanged, so the contract record and pilot-graph.json stay as they are.
+  G.hops = function (id) {
+    var A = G.get(id); if (!A || !adj[A.i] || !adj[A.i].length) return null;
+    var dist = {}, prev = {}, minKv = {}, done = {}, H = [], out = [];
+    dist[A.i] = 0; minKv[A.i] = Infinity; H.push([0, A.i]);
+    while (H.length) {
+      var bi = 0; for (var q = 1; q < H.length; q++) if (H[q][0] < H[bi][0]) bi = q;   // small frontier: linear pick
+      var top = H.splice(bi, 1)[0], u = top[1];
+      if (done[u]) continue; done[u] = 1;
+      var nu = G.nodes[u];
+      if (u !== A.i && nu.kind === 'substation') {   // first substation on this branch: a hop, do not walk past it
+        var thr = []; for (var v = prev[u]; v != null && v !== A.i; v = prev[v]) thr.push(G.nodes[v]);
+        thr.reverse();
+        out.push({ node: nu, id: nu.id, nid: nu.nid, km: dist[u], kv: isFinite(minKv[u]) ? minKv[u] : null, through: thr });
+        continue;
+      }
+      if (u !== A.i && nu.kind !== 'junction') continue;
+      var es = adj[u];
+      for (var k = 0; k < es.length; k++) {
+        var e = es[k]; if (e.to === A.i || done[e.to]) continue;
+        var nd = dist[u] + e.km;
+        if (dist[e.to] == null || nd < dist[e.to]) {
+          dist[e.to] = nd; prev[e.to] = u; minKv[e.to] = Math.min(minKv[u], e.kv || Infinity); H.push([nd, e.to]);
+        }
+      }
+    }
+    out.sort(function (a, b) { return a.km - b.km || (a.id < b.id ? -1 : 1); });
+    return out.length ? out : null;
   };
 
   // Names as people type them on a phone (review R1 item 2): apostrophes dropped (St John's -> st johns), every other
