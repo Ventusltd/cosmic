@@ -1,0 +1,11 @@
+/* Drone View INSPECT (FLUID-5 lane N3): the one link shown while inspecting an arrival, "Map" (back to the map: the same
+   place in GridAtlas). It sits in the left HUD slot under the strip, dark enough to read over bright imagery (4.5:1), a
+   44 px target, no motion of any kind. It is not a permanent control: it is there only between an arrival somebody asked
+   for and flying off. Always dark; GridAtlas colours (pilot.css --ga-* tokens). */
+.p-hud-sub[data-key="inspect"] { padding: 0; border: 0; border-radius: 8px; background: rgba(4, 10, 13, .78);
+  box-shadow: 0 0 0 1px rgba(156, 219, 255, .28); }
+.p-hud-sub[data-key="inspect"][hidden] { display: none; }
+.p-inspect-map { display: flex; align-items: center; justify-content: center; box-sizing: border-box; min-width: 64px; min-height: 44px;
+  padding: 0 12px; border-radius: 8px; color: var(--ga-sky, #9cdbff); text-decoration: none; white-space: nowrap;
+  font: 700 var(--ga-fs-chrome, 12px)/1 var(--ga-mono, ui-monospace, Menlo, Consolas, monospace); letter-spacing: .04em; }
+.p-inspect-map:hover { background: rgba(156, 219, 255, .12); }
