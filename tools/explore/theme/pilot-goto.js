@@ -285,7 +285,7 @@
     mapb.addEventListener('click', function () { if (P.closePanel) P.closePanel(); openOverview(); });   // the picker takes the screen: the sheet steps aside
     here.addEventListener('click', function () {
       var c = P.camLL(), gr = refOf(c.lat, c.lon, 10);
-      st.textContent = 'You are at ' + fmtLL(c.lat, c.lon) + (gr ? ' · ' + gr : '') + ' · ' + Math.round(c.agl) + ' m above ground.';
+      st.textContent = 'You are at ' + fmtLL(c.lat, c.lon) + (gr ? ' · ' + gr : '') + ' · ' + (P.fmtHeight ? P.fmtHeight(c.agl) : Math.round(c.agl) + ' m') + ' above ground.';   // B04: km once high (R3 item 4)
     });
     renderRecent();
   }
