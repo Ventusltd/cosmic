@@ -7,10 +7,12 @@ rose. This module stands lattice towers up at the mapped points of sections PILO
 with conductors between consecutive mapped points, inside a 10 km survey window.
 
 Three kinds of check:
-  - static (no browser): the module shell, the wording, the one flag, the pinned outline file;
+  - static (no browser): the module shell, the wording, the one flag, the pinned outline file, the points reader off;
   - Node (no browser): the plan (which points carry a tower) on made-up sections and, when the gridatlas and
     globalgrid2050 clones are present, on the pinned release round Abham and Thorpe Marsh against an independent count;
-    and the cause on the live build, from its own files;
+    the reader of the points release against an independent decode of its files; the cause on the live build;
+  - headless (no browser; A2's harness, the page's own scripts in node with a recording 2D context and a fixed
+    clock): headless/test_pylons.mjs, run from here when the harness is found;
   - Playwright at 390x844 on a SYNTHETIC FIXTURE (made-up names and coordinates near Cambridge, not real data) served
     through the grid layer's ?ga= localhost override, with the outlines through ?fp=; every external host is aborted.
 Screenshots: $PYLONS_SHOTS (default /tmp/vk/build/N4/shots).
@@ -54,7 +56,7 @@ def test_module_shell_and_sources():
     # the only data it reads: the seen sections the grid module hands over, and the one answer to "can this be seen?"
     assert 'P.lines3d.seenPoints(k, box)' in js and "P.seen({ type: 'substation', index: o.i })" in js
     assert not re.search(r'\bfetch\(|XMLHttpRequest|eval\(|document\.write|setLineDash|shadowBlur|filter\s*=', js)
-    assert js.count('fetchJSON(') == 1 and 'P.offline' in js, 'one streamed file, through the data door, never offline'
+    assert js.count('fetchJSON(') == 2 and js.count('P.offline') >= 3, 'two streamed files (outlines, points), through the data door, never offline'
     assert not re.search(r'\blive\b|real-time|telemetry', js, re.I)
     assert not re.search(r"getElementById|createElement\(|innerHTML|addEventListener", js), 'no new control, no DOM of its own'
 
@@ -78,11 +80,18 @@ def test_one_flag_for_rule_drawn_equipment_and_it_is_off():
 
 def test_label_wording_and_honesty():
     s = JS.read_text(encoding='utf-8')
-    assert "drawn by voltage class, not surveyed'" in s and 'mapped points of lines tagged overhead in OpenStreetMap' in s
-    # a mapped point is usually a tower but is not tagged as one in the data: markers at mapped points, not surveyed towers
+    assert "drawn by voltage class, not surveyed'" in s
+    # a mapped point is usually a tower but is not tagged as one in the data: markers at mapped points of overhead
+    # lines (order RELAY-1909), until the owner rules on calling them pylons
     label = re.search(r"var LABEL = '([^']+)'", s).group(1); note = re.search(r"var NOTE = '([^']+)'", s).group(1)
-    assert label.startswith('Tower markers stand at the mapped points') and 'not tagged as one' in label and 'not tagged as one' in note
-    assert note.startswith('Tower markers stand at') and len(note) < 150, 'one short note for a phone'
+    title = re.search(r"id: 'pylons', title: '([^']+)'", s).group(1)
+    for text in (label, note, title):
+        assert text.startswith('Markers at mapped points of overhead lines'), text
+        assert not re.search(r'pylon', text, re.I), 'not called pylons on the page until the owner rules'
+        assert not re.search(r'estimated tower|infill|implied tower|towers?\W{0,2}\s*(?:are\s+)?assumed|drawn raised', text, re.I), 'no claim of a tower that is not mapped'
+    assert 'not tagged as one' in label and 'not tagged as one' in note and 'OpenStreetMap' in label
+    assert 'drawn by voltage class, not surveyed' in label and 'drawn by voltage class, not surveyed' in note
+    assert len(note) < 150, 'one short note for a phone'
     assert 'Substation outlines © OpenStreetMap contributors (ODbL)' in s
     code = _code()
     assert code.count('P.note(NOTE') == 1 and "P.credit('pylons', towers ? LABEL : '')" in code, 'said once: one note, one credit entry'
@@ -105,6 +114,27 @@ def test_outline_file_is_pinned_and_streamed():
         j = json.loads(_git(SIM, 'show', f'{SIM_SHA}:energy-transition-simulator/202609282123/mod/substations-footprints.odbl.json'))
         assert j['atlas'] == '202608300453-atlas-v9' and j['licence'] == 'ODbL-1.0' and len(j['f']) == 5612
         assert "var FP_ATLAS = '202608300453-atlas-v9';" in s
+
+
+def test_points_reader_is_off_until_the_pin_moves():
+    """Order RELAY-1909: nothing may read the points release in a release until it is merged and the shared pin moves."""
+    js = _code()
+    assert js.count("var LP_RELEASE = '';") == 1 and not re.search(r"LP_RELEASE\s*=\s*'[^']", js), 'off: no release named'
+    assert js.count("'data/line-points/'") == 1 and "LP_RELEASE && P.data && P.data.GA ? { url: P.data.GA + 'data/line-points/' + LP_RELEASE + '/'" in js
+    assert 'if (LPB) lpAsk(v, f, B, gridApi());' in js, 'no base, no ask'
+    assert "layer.credit = points ? LP_CREDIT : ''" in js and "credit: '', draw: draw" in js, 'the data credit shows only while markers stand from that release'
+    assert "var LP_CREDIT = 'Line points: Data © OpenStreetMap contributors (ODbL), via GridAtlas';" in js
+    assert "u.origin === location.origin || /^(localhost|127\\.0\\.0\\.1)$/.test(u.hostname)" in js, '?lp= only same origin or localhost (tests)'
+    ask = js[js.index('function lpAsk('):js.index('function lpFits(')]
+    # per voltage, only when that voltage is on and loaded, low enough for a marker of that class, the budget allows
+    for need in ("!a.on[k]", "a.state[k].state !== 'ready'", 'v.cam.agl > sh.H * f / PX.min', "B.allow('pylons')", 'P.offline', "'grid_' + k + 'kv.points.json'", 'cache: false'):
+        assert need in ask, need
+    assert ask.count('fetchJSON(') == 1 and 'P.note' not in ask and 'console' not in ask, 'a missing file is not announced'
+    sec = js[js.index('function lpSections('):js.index('// Where the sections come from')]
+    assert "P.seen(L.pl) !== 'seen'" in sec and "P.lines3d.placeName(L.pl) !== 'overhead'" in sec, 'PILOT.seen decides, row by row'
+    assert 'L.n !== q.at[i + 1] - q.at[i]' in sec, 'a row is used only for the line with the same number of points'
+    fits = js[js.index('function lpFits('):js.index('function lpSections(')]
+    assert 'Lk.lines.length !== q.pk.features' in fits and 'src.slice(-q.pk.path.length) === q.pk.path' in fits
 
 
 def test_licence_header_and_owner_tables():
@@ -142,14 +172,22 @@ for (const [name, c] of Object.entries(inp.cases)) {
 }
 out.shapes = {}; for (const k of ['400', '275', '132', '66', '33']) { const s = Y.shape(k); out.shapes[k] = s && { lattice: s.lattice, H: s.H, a: s.a, verts: s.n, S: s.S.length / 2, F: s.F.length / 2, att: s.att, maxZ: Math.max(...Array.from(s.V).filter((_, i) => i % 3 === 2)) }; }
 out.meta = { byRule: Y.byRule(), layer: P._layer && { id: P._layer.id, order: P._layer.order }, num: Y.NUM, ease: [0, 0.25, 0.5, 0.75, 1].map(Y.ease) };
+const sha = (a, bytes) => require('crypto').createHash('sha256').update(Buffer.from(a.buffer, a.byteOffset, bytes)).digest('hex');
+out.points = {};
+for (const [name, c] of Object.entries(inp.points || {})) {
+  const pk = Y.unpack(c.path ? JSON.parse(fs.readFileSync(c.path, 'utf8')) : c.json);
+  out.points[name] = pk && { n: pk.n, pts: pk.pts, bad: pk.bad, listed: pk.listed, features: pk.features, path: pk.path, release: pk.release,
+    ll: sha(pk.ll, pk.pts * 8), rows: sha(pk.row, pk.n * 4), at: sha(pk.at, (pk.n + 1) * 4), bb: sha(pk.bb, pk.n * 16), first: Array.from(pk.ll.slice(0, 4)) };
+}
+out.reader = Y.stats().points;
 process.stdout.write(JSON.stringify(out));
 """
 
 
-def _plan(cases):
+def _plan(cases, points=None):
     if not NODE:
         pytest.skip('node not installed')
-    r = subprocess.run([NODE, '-e', HARNESS], input=json.dumps({'js': str(JS), 'cases': cases}), capture_output=True, text=True, timeout=120)
+    r = subprocess.run([NODE, '-e', HARNESS], input=json.dumps({'js': str(JS), 'cases': cases, 'points': points or {}}), capture_output=True, text=True, timeout=120)
     assert r.returncode == 0, r.stderr[-2000:]
     return json.loads(r.stdout)
 
@@ -224,6 +262,67 @@ def test_shapes_by_class_and_numbers():
     assert m['num']['WAVE_MPS'] == 1500 and m['ease'] == [0, 0.0625, 0.5, 0.9375, 1]
     # sag of a 360 m span at 400 kV by the owner's rule span^2 / (8 a)
     assert abs(360 * 360 / (8 * s['400']['a']) - 10.8) < 1e-9
+
+
+# ---------------------------------------------------------------- the reader of the points release (order RELAY-1909)
+LP_DIR = Path(os.environ.get('LINE_POINTS', '/tmp/vk/build/WP39/ga/data/line-points/202612061900'))
+
+
+def _decode(doc):
+    """The release's stated decoding, written again in Python: running sums of whole numbers of 1e-7 degree."""
+    rows, at, ll, bb = [], [0], [], []
+    for r in doc['rows']:
+        if len(r) < 3 or not isinstance(r[1], int):
+            continue
+        lo = la = 0
+        s, n, w, e = 90.0, -90.0, 180.0, -180.0
+        for i in range(1, len(r), 2):
+            lo += r[i]; la += r[i + 1]
+            y, x = _f32(la / 10000000), _f32(lo / 10000000)
+            ll += [y, x]; s, n, w, e = min(s, y), max(n, y), min(w, x), max(e, x)
+        rows.append(r[0]); at.append(len(ll) // 2); bb += [s, n, w, e]
+    return rows, at, ll, bb
+
+
+def _sha(fmt, vals):
+    import hashlib
+    return hashlib.sha256(struct.pack('<%d%s' % (len(vals), fmt), *vals)).hexdigest()
+
+
+def test_points_reader_rejects_what_is_not_the_release_form():
+    ok = {'schema': 'gridatlas.line-points.v1', 'scale': 10000000, 'release': 'made-up', 'applies_to': {'path': 'x/grid_400kv.geojson', 'features': 6},
+          'rows': [[0, 1000000, 520000000, 10000, 20000, -5000, 30000],      # three points
+                   [1, 'unknown'],                                            # the source has no usable geometry: no marker
+                   [2, 1000000, 520000000, 10000],                            # a pair cut short
+                   [9, 1000000, 520000000, 10000, 20000],                     # a row number the line file does not have
+                   [3, 1000000, 950000000, 10000, 20000],                     # not a place on Earth
+                   [4, 1500000, 521000000, 0, 10000]]}
+    out = _plan({}, {'ok': {'json': ok}, 'schema': {'json': {**ok, 'schema': 'gridatlas.line-tags.v1'}}, 'scale': {'json': {**ok, 'scale': 1000000}},
+                     'no_rows': {'json': {**ok, 'rows': None}}, 'no_target': {'json': {k: v for k, v in ok.items() if k != 'applies_to'}}})
+    p = out['points']
+    assert p['schema'] is None and p['scale'] is None and p['no_rows'] is None and p['no_target'] is None
+    assert (p['ok']['n'], p['ok']['pts'], p['ok']['bad'], p['ok']['listed'], p['ok']['features']) == (2, 5, 3, 6, 6), p['ok']
+    assert p['ok']['first'] == [_f32(52.0), _f32(0.1), _f32(52.002), _f32(0.101)], 'lat then lon, the second point is the first plus its step'
+    # off: with no release named and no ?lp= the reader has no address at all
+    assert out['reader'] == {'on': False, 'release': '', 'local': False, **{k: {'state': 'idle'} for k in ('400', '275', '132', '66')}}
+
+
+@pytest.mark.skipif(not LP_DIR.exists(), reason='the points release (GridAtlas draft pull request #173) is not on this machine')
+def test_points_reader_decodes_the_release_files_exactly():
+    """Every point of every row of the four files, against the release's stated decoding done again in Python."""
+    docs = {k: json.loads((LP_DIR / f'grid_{k}kv.points.json').read_text()) for k in ('400', '275', '132', '66')}
+    out = _plan({}, {k: {'path': str(LP_DIR / f'grid_{k}kv.points.json')} for k in docs})['points']
+    total = 0
+    for k, doc in docs.items():
+        rows, at, ll, bb = _decode(doc)
+        got = out[k]
+        assert (got['n'], got['pts'], got['bad'], got['listed']) == (len(rows), len(ll) // 2, 0, len(doc['rows'])), (k, got)
+        assert got['n'] == doc['counts']['overhead_rows'] and got['pts'] == doc['counts']['points'] and got['features'] == doc['applies_to']['features']
+        assert got['path'] == f'atlas/releases/202608300453-atlas-v9/data/grid_{k}kv.geojson' and got['release'] == '202612061900'
+        assert got['ll'] == _sha('f', ll) and got['rows'] == _sha('i', rows) and got['at'] == _sha('i', at) and got['bb'] == _sha('f', bb), k
+        total += got['pts']
+    assert total == 127328 and sum(out[k]['n'] for k in out) == 11800, 'the four voltages Drone View draws (220 kV, 52 rows, is not one of them)'
+    assert out['400']['first'][:2] == [_f32(52.5666932), _f32(-1.2700992)]
 
 
 # ---------------------------------------------------------------- the cause, on the live build's own files
@@ -385,6 +484,46 @@ def test_towers_in_the_survey_window_on_the_pinned_release():
         assert all(s[2] >= 59.9 for s in r['spans']), f'{name}: a span shorter than the 60 m merge'
     SHOTS.mkdir(parents=True, exist_ok=True)
     (SHOTS / 'window-counts.json').write_text(json.dumps({k: {'by': out[k]['by'], 'stats': out[k]['stats']} for k in cases}, indent=1))
+
+
+# ---------------------------------------------------------------- headless: what the page draws (order RELAY-1916)
+HEADLESS = HERE / 'headless' / 'test_pylons.mjs'
+
+
+def _harness():
+    """A2's headless harness: beside the test once pkg/A2 is merged, else where PILOT_HEADLESS or the build says."""
+    for d in (os.environ.get('PILOT_HEADLESS'), str(HERE / 'headless'), '/tmp/vk/build/A2/headless'):
+        if d and (Path(d) / 'pilot-headless.mjs').exists():
+            return d
+    return None
+
+
+def _outline_file():
+    f = Path(SIM) / 'energy-transition-simulator/202609282123/mod/substations-footprints.odbl.json'
+    if f.exists() and (Path(SIM) / '.git').exists():
+        try:   # only the pinned text
+            if _git(SIM, 'rev-parse', f'{SIM_SHA}:energy-transition-simulator/202609282123/mod/substations-footprints.odbl.json').strip() == _git(SIM, 'hash-object', str(f)).strip():
+                return str(f)
+        except Exception:
+            pass
+    return None
+
+
+def test_headless_what_is_drawn():
+    """The page's own scripts in node with a recording 2D context and a fixed clock (A2's harness): markers only on
+    seen sections in every frame of the rise, nearest first, standing at once under reduced motion; and the points
+    reader on the pinned release (Abham 45 + 88 where the release alone gives 59, none at 400 kV)."""
+    d = _harness()
+    if not NODE or not d:
+        pytest.skip('the headless harness (pkg/A2, tools/explore/theme/headless) is not on this machine')
+    env = dict(os.environ, PILOT_HEADLESS=d, PILOT_THEME=str(HERE), LINE_POINTS=str(LP_DIR) if LP_DIR.exists() else '', PYLONS_FP=_outline_file() or '')
+    r = subprocess.run([NODE, str(HEADLESS)], capture_output=True, text=True, timeout=400, env=env)
+    print(r.stdout[-7000:])
+    assert r.returncode == 0, r.stdout[-3000:] + r.stderr[-3000:]
+    assert 'headless pylons: all checks passed' in r.stdout
+    if HAVE_DATA and LP_DIR.exists() and env['PYLONS_FP']:
+        assert '  skip ' not in r.stdout, 'with the data on this machine every check runs'
+        assert len(re.findall(r'^  ok  ', r.stdout, re.M)) >= 34
 
 
 # ---------------------------------------------------------------- browser
