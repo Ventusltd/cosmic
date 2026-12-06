@@ -224,6 +224,11 @@ def test_toggle_by_button_hash_readout_and_shots(served, browser, w, h):
     assert pg.evaluate("document.documentElement.classList.contains('p-dark-on')")
     _wait_lines(pg)
     pg.wait_for_timeout(1800)
+    if served['ga']:
+        # The readout shows nothing until the UKPN secondaries have answered as well, and since the phone budget's gate
+        # (26c31b6) that answer waits until the opening flight to #at has landed plus 600 ms. Measured 2.1 s after the
+        # click, so a fixed 1.8 s read too early. Wait for the readout itself; the 5 km assertion below is unchanged.
+        pg.wait_for_function("new Promise(r => PILOT.emit('dark:debug', {reply: d => r(!!d.near)}))", timeout=15000)
     d = _dbg(pg)
     assert d['on'] and d['km'] == 2 and d['R'] >= 2000
     st = pg.locator('.p-dark-status').inner_text()
