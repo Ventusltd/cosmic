@@ -1,0 +1,3 @@
+/* Pilot module "zoomout" (APOGEE-71): the VIEW > Whole network row reuses the sheet's .p-sheet-row; only the card text here. */
+.p-zoom-card p { margin: 0 0 6px; }
+.p-zoom-dim { opacity: .72; font-size: 12px; }

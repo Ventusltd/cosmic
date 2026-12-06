@@ -487,6 +487,7 @@
       if (now - triggerAt < 1000 || loading || P.offline) return;
       triggerAt = now;
       var c0 = camLL();
+      if (P.budget && !P.budget.allow('ukpn')) return;   // PERF: never start the archive during a jump or first paint
       if (c0 && layer.visible !== false && (c0.agl == null || c0.agl < 5000) && c0.lat > COVER.s && c0.lat < COVER.n && c0.lon > COVER.w && c0.lon < COVER.e) load().catch(function () {});
       return;
     }

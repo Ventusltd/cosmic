@@ -181,6 +181,7 @@
       frame++; this._nseg = 0; this._segLine.length = 0; this._drawnSegs = 0;
       var b = clampBox(v); if (!b) return;
       var lod = v.lod || 0, cap = SEG_CAP[Math.min(3, lod)], useCoarse = lod >= 2, self = this, total = 0;
+      if (P.budget) cap = P.budget.take('grid', cap);   // PERF: one shared segment pool per frame
       var kinds = lodKinds(lod).filter(function (k) { return on[k] && LN[k]; });
       g.save(); g.lineCap = 'round'; g.lineJoin = 'round';
       kinds.forEach(function (k) {
@@ -252,7 +253,8 @@
           dr.push({ i: s, x: p.x, y: p.y, d: p.d, c: S.cls[s], la: S.lat[s], lo: S.lon[s] });   // c/la/lo: LINES3D beacons
         }
       });
-      if (dr.length > 3000) { dr.sort(function (a, c) { return S.cls[c.i] - S.cls[a.i] || a.d - c.d; }); dr.length = 3000; }
+      var nMax = P.budget ? P.budget.caps(v).nodes : 3000;   // PERF: node markers by level of detail
+      if (dr.length > nMax) { dr.sort(function (a, c) { return S.cls[c.i] - S.cls[a.i] || a.d - c.d; }); dr.length = nMax; }
       dr.forEach(function (o) {
         var c = S.cls[o.i], r = c >= 400 ? 6 : c >= 275 ? 5.5 : c >= 132 ? 4.5 : c >= 66 ? 3.8 : 3;
         if (o.d > 20000) r *= 0.7;

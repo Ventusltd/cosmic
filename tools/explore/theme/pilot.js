@@ -91,6 +91,9 @@
   var towers = [], subs = [], target = null;            // target: { lat, lon, label } beacon of the last flyTo
   var lat0 = 0, lon0 = 0, kx = 111320, originVer = 0;
   var FASTV = [140, 400, 1000, 2500], fast = 0, cruise = 0, settle = false, timeScale = 1;
+  // ZOOMOUT (APOGEE-71): climb to ~1000 km to see the whole GB transmission network; zoomT = height above ground the
+  // camera eases to (log scale: pinch, Ctrl+wheel, -/= keys); hiK widens the view a little near the top.
+  var MAXALT = 1000000, zoomT = null, hiK = 1;
   var imgPause = false, demPause = false, fovK = 1, streaks = 0, view = null;
   var mode = 'sat', modes = {}, layers = [], creditReg = {}, cardMode = 'place';
 
@@ -214,12 +217,30 @@
     var p = toLocal(a[0], a[1]), q = toLocal(b[0], b[1]);
     line3([p[0], p[1], a[2] == null ? ground(p[0], p[1]) : a[2]], [q[0], q[1], b[2] == null ? ground(q[0], q[1]) : b[2]]);
   }
-  function lodOf(agl, spd) { return Math.max(agl < 800 ? 0 : agl < 2500 ? 1 : agl < 6000 ? 2 : 3, spd > 900 ? 2 : spd > 300 ? 1 : 0); }
+  function lodOf(agl, spd) { if (agl >= 150000) return 5; if (agl >= 25000) return 4; return Math.max(agl < 800 ? 0 : agl < 2500 ? 1 : agl < 6000 ? 2 : 3, spd > 900 ? 2 : spd > 300 ? 1 : 0); }
   function makeView() {
     var c = camLL(), R = Math.min(80000, 2500 + Math.max(0, c.agl) * 6), ah = R * 0.4;
     var ctr = toLL(cam.x + Math.sin(cam.yaw) * ah, cam.y + Math.cos(cam.yaw) * ah), dLat = R / 111320, dLon = R / (111320 * Math.cos(ctr[0] * RAD));
     return { w: Wd, h: Ht, f: F, cam: c, bbox: { s: ctr[0] - dLat, n: ctr[0] + dLat, w: ctr[1] - dLon, e: ctr[1] + dLon }, radius: R,
-             lod: lodOf(c.agl, cam.speed), reduced: REDUCED, mode: mode, project: vProject, projectXYZ: vProjectXYZ, line: vLine };
+             lod: lodOf(c.agl, cam.speed), reduced: REDUCED, mode: mode, project: vProject, projectXYZ: vProjectXYZ, line: vLine,
+             alt: c.agl, wide: wideBox(c.agl) };
+  }
+  // ZOOMOUT: lat/lon box of the ground the screen can see (8 edge rays; rays above the horizon stop at a far ring)
+  function wideBox(agl) {
+    if (!basis) return null;
+    var b = basis, h = Math.max(15, agl), far = clamp(h * 4, 20000, 1600000), s = 90, n = -90, w = 180, e = -180;
+    var pts = [[0, 0], [Wd / 2, 0], [Wd, 0], [0, Ht / 2], [Wd, Ht / 2], [0, Ht], [Wd / 2, Ht], [Wd, Ht]];
+    for (var i = 0; i <= pts.length; i++) {
+      var x = cam.x, y = cam.y;
+      if (i < pts.length) {
+        var a = (pts[i][0] - Wd / 2) / F, c = (Ht / 2 - pts[i][1]) / F;
+        var dx = b.r[0] * a + b.up[0] * c + b.fw[0], dy = b.r[1] * a + b.up[1] * c + b.fw[1], dz = b.up[2] * c + b.fw[2], hl = Math.hypot(dx, dy) || 1e-9;
+        var t = dz < -1e-4 ? h / -dz : Infinity, reach = Math.min(far, t * hl);
+        x += dx / hl * reach; y += dy / hl * reach;
+      }
+      var ll = toLL(x, y); if (ll[0] < s) s = ll[0]; if (ll[0] > n) n = ll[0]; if (ll[1] < w) w = ll[1]; if (ll[1] > e) e = ll[1];
+    }
+    return { s: s, n: n, w: w, e: e };
   }
 
   // ---- build the place: towers along its real lines, substations (origin is already at the place)
@@ -266,7 +287,7 @@
     cancelFlight('cancelled');
     if (steerFn) { steerFn = null; PILOT.emit('steer:cancel', { reason: 'flyTo' }); }   // one camera owner: a flight ends a follow (SatNav) instead of it steering away on arrival
     var c = camLL(), dkm = PILOT.dist(c.lat, c.lon, lat, lon) / 1000;
-    var sd = o.dist == null ? 800 : Math.max(0, +o.dist || 0), agl = clamp(o.alt == null ? 230 : +o.alt || 0, 15, 6000);
+    var sd = o.dist == null ? 800 : Math.max(0, +o.dist || 0), agl = clamp(o.alt == null ? 230 : +o.alt || 0, 15, MAXALT);
     var hdg = o.hdg != null ? +o.hdg : (dkm > 0.05 ? PILOT.bearing(c.lat, c.lon, lat, lon) : c.hdg);
     // facing the target from here: stand off at most half the way, so "Fly here" on a near point never ends behind the camera (flying backwards, away from it)
     if (o.hdg == null && !o._swoop && dkm > 0.05) sd = Math.min(sd, dkm * 500);
@@ -291,8 +312,11 @@
         placeCam(s0[0], s0[1], end.z + 1170, end.yaw - 0.5, -0.6);
       }
       flight.dyaw = turn(flight.from.yaw, end.yaw);
-      if (arc) { flight.s = 3 + 2.2 * Math.log(Math.max(1, dkm)) / Math.LN2; flight.peak = Math.min(12000, 400 + dkm * 60); flight.cy = PILOT.bearing(c.lat, c.lon, end.lat, end.lon) * RAD; }
+      if (arc) { flight.s = 3 + 2.2 * Math.log(Math.max(1, dkm)) / Math.LN2; flight.peak = Math.min(PILOT.maxAlt || 12000, 400 + dkm * 60); flight.cy = PILOT.bearing(c.lat, c.lon, end.lat, end.lon) * RAD; }
       else flight.s = o._swoop ? 3.2 : clamp(2.2 + dkm * 0.6, 2.2, 5);
+      if (o.duration != null && isFinite(o.duration) && o.duration > 0) flight.s = clamp(+o.duration, 0.3, 60);   // caller-set flight time in seconds (ZOOMOUT + HYPERJUMP, one clamp)
+      if (arc && o.peak != null && isFinite(o.peak)) flight.peak = clamp(+o.peak, 0, PILOT.maxAlt || 12000);   // HYPERJUMP: caller-set arc height (metres)
+      zoomT = null;
       cam.speed = 0; cruise = 0;
     });
     p.catch(noop);
@@ -309,7 +333,14 @@
       yaw = u < 0.15 ? a.yaw + turn(a.yaw, f.cy) * ease(u / 0.15) : u < 0.75 ? f.cy : f.cy + turn(f.cy, e.yaw) * ease((u - 0.75) / 0.25);
       pitch = u < 0.2 ? a.pitch + (-0.75 - a.pitch) * ease(u / 0.2) : u < 0.8 ? -0.75 : -0.75 + (e.pitch + 0.75) * ease((u - 0.8) / 0.2);
       imgPause = u > 0.15 && u < 0.85;
-    } else { yaw = a.yaw + f.dyaw * k; pitch = a.pitch + (e.pitch - a.pitch) * k; }
+    } else {
+      yaw = a.yaw + f.dyaw * k; pitch = a.pitch + (e.pitch - a.pitch) * k;
+      var z0 = Math.max(15, a.z), z1 = Math.max(15, e.z);
+      if (z1 / z0 > 6 || z0 / z1 > 6) {   // ZOOMOUT: constant zoom rate, and the ground moves when the view is high
+        z = Math.exp(Math.log(z0) + (Math.log(z1) - Math.log(z0)) * k);
+        var kh = (z - z0) / (z1 - z0); la = a.lat + (e.lat - a.lat) * kh; lo = a.lon + (e.lon - a.lon) * kh;
+      }
+    }
     placeCam(la, lo, z, yaw, pitch);
     cam.speed = rdt > 0 ? Math.hypot(cam.x - px, cam.y - py) / rdt : 0;
     if (u >= 1) { flight = null; imgPause = false; cam.speed = 0; arrive(f.info); f.resolve(f.info); }
@@ -327,6 +358,7 @@
     return flyTo(P.lat, P.lon, { hdg: Math.atan2(dir[0], dir[1]) / RAD, dist: 800, alt: 230, pitch: -0.26, label: P.name, source: 'place', id: idx, instant: instant, _swoop: first });
   }
   PILOT.flyTo = flyTo;
+  PILOT.flyCaps = { duration: true, peak: true };   // flyTo honours o.duration and o.peak (HYPERJUMP)
   PILOT.flyToPlace = function (i, opts) { return flyToPlace(+i || 0, opts && opts.instant); };
   PILOT.places = function () { return DATA ? DATA.places : []; };
   PILOT.stop = function () { cancelFlight('cancelled'); if (steerFn) { steerFn = null; PILOT.emit('steer:cancel', { reason: 'stop' }); } cam.speed = 0; cruise = 0; };
@@ -636,7 +668,7 @@
 
   // ---- draw
   function resize() {
-    var dpr = Math.min(W.devicePixelRatio || 1, 2);
+    var dpr = Math.min(W.devicePixelRatio || 1, PILOT.dprCap > 0 ? Math.min(2, PILOT.dprCap) : 2);   // PERF: governor sets PILOT.dprCap
     Wd = cv.clientWidth; Ht = cv.clientHeight;
     cv.width = Math.round(Wd * dpr); cv.height = Math.round(Ht * dpr);
     cx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -681,8 +713,8 @@
     if (NO_NET || lastMissing || !satOK) drawGrid(g, v);
     if (NO_NET) return;
     var agl = Math.max(1, v.cam.agl), missing = 0, L = { f: frameNo, x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity, rects: [] };
-    var z = clamp(15 - Math.round(Math.log(Math.max(1, agl / 450)) / Math.LN2), 10, 15);
-    var ahead = clamp(agl / Math.tan(Math.max(0.12, -cam.pitch)), 300, 30000) * 0.6;
+    var z = clamp(15 - Math.round(Math.log(Math.max(1, agl / 450)) / Math.LN2), agl > 20000 ? 5 : 10, 15);   // ZOOMOUT: z5 at the top
+    var ahead = clamp(agl / Math.tan(Math.max(0.12, -cam.pitch)), 300, Math.max(30000, agl * 1.5)) * 0.6;
     var ll = toLL(cam.x + Math.sin(cam.yaw) * ahead, cam.y + Math.cos(cam.yaw) * ahead), t = tileXY(ll[0], ll[1], z), tx = Math.floor(t[0]), ty = Math.floor(t[1]);
     var flat = agl > 3000, R = Wd < 600 ? (z < 15 ? 2 : 1) : 2, N = flat ? 3 : Wd < 600 ? 4 : 6;
     var hz = function (X, Y) { return flat ? 0 : ground(X, Y); };
@@ -795,6 +827,7 @@
     return lavoid;
   }
   function labelCap(v) {
+    if (PILOT.budget && PILOT.budget.labelCap) return PILOT.budget.labelCap(v);   // PERF: one phone budget (pilot-budget.js)
     var phone = Math.min(v.w, v.h) < 600, base = phone ? 8 : v.w < 1100 ? 14 : 22, k = [1, 0.75, 0.5, 0.35][Math.min(3, v.lod || 0)];
     return Math.max(phone ? 3 : 4, Math.round(base * k));
   }
@@ -843,9 +876,12 @@
   }
   W.addEventListener('resize', function () { lstyle = null; lavoidAt = -1e9; });
 
+  // ZOOMOUT: layers that are fine at any height (wire ground layers say coversGrid: pilot-horizon.js)
+  var WIDE_OK = { 'modes-fade': 1, 'goto-mark': 1, 'dark-ground': 1 };
   function drawLayers(now) {
     for (var i = 0; i < layers.length; i++) {
       var l = layers[i]; if (l.visible === false || !l.draw) continue;
+      if (view.lod >= 4 && !l.wide && !l.coversGrid && !(l.maxLod >= view.lod) && !WIDE_OK[l.id]) continue;   // ZOOMOUT level of detail
       var t = performance.now(); cx.save();
       try { l.draw(cx, view, now); } catch (e) { warnOnce('layer ' + l.id, e); }
       cx.restore(); l._ms = l._ms * 0.9 + (performance.now() - t) * 0.1;
@@ -863,6 +899,7 @@
     else {
       if (steerFn) steerStep(dt);
       var vmax = steerFn ? FASTV[3] : FASTV[fast];
+      if (agl0 > 5000) vmax = Math.max(vmax, agl0 * 0.5);   // ZOOMOUT: the ground keeps moving at a readable rate high up
       cam.yaw += input.yaw * dt * 0.9;
       cam.pitch = clamp(cam.pitch + input.pitch * dt * 0.7, -1.45, 0.3);
       if (input.thr) { cam.speed = clamp(cam.speed + input.thr * dt * Math.max(30, vmax * 0.25), 0, vmax); cruise = cam.speed; }
@@ -871,15 +908,24 @@
         if (Math.abs(dv) < 80 * dt) dv = clamp(df, -80 * dt, 80 * dt);
         cam.speed += clamp(dv, -amax * 1.5, amax); }
       cam.x += Math.sin(cam.yaw) * cam.speed * dt; cam.y += Math.cos(cam.yaw) * cam.speed * dt;
-      cam.z += input.lift * dt * (80 + Math.max(0, agl0) * 0.4);
-      if (input.lift) settle = false;
+      cam.z += input.lift * dt * (80 + Math.max(0, agl0) * 0.6);
+      if (input.lift) { settle = false; zoomT = null; }
+      if (zoomT != null) {   // ZOOMOUT: ease the height above ground to zoomT on a log scale
+        var za = Math.max(15, agl0), zn = Math.exp(Math.log(za) + (Math.log(zoomT) - Math.log(za)) * Math.min(1, dt * 3.2));
+        cam.z += zn - za; settle = false; if (Math.abs(Math.log(zoomT / zn)) < 0.004) zoomT = null;
+      }
       var g = ground(cam.x, cam.y), agl = cam.z - g;
       if (cam.speed > 160 && !steerFn) { var floor = cam.speed * 2.5; if (agl < floor) cam.z += (g + floor - cam.z) * Math.min(1, dt * 0.8); settle = false; }   // FAST climbs so the ground stays readable
       else if (settle) { var tz = g + 400; if (cam.z > tz + 5) cam.z += (tz - cam.z) * Math.min(1, dt * 0.5); else settle = false; }
-      cam.z = clamp(cam.z, g + 15, 14000);
+      cam.z = clamp(cam.z, g + 15, g + MAXALT);
+      if (agl > 30000 && !(down && down.moved)) {   // ZOOMOUT: high up the camera tips toward the ground (still slightly 3D)
+        var pm = 0.3 - 1.55 * clamp(Math.log(agl / 30000) / Math.LN10, 0, 1);
+        if (cam.pitch > pm) cam.pitch += (pm - cam.pitch) * Math.min(1, dt * 1.6);
+      }
     }
-    if (Math.hypot(cam.x, cam.y) > 20000) { var ll = toLL(cam.x, cam.y); setOrigin(ll[0], ll[1]); }   // floating origin follows the camera
-    var fk = REDUCED ? 1 : 1 - 0.16 * Math.min(1, Math.sqrt(cam.speed / 2500)); fovK += (fk - fovK) * Math.min(1, raw * 2); F = Fbase * fovK;
+    if (Math.hypot(cam.x, cam.y) > Math.max(20000, agl0 * 0.05)) { var ll = toLL(cam.x, cam.y); setOrigin(ll[0], ll[1]); }   // floating origin follows the camera
+    var fk = REDUCED ? 1 : 1 - 0.16 * Math.min(1, Math.sqrt(cam.speed / 2500)); fovK += (fk - fovK) * Math.min(1, raw * 2);
+    hiK = 1 - 0.28 * clamp((cam.z - ground(cam.x, cam.y) - 100000) / 600000, 0, 1); F = Fbase * fovK * hiK;   // ZOOMOUT: wider near the top
     setBasis(); view = makeView();
     PILOT.emit('frame', { dt: dt, now: now });
     cx.clearRect(0, 0, Wd, Ht);
@@ -905,7 +951,7 @@
     if (!r) { steerFn = null; PILOT.emit('steer:cancel', { reason: 'ended' }); return; }
     if (r.hdg != null && isFinite(r.hdg)) { var dy = turn(cam.yaw, +r.hdg * RAD), cap = (0.5 + Math.min(1, cam.speed / 400)) * dt; cam.yaw += clamp(dy, -cap, cap); }
     if (r.speed != null && isFinite(r.speed)) cruise = clamp(+r.speed, 0, FASTV[3]);
-    if (r.agl != null && isFinite(r.agl)) { var tz = ground(cam.x, cam.y) + clamp(+r.agl, 15, 12000); cam.z += (tz - cam.z) * Math.min(1, dt * 0.8); }
+    if (r.agl != null && isFinite(r.agl)) { var tz = ground(cam.x, cam.y) + clamp(+r.agl, 15, MAXALT); cam.z += (tz - cam.z) * Math.min(1, dt * 0.8); }
     if (r.pitch != null && isFinite(r.pitch)) cam.pitch += (clamp(+r.pitch, -1.45, 0.3) - cam.pitch) * Math.min(1, dt * 2);
   }
 
@@ -1016,7 +1062,7 @@
     var b = basis, a = (sx - Wd / 2) / F, c = (Ht / 2 - sy) / F;
     var d = [b.r[0] * a + b.up[0] * c + b.fw[0], b.r[1] * a + b.up[1] * c + b.fw[1], b.up[2] * c + b.fw[2]];
     if (d[2] >= -1e-4) return null;
-    var gz = ground(cam.x, cam.y), t = (gz - cam.z) / d[2]; if (t <= 0 || t > 400000) return null;
+    var gz = ground(cam.x, cam.y), t = (gz - cam.z) / d[2]; if (t <= 0 || t > 4000000) return null;
     gz = ground(cam.x + d[0] * t, cam.y + d[1] * t); t = Math.max(0, (gz - cam.z) / d[2]);
     return toLL(cam.x + d[0] * t, cam.y + d[1] * t);
   }
@@ -1024,6 +1070,7 @@
     if (!view) return;
     for (var i = layers.length - 1; i >= 0; i--) {
       var l = layers[i], r = null; if (l.visible === false || !l.pick) continue;
+      if (view.lod >= 4 && !l.wide && !(l.maxLod >= view.lod)) continue;   // ZOOMOUT: no picks from layers not drawn
       try { r = l.pick(sx, sy, view); } catch (e) { warnOnce('layer ' + l.id + ' pick', e); }
       if (r) { showCard({ title: r.title, html: r.html, lat: r.lat, lon: r.lon, cap: r.cap || String(l.title || l.id).toUpperCase(), id: r.id }); PILOT.emit('pick', { layer: l.id, item: r }); return; }
     }
@@ -1043,7 +1090,38 @@
     down = null;
   });
   cv.addEventListener('pointercancel', function () { down = null; });
-  cv.addEventListener('wheel', function (e) { cam.speed = cruise = clamp(cam.speed - e.deltaY * 0.05 * Math.max(1, FASTV[fast] / 140), 0, FASTV[fast]); userTook(); e.preventDefault(); }, { passive: false });
+  cv.addEventListener('wheel', function (e) {
+    if (e.ctrlKey || e.metaKey) { zoomBy(Math.exp(clamp(e.deltaY, -120, 120) * 0.012)); e.preventDefault(); return; }   // ZOOMOUT: pinch / Ctrl+wheel = height
+    var vm = Math.max(FASTV[fast], (cam.z - ground(cam.x, cam.y)) * 0.5);
+    cam.speed = cruise = clamp(cam.speed - e.deltaY * 0.05 * Math.max(1, vm / 140), 0, vm); userTook(); e.preventDefault(); }, { passive: false });
+  // ---- ZOOMOUT (APOGEE-71): height zoom. zoomBy(f) multiplies the target height above ground (f > 1 climbs);
+  // pushing past ~400 km asks for the whole network (PILOT.overview, from pilot-zoomout.js) once per gesture.
+  var zoomOver = 0;
+  function zoomBy(f) {
+    if (!(f > 0) || !isFinite(f)) return null;
+    if (f >= 1 && flight && flight.info && flight.info.source === 'overview') return null;   // already on the way up
+    if (flight) cancelFlight('cancelled'); if (steerFn) { steerFn = null; PILOT.emit('steer:cancel', {}); }
+    var a = zoomT != null ? zoomT : Math.max(15, cam.z - ground(cam.x, cam.y));
+    zoomT = clamp(a * f, 40, MAXALT); cruise = Math.min(cruise, Math.max(FASTV[fast], zoomT * 0.5));
+    if (REDUCED) { cam.z = ground(cam.x, cam.y) + zoomT; zoomT = null; }
+    var t = zoomT != null ? zoomT : cam.z - ground(cam.x, cam.y);
+    if (f > 1 && t > 400000 && typeof PILOT.overview === 'function' && performance.now() - zoomOver > 1500) { zoomOver = performance.now(); PILOT.overview(); }
+    PILOT.emit('zoom', { target: t });
+    return t;
+  }
+  PILOT.zoomBy = zoomBy;
+  PILOT.maxAlt = MAXALT;
+  // two-finger pinch on the view: fingers together = climb, apart = descend; a one-finger drag still looks round
+  var pinch = { ids: {}, d: 0 };
+  function pinchDist() { var k = Object.keys(pinch.ids); if (k.length < 2) return 0; var a = pinch.ids[k[0]], b = pinch.ids[k[1]]; return Math.hypot(a[0] - b[0], a[1] - b[1]); }
+  cv.addEventListener('pointerdown', function (e) { if (e.pointerType === 'mouse') return; pinch.ids[e.pointerId] = [e.clientX, e.clientY]; if (Object.keys(pinch.ids).length === 2) { pinch.d = pinchDist(); down = null; } });
+  cv.addEventListener('pointermove', function (e) {
+    if (!pinch.ids[e.pointerId]) return; pinch.ids[e.pointerId] = [e.clientX, e.clientY];
+    if (Object.keys(pinch.ids).length < 2 || !pinch.d) return;
+    var d = pinchDist(); if (d > 4 && Math.abs(d - pinch.d) > 2) { zoomBy(Math.pow(pinch.d / d, 1.6)); pinch.d = d; }
+  });
+  ['pointerup', 'pointercancel'].forEach(function (n) { cv.addEventListener(n, function (e) { delete pinch.ids[e.pointerId]; if (Object.keys(pinch.ids).length < 2) pinch.d = 0; }); });
+  cv.style.touchAction = 'none';
 
   // ---- touch flight: theme/pilot-stick.js owns #joy (SPEC.md section 13) and feeds these channels through PILOT.stickInput
   var stick = { x: 0, thr: 0 }, btnState = { thr: 0, lift: 0 };
@@ -1080,7 +1158,8 @@
   PILOT.debug = function () {
     return { fps: Math.round(fps), layers: layers.map(function (l) { return { id: l.id, ms: Math.round((l._ms || 0) * 1000) / 1000, visible: l.visible !== false }; }),
              origin: [lat0, lon0], fast: fast, mode: mode, streaks: streaks, tiles: nTiles, imgPause: imgPause, demPause: demPause,
-             flight: flight ? { arc: flight.arc, u: Math.min(1, flight.el / flight.s), s: flight.s } : null, ready: isReady };
+             flight: flight ? { arc: flight.arc, u: Math.min(1, flight.el / flight.s), s: flight.s } : null, ready: isReady,
+             lod: view ? view.lod : null, zoomT: zoomT, hiK: hiK };
   };
 
   // ---- start: #at=lat,lon[,alt] or the place for ?file=ID, #sec=N&block=B, #place=I

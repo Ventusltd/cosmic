@@ -1,0 +1,21 @@
+/* Drone View ARRIVAL (TMINUS-05): the see-through "LiDAR in 5" pill under the HUD strip, and the Drone View ground row in VIEW.
+   Glass like the HUD strip (pilot.css .hud-strip: --ga-glass, blur, halo); 44 px tap targets; no motion of any kind. */
+.p-arrival { position: fixed; z-index: 6; top: calc(var(--p-top, 0px) + 50px); right: calc(8px + var(--p-r, 0px));
+  display: flex; align-items: center; gap: 4px; max-width: min(70vw, 320px); padding: 0 0 0 10px; border-radius: 8px;
+  background: var(--ga-glass, rgba(4, 10, 14, .16)); box-shadow: 0 0 0 1px rgba(156, 219, 255, .22);
+  -webkit-backdrop-filter: blur(8px) saturate(.6); backdrop-filter: blur(8px) saturate(.6);
+  color: #e4f7f7; text-shadow: var(--ga-halo, 0 0 3px #000, 0 1px 2px #000); font: 600 var(--ga-fs-chrome, 12px)/1.2 var(--ga-mono, ui-monospace, monospace);
+  pointer-events: auto; }
+.p-arrival[hidden] { display: none; }
+.p-arrival:not(.p-arrival-count) { padding: 8px 10px; pointer-events: none; }
+.p-arrival-t { white-space: nowrap; font-variant-numeric: tabular-nums; letter-spacing: .02em; }
+.p-arrival[data-phase="unknown"] .p-arrival-t { color: var(--ga-warn, #ffcf5a); }
+.p-arrival-b { min-width: 44px; min-height: 44px; padding: 0 8px; border: 0; border-radius: 8px; background: transparent; color: inherit;
+  font: inherit; text-shadow: inherit; cursor: pointer; }
+.p-arrival-b[hidden] { display: none; }
+.p-arrival-b:hover { background: rgba(156, 219, 255, .12); }
+.p-arrival-views { display: flex; gap: 4px; margin: 0 0 4px; }
+.p-arrival-v { flex: 1; min-height: 44px; border: 1px solid #367078; border-radius: 6px; background: #081820ed; color: #e4f7f7;
+  font: 600 var(--ga-fs-chrome, 12px)/1 var(--ga-mono, ui-monospace, monospace); cursor: pointer; }
+.p-arrival-v[aria-checked="true"] { background: #12404a; border-color: #9cdbff; }
+.p-arrival-v[aria-checked="true"]::after { content: ' \2022'; }

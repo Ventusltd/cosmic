@@ -22,6 +22,7 @@ ALL_JS = [PILOT_JS] + MOD_JS
 # Every external host the Pilot page may contact, with why. A new host must be reviewed and added here.
 ALLOWED_HOSTS = {
     'server.arcgisonline.com': 'Esri World Imagery (SAT mode)',
+    'doi.org': 'citation in a comment only (WMM2025 report, vendored SatNav compass); never fetched',
     's3.amazonaws.com': 'AWS Terrain Tiles (elevation)',
     'api.postcodes.io': 'postcode / place search (GridAtlas geocoder lane 1)',
     'nominatim.openstreetmap.org': 'address search (GridAtlas geocoder lane 2)',

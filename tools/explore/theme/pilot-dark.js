@@ -403,6 +403,8 @@ const finite = h => (Number.isFinite(h) ? h : 0);
     if (now - S.focusT > 500) { S.focusT = now; lastFocus = focusObject(); P.emit('dark:focus', lastFocus); }
   });
   P.on('origin', function () { wire.key = ''; });
+  P.on('ground:changed', function () { wire.key = ''; });   // ARRIVAL (TMINUS-05): LiDAR fading in or out re-drapes the wire
+  P.on('lidar:tile', function () { wire.key = ''; });
 
   // ---- S10 UI: the DARK pill (GridAtlas dock style) + focus radius chips + ground choice (+ Effects if present)
   var esc = P.esc || function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); };

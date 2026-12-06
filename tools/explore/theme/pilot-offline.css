@@ -1,0 +1,30 @@
+/* Drone View: Make available offline panel (Grid Highway lane OFFLINE, HANGAR-33). Lives inside the one sheet; uses
+   the shared --ga-* tokens from pilot.css with fallbacks. Apache-2.0. */
+.p-off { display: grid; gap: 10px; font: 13px/1.4 var(--ga-mono, ui-monospace, monospace); color: var(--ga-text, #e8fbff); }
+.p-off p { margin: 0; }
+.p-off-lead { color: var(--ga-text, #e8fbff); }
+.p-off-st { display: grid; gap: 4px; margin: 0; }
+.p-off-st > div { display: flex; gap: 8px; justify-content: space-between; border-bottom: 1px solid var(--ga-rule, rgba(127, 227, 208, .18)); padding: 4px 0; }
+.p-off-st dt { color: var(--ga-dim, #9fb7bd); letter-spacing: .06em; text-transform: uppercase; font-size: 11px; }
+.p-off-st dd { margin: 0; text-align: right; }
+.p-off-reg { border: 1px solid var(--ga-rule, rgba(127, 227, 208, .18)); border-radius: 8px; padding: 6px 10px 8px; margin: 0; }
+.p-off-reg legend { padding: 0 4px; font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--ga-dim, #9fb7bd); }
+.p-off-radii { display: flex; flex-wrap: wrap; gap: 6px 14px; }
+.p-off-radii label, .p-off-lidar { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; cursor: pointer; }
+.p-off-lidar { display: flex; }
+.p-off-size, .p-off-msg { color: var(--ga-dim, #9fb7bd); min-height: 1.4em; }
+.p-off-acts { display: flex; gap: 8px; flex-wrap: wrap; }
+.p-off-btn { min-height: 44px; padding: 0 14px; border-radius: 8px; cursor: pointer; touch-action: manipulation;
+  font: 600 13px/1 var(--ga-mono, ui-monospace, monospace); letter-spacing: .04em; color: var(--ga-text, #e8fbff);
+  background: rgba(4, 10, 13, .4); border: 1px solid var(--ga-edge, rgba(127, 227, 208, .38)); }
+.p-off-go { color: #000; background: var(--ga-layers-text, #7fe3d0); border-color: #fff; }
+.p-off-btn:disabled { opacity: .5; cursor: not-allowed; }
+.p-off-btn:focus-visible { outline: 2px solid var(--ga-ring-in, #fff); outline-offset: 2px; }
+.p-off-btn[hidden], .p-off-prog[hidden] { display: none; }
+.p-off-rm { justify-self: start; border-color: rgba(255, 120, 120, .6); }
+.p-off-prog { width: 100%; height: 8px; accent-color: var(--ga-layers-text, #7fe3d0); }
+.p-off-groups { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.p-off-groups li { display: flex; justify-content: space-between; gap: 10px; padding: 3px 0; border-bottom: 1px dotted var(--ga-rule, rgba(127, 227, 208, .18)); }
+.p-off-groups b { font-weight: 500; text-align: right; }
+.p-off-dim { color: var(--ga-dim, #9fb7bd); font-size: 12px; }
+@media (prefers-reduced-motion: reduce) { .p-off-prog { transition: none; } }

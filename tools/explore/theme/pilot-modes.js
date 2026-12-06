@@ -85,7 +85,7 @@
     var eff = Math.max(100, (agl || 0) / down);
     var z = Math.round(16 - Math.log(eff / 100) / Math.LN2);
     if (fastLevel >= 2 || (flying && agl > 3000)) z -= 1;
-    return Math.max(9, Math.min(zmax || 18, z));
+    return Math.max(agl > 20000 ? 4 : 9, Math.min(zmax || 18, z));   // ZOOMOUT: z4 at the top
   }
 
   // ---- S04: draw an image region onto a projected ground mesh (affine triangles)
@@ -177,7 +177,7 @@
       if (PILOT.offline || S.dead) { drawGrid(g, v, name === 'street'); g.restore(); drawn = 0; return; }
       var c = v.cam, phone = v.w < 600, z = zoomFor(c.agl, c.pitch, s.zmax), N = phone ? 4 : 6, R = phone ? 1 : 2;
       // look point: where the view axis meets the ground (bounded), so the sharp block sits where the eye is
-      var down = Math.max(0.12, Math.sin(-c.pitch)), reach = Math.min(4000, Math.max(0, c.agl) / down * 0.8);
+      var down = Math.max(0.12, Math.sin(-c.pitch)), reach = Math.min(c.agl > 20000 ? c.agl * 1.5 : 4000, Math.max(0, c.agl) / down * 0.8);
       var hr = c.hdg * Math.PI / 180, lat = c.lat + Math.cos(hr) * reach / 111320, lon = c.lon + Math.sin(hr) * reach / (111320 * Math.cos(c.lat * Math.PI / 180));
       var cnt = 0;
       var t = tileXY(lat, lon, z), tx = Math.floor(t[0]), ty = Math.floor(t[1]);
@@ -186,7 +186,7 @@
       list.sort(function (p, q) { return p[2] - q[2]; });   // nearest first, so requests start where the eye is
       list.forEach(function (q) { getTile(name, z, q[0], q[1], true); });   // request the sharp block before the backdrop
       // backdrop: a coarse 3x3 block three levels up so the far field and the horizon are never empty
-      var zb = Math.max(6, z - 3), tb = tileXY(lat, lon, zb), bx = Math.floor(tb[0]), by = Math.floor(tb[1]);
+      var zb = Math.max(3, z - 3), tb = tileXY(lat, lon, zb), bx = Math.floor(tb[0]), by = Math.floor(tb[1]);
       for (var yy = by - 1; yy <= by + 1; yy++) for (var xx = bx - 1; xx <= bx + 1; xx++) {
         var tb2 = getTile(name, zb, xx, yy, true); if (tb2 && tb2.ok) drawTile(g, v, zb, xx, yy, tb2.im, 0, 0, 256, 2, false);
       }

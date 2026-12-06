@@ -171,7 +171,7 @@ Resolution failures emit no event (the Promise rejection is the signal).
 - Drone View -> GridAtlas: `https://gridatlas.globalgrid2050.com/?latitude=..&longitude=..&zoom=..&alt=..&node=..&layers=..&mode=highway&source_app=pilot`
 
 UI: one control each side, no new clutter. Drone View: in VIEW, "Open in GridAtlas (2D)". GridAtlas: in the Highway
-preview control, "Fly in Drone View (3D)". Both open in the same tab (`location.assign`), so Back returns. On load, each
+preview control, "Open in Drone View (3D)". Both open in the same tab (`location.assign`), so Back returns. On load, each
 app reads params with `decodeParams(location.search)`, applies `layers`/`mode`, then `navigate(node || {lat, lon},
 {source:'handoff', speed:'hyper', updateUrl:true})`. Round trip A -> B -> A lands within 1 m and the same zoom/alt.
 Local and test builds pass `base` (e.g. `http://localhost:8000/pilot.html`).

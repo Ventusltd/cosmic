@@ -219,7 +219,7 @@ Drone View -> GridAtlas
 <GridAtlas base>?latitude=51.56&longitude=-2.47&zoom=12&alt=4100&node=sub%3Airon-acton-400&layers=all&mode=highway&source_app=pilot
 ```
 
-- Each side gets one control and no extra clutter. In Drone View it is **VIEW → "Open in GridAtlas (2D)"**. In GridAtlas it is the Highway preview control, **"Fly in Drone View (3D)"**. Both open in the same tab, so Back returns you.
+- Each side gets one control and no extra clutter. In Drone View it is **VIEW → "Open in GridAtlas (2D)"**. In GridAtlas it is the Highway preview control, **"Open in Drone View (3D)"**. Both open in the same tab, so Back returns you.
 - On load, each app decodes the params, applies `layers` and `mode`, then calls `navigate(node || {lat, lon}, { source: 'handoff', speed: 'hyper', updateUrl: true })`.
 - A round trip A → B → A lands within 1 m, at the same zoom or altitude.
 - Local and test builds pass `base`, for example `GRIDNAV.handoffUrl('pilot', state, 'http://localhost:8000/pilot.html')`.

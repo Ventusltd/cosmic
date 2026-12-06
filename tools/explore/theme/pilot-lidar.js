@@ -11,7 +11,11 @@
    - Credits: "Contains Environment Agency information (c) Environment Agency and/or database right, OGL v3".
    Activation: needs the core hook PILOT.groundSource(fn) so the drape uses the heights (requested from W01 through
    CAPSTAN-41). Without the hook it stays idle and fetches nothing unless ?lidar=1. ?lidar=0 turns it off;
-   ?lidar=<url of index.json> points it elsewhere. ?offline=1: never fetches. Plain script, no libraries. */
+   ?lidar=<url of index.json> points it elsewhere. ?offline=1: never fetches. Plain script, no libraries.
+   Arrival gate (Grid Highway lane ARRIVAL, TMINUS-05): gated by default (set PILOT.lidarGated = false before ready for the old
+   auto-start with the core hook), so nothing streams on load; pilot-arrival.js drives it. That module asks covers(lat, lon) (index only, a few kB), then resume() + gain 0 -> 1 after its
+   5 s countdown, and suspend() on every departure (queue dropped, nothing more fetched; decoded blocks stay in memory).
+   ?lidar=1 still forces the old always-on behaviour. */
 (function () {
   'use strict';
   if (!window.PILOT) return;
@@ -83,6 +87,7 @@
   var index = null, squares = [], cache = new Map(), queue = [], active = 0, started = false, enabled = false;
   var bwSamples = 0, bwEwma = 0, lastZ = 0, want = [], usedZ = 0, stats = { fetched: 0, bytes: 0, errors: 0, cacheHits: 0 };
   var cv = null, cg = null, swCache = null, putCount = 0;
+  var gain = 1, hooked = false, idxP = null;      // ARRIVAL: blend gain (0 = AWS only, 1 = full LiDAR); one hook; one index fetch
 
   function sqFor(lat, lon) {
     for (var i = 0; i < squares.length; i++) {
@@ -132,8 +137,9 @@
     return null;
   }
   function blend(lat, lon, base) {
+    if (!(gain > 0)) return null;
     var r = height(lat, lon); if (!r) return null;
-    base = +base || 0; return base + r.w * (r.h - base);
+    base = +base || 0; return base + gain * r.w * (r.h - base);
   }
 
   // ---------- loading ----------
@@ -225,7 +231,8 @@
   function setCredit(on) { if (on !== creditOn) { creditOn = on; P.credit('lidar', on ? CREDIT : null); } }
 
   function loadIndex() {
-    return fetch(INDEX_URL, { mode: 'cors', credentials: 'omit' }).then(function (r) {
+    if (idxP) return idxP;
+    idxP = fetch(INDEX_URL, { mode: 'cors', credentials: 'omit' }).then(function (r) {
       if (!r.ok) throw new Error('HTTP ' + r.status); return r.json();
     }).then(function (j) {
       index = j;
@@ -238,30 +245,54 @@
       });
       P.emit('lidar:index', { squares: squares.map(function (s) { return s.id; }) });
     });
+    idxP.catch(function () { idxP = null; index = null; });   // a later call may try again
+    return idxP;
+  }
+  function hook() {
+    if (hooked) return; hooked = true;
+    try { if (W.caches && W.isSecureContext) W.caches.open(CACHE_NAME).then(function (c) { swCache = c; }, function () {}); } catch (e) {}
+    if (typeof P.groundSource === 'function') P.groundSource(function (lat, lon, base) { return blend(lat, lon, base); });
+    P.onFrame(function () { var t = Date.now(); if (t - (start.t || 0) > 250) { start.t = t; update(); } });
+  }
+  // ARRIVAL gate: true = tiles listed for this point, false = none listed, null = unknown (offline, off, or no index)
+  function covers(lat, lon) {
+    if (OFF) return Promise.resolve(null);
+    return loadIndex().then(function () { return sqFor(+lat, +lon) ? true : false; }, function () { return null; });
+  }
+  function resume() {
+    if (OFF) return Promise.resolve(false);
+    return loadIndex().then(function () { hook(); started = true; enabled = true; update(); return true; },
+                            function () { enabled = false; return false; });
+  }
+  function suspend() {
+    enabled = false; want = []; queue = []; usedZ = 0; gain = 0; setCredit(false);
+    P.emit('ground:changed', { by: 'lidar' });
+  }
+  function setGain(g) {
+    g = clamp(+g || 0, 0, 1); if (g === gain) return gain;
+    gain = g; P.emit('ground:changed', { by: 'lidar' }); return gain;
   }
 
   function start() {
     if (started || OFF) return started;
-    started = true; enabled = true;
-    try { if (W.caches && W.isSecureContext) W.caches.open(CACHE_NAME).then(function (c) { swCache = c; }, function () {}); } catch (e) {}
-    loadIndex().then(function () {
-      if (typeof P.groundSource === 'function') P.groundSource(function (lat, lon, base) { return blend(lat, lon, base); });
-      P.onFrame(function () { var t = Date.now(); if (t - (start.t || 0) > 250) { start.t = t; update(); } });
-      update();
-    }).catch(function () { enabled = false; index = null; });   // no index (not built yet): stay quiet, AWS as before
+    started = true; enabled = true; gain = 1;
+    loadIndex().then(function () { hook(); update(); })
+      .catch(function () { enabled = false; index = null; });   // no index (not built yet): stay quiet, AWS as before
     return true;
   }
 
   P.lidar = {
     CREDIT: CREDIT, tileXY: tileXY, tileMetres: tileMetres, decode: decode, pickZoom: pickZoom, ringFor: ringFor,
     height: height, blend: blend, start: start,
+    covers: covers, resume: resume, suspend: suspend, gain: function (g) { return arguments.length ? setGain(g) : gain; },
+    forced: FORCE, off: OFF,
     ground: function (lat, lon) {   // with the core hook PILOT.ground already includes LiDAR
       var b = P.ground(lat, lon); if (typeof P.groundSource === 'function') return b;
       var v = blend(lat, lon, b); return v == null ? b : v;
     },
     status: function () {
       var loaded = 0; cache.forEach(function (v) { if (v.h) loaded++; });
-      return { enabled: enabled, hooked: typeof P.groundSource === 'function', index: INDEX_URL,
+      return { enabled: enabled, hooked: typeof P.groundSource === 'function', index: INDEX_URL, gain: gain,
                squares: squares.map(function (s) { return s.id; }), zoom: lastZ, used: usedZ, want: want.slice(),
                loaded: loaded, queued: queue.length, active: active, bps: Math.round(bps()), bwSamples: bwSamples,
                fetched: stats.fetched, bytes: stats.bytes, errors: stats.errors, cacheHits: stats.cacheHits, credit: creditOn };
@@ -269,5 +300,5 @@
     _cache: cache
   };
 
-  if (!OFF && (FORCE || typeof P.groundSource === 'function')) P.ready(start);
+  if (!OFF && (FORCE || typeof P.groundSource === 'function')) P.ready(function () { if (FORCE || P.lidarGated === false) start(); });   // gated by default: pilot-arrival.js resumes it
 })();
