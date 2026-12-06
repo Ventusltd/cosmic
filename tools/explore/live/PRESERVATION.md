@@ -1,0 +1,6 @@
+# Drone View release protection — candidate, 6 December 2026
+
+Historical visual references: September simulator 202609282123; October 202610290235; Cosmic 31af5841da1f7dd5e717a6a8eb218587fe9ea39f. Last confirmed deployed train 4: ac0be44a666d641c92fd17a1b30fe59d5a746c8b (Actions 47711739419). Do not equate main with production.
+GridAtlas reference: atlas/README.md and atlas/current.json (immutable shell, ordered SHA-256 cartridges, separate mutable release pointer).
+This branch restores existing N4, not a second renderer. Before promotion compare pinned baseline and candidate at identical coordinates, altitude, heading, pitch and mobile dimensions, including Abham at 294 m and Thorpe Marsh; capture time series, check overhead-only rules and all voltage toggles. Preserve earlier tests; report all skips. A2's recording harness is not yet in main; do not claim its checks ran if missing. No actual-device acceptance implied.
+Next step: versioned Drone View artifacts with immutable asset manifest (SHA-256), explicit current pointer, previous pointer and rollback exercise; freeze promotions until a candidate passes. Grid Explorer dated versions remain immutable; test new candidate separately, never edit September/October in place. The CI gate proposed here is a first layer, not the full immutable composer.
