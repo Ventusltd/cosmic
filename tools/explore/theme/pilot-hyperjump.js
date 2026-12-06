@@ -29,7 +29,14 @@
    - Reduced motion: an instant cut behind a short opacity fade (durationMs 0); the Promise still resolves asynchronously.
    - via:'network' hops substation to substation along PILOT.graph (Grid Highway lane GRAPH) edges; with no known path it
      flies the arc and says so (arrival.via 'arc', arrival.note 'network path unknown').
-   - step(+1 / -1): to the connected node whose bearing is closest to the heading / its reverse. Keys '.' / ',' (or > / <).
+   - step(+1 / -1) (B01, review R1 items 1 and 3): to the next SUBSTATION along the mapped lines (PILOT.graph.hops: inferred
+     junctions are flown past, never stopped at), the branch leaving closest to the heading / its reverse. Previous goes
+     back along the trail (P.hyperjump.trail(), last 32 substations you came from; cleared when you fly off by hand); Next
+     never turns you round, and at a line end it rejects "Mapped line ends here; onward connection unknown." and stays.
+     Owner addendum 9: a hop is a low patrol along the route (core PILOT.steer) ending in a hover beside the substation;
+     over 50 miles (addendum 10) it flies the arc. Reduced motion: a cut. Exactly one navigate:arrive, no navigate:hop.
+     Only graph.json is needed (prewarmed at idle after the first frame); a failed graph says so ("could not be loaded").
+     Keys '.' / ',' (or > / <).
      The visible previous / next control is the jump module's (pilot-jump.js); this module draws no step buttons.
      Owner rule: at a substation whose connections are unknown (neighbours null), or away from any node, step rejects
      UNKNOWN_TARGET "next connected node unknown" and the camera does not move. step(dir, {by:'distance'}) is the explicit
@@ -66,6 +73,12 @@
   var S = { busy: null, node: null, seq: 0, ts: null, focus: null };
   var RESOLVERS = {};
   var DIST_NOTE = 'nearest by distance, not a known connection';
+  // B01 (R1 items 1 and 3, owner addendum 9): Next is a low patrol along the mapped line to the next substation, then a
+  // hover beside it. Over PATROL_MAX_KM (50 miles, owner addendum 10) the hop is a long leg and flies the arc profile.
+  var PATROL_AGL = 180, PATROL_MAX_KM = LONG_LEG_KM, PATROL_S = { hyper: 6, fast: 10, normal: 16 }, TRAIL_MAX = 32;
+  var LINE_END = 'Mapped line ends here; onward connection unknown.';
+  var GRAPH_FAILED = 'Network model could not be loaded; tap to try again.';
+  S.trail = []; S.trailAt = null;
 
   // ------------------------------------------------------------ the shared core (or a minimal stand-in until it loads)
   function core() { return W.GRIDNAV || null; }
@@ -103,8 +116,14 @@
   // ------------------------------------------------------------ graph adapter (PILOT.graph, lane GRAPH)
   function graph() { var g = P.graph; return g && typeof g === 'object' && g.byId ? g : null; }
   function allState(g) { var a = g && g.status && g.status.all; return typeof a === 'string' ? a : 'off'; }
-  function loaded() {   // the graph, plus the full substation join when it is off or still loading (memoised in pilot-graph.js)
+  // B01 (R1 item 3): loaded(false) = graph.json only (169 KB); step, network routing and id lookups need no more.
+  // loaded(true) = also the full substation join (1.2 MB), only for names and ids missing from the graph.
+  function loaded(needAll) {   // the graph, plus the full substation join when it is off or still loading (memoised in pilot-graph.js)
     var g = graph(); if (!g) return Promise.resolve(null);
+    if (needAll === false) {
+      if (g.ready || !g.load) return Promise.resolve(g.ready ? g : null);
+      return Promise.resolve(g.load({ all: false })).then(function () { return g.ready ? g : null; }, function () { return null; });
+    }
     var a = allState(g);
     if (g.ready && (a === 'ready' || a.indexOf('failed') === 0 || !g.load)) return Promise.resolve(g);
     return Promise.resolve(g.load ? g.load() : g).then(function () { return g.ready ? g : null; }, function () { return g.ready ? g : null; });
@@ -147,9 +166,12 @@
         return viaResolver(pre, id);
       }
       if (!g) { if (RESOLVERS.sub) return viaResolver('sub', id); throw NErr('NOT_READY', 'network model not loaded; cannot look up ' + id); }
-      return loaded().then(function (gg) {
+      var fin = function (gg) { var r = gg ? gg.byId(id) : null; return r || (RESOLVERS.sub ? viaResolver('sub', id) : null); };
+      return loaded(false).then(function (gg) {   // the graph first; the full join only on a miss
         var r = gg ? gg.byId(id) : null;
-        return r || (RESOLVERS.sub ? viaResolver('sub', id) : null);
+        if (r) return r;
+        var a = allState(g);
+        return a === 'ready' || a.indexOf('failed') === 0 ? fin(gg) : loaded(true).then(fin);
       });
     };
     if (g) {
@@ -229,7 +251,7 @@
   function restoreTime() { if (S.ts != null) { P._timeScale = S.ts; S.ts = null; } }
   function leg(rec, o, job, ms) {   // ms: flight time in milliseconds (0 = cut)
     if (job.dead) return rej(NErr('ABORTED', 'navigation aborted (' + job.dead + ')'));
-    var c0 = P.camLL(), dkm = km(c0, rec), fall = fallsFrom(c0, dkm), arc = !fall && dkm > LONG_LEG_KM, instant = ms === 0;
+    var c0 = P.camLL(), dkm = km(c0, rec), fall = o.fast !== false && fallsFrom(c0, dkm), arc = !fall && o.fast !== false && dkm > LONG_LEG_KM, instant = ms === 0;   // o.fast false: B01 patrol legs stay low
     // supersonic through the whole cruise: the core eases position (smootherstep), slowest at the cruise ends
     if (arc && !instant) ms = Math.min(ms, Math.floor(0.8 * EASE_D_CRUISE * dkm * 1000 / MACH1_MS * 1000));
     if (fall && !instant) ms = Math.max(ms, clockMs(fallKm(c0, dkm), o.speed || 'hyper', false));
@@ -237,6 +259,7 @@
     var fo = { label: rec.name || '', source: 'hyperjump', id: rec.id, dist: o.dist != null ? o.dist : (dkm < 0.3 ? 350 : 700),
       alt: o.alt != null ? +o.alt : 260, fast: arc, instant: instant };
     if (o.hdg != null) fo.hdg = +o.hdg;
+    if (o.pitch != null) fo.pitch = +o.pitch;
     if (!instant) {
       if (P.flyCaps && P.flyCaps.duration) { fo.duration = ms / 1000; if (arc) fo.peak = peakM(dkm); }
       else { if (S.ts == null) S.ts = P._timeScale || 1; P._timeScale = Math.max(0.1, Math.min(50, coreSeconds(dkm, arc) * 1000 / ms)); }
@@ -304,6 +327,75 @@
   }
   function hudClearArrived() { if (hud.arrived && !hud.job) { hud.arrived = null; if (P.hud) P.hud('top:hyperjump', null); } }
 
+  // ------------------------------------------------------------ patrol (B01): fly low along the mapped route, then hover
+  // Through the core PILOT.steer (the same hook SatNav follow uses): heading, speed and height are steered each frame, so
+  // the camera banks along the line with momentum instead of easing to a stop at every junction. Within a short handover
+  // distance the final leg is an ordinary core flyTo to a hover beside the substation. Any stick, key or touch hands
+  // control back (steer:cancel): the job aborts and the camera holds where it is (PILOT.stop).
+  function clampN(x, a, b) { return Math.max(a, Math.min(b, x)); }
+  function projT(a, b, c) {   // fraction along a->b of the point nearest c, and its distance in metres (local plane)
+    var kx = 111320 * Math.cos(a.lat * Math.PI / 180), ky = 110540;
+    var bx = (b.lon - a.lon) * kx, by = (b.lat - a.lat) * ky, cx = (c.lon - a.lon) * kx, cy = (c.lat - a.lat) * ky, l2 = bx * bx + by * by;
+    var t = l2 > 0 ? clampN((cx * bx + cy * by) / l2, 0, 1) : 0;
+    return { t: t, d: Math.hypot(cx - bx * t, cy - by * t) };
+  }
+  function patrolTo(job, dst, o, through, start, started) {
+    var poly = [{ lat: start.lat, lon: start.lon }].concat(through.map(function (p) { return { lat: p.lat, lon: p.lon }; }), [{ lat: dst.lat, lon: dst.lon }]);
+    var cum = [0]; for (var i = 1; i < poly.length; i++) cum.push(cum[i - 1] + P.dist(poly[i - 1].lat, poly[i - 1].lon, poly[i].lat, poly[i].lon));
+    var L = cum[cum.length - 1], v = clampN(L / (PATROL_S[o.speed] || 10), 60, 2500), hand = Math.min(L * 0.3, Math.max(400, v * 0.9));
+    var finalMs = Math.round(clampN(hand / Math.max(v, 80) * 1600, 1200, 3500));
+    started(dst, 'network', L / 1000, L / v * 1000 + finalMs);
+    job.profile = 'low'; hudOn(job, dst);   // WP12 cockpit line: true speed, height, distance left
+    function at(m) {
+      m = clampN(m, 0, L);
+      for (var j = 1; j < poly.length; j++) if (m <= cum[j] || j === poly.length - 1) {
+        var a = poly[j - 1], b = poly[j], f = cum[j] > cum[j - 1] ? (m - cum[j - 1]) / (cum[j] - cum[j - 1]) : 1;
+        return { lat: a.lat + (b.lat - a.lat) * f, lon: a.lon + (b.lon - a.lon) * f };
+      }
+    }
+    var t0 = performance.now();
+    return new Promise(function (res, rej) {
+      var seg = 0, fin = false, offC = null;
+      function end(ok) { if (fin) return; fin = true; if (offC) offC(); if (ok) res(); else rej(NErr('ABORTED', 'navigation aborted (user)')); }
+      offC = P.on('steer:cancel', function (d) { if (!(d && d.reason === 'ended')) end(false); });
+      var ok = P.steer(function () {
+        if (job.dead || fin) { end(false); return null; }
+        var c = P.camLL(), best = null;
+        for (var k = seg; k < Math.min(poly.length - 1, seg + 3); k++) {
+          var pr = projT(poly[k], poly[k + 1], c), m = cum[k] + pr.t * (cum[k + 1] - cum[k]);
+          if (!best || pr.d < best.d - 1) best = { k: k, d: pr.d, m: m };
+        }
+        seg = best.k;
+        var rem = L - best.m;
+        if (rem <= hand) { end(true); return null; }
+        var sp = Math.min(v, Math.max(80, rem / 1.2)), look = clampN(Math.max(c.speed, sp) * 1.4, 250, 5000), aim = at(best.m + look);
+        return { hdg: P.bearing(c.lat, c.lon, aim.lat, aim.lon), speed: sp, agl: clampN(PATROL_AGL + sp * 0.1, PATROL_AGL, 450), pitch: -0.28 };
+      });
+      if (!ok) end(false);
+    }).then(function () {
+      job.km += Math.max(0, L - hand) / 1000; job.ms += performance.now() - t0;
+      var lo = {}; Object.keys(o).forEach(function (k) { lo[k] = o[k]; });
+      lo.fast = false; lo.alt = o.alt != null ? o.alt : PATROL_AGL; lo.dist = o.dist != null ? o.dist : 350;
+      return leg(dst, lo, job, finalMs);   // decelerate into a hover beside the substation
+    }, function (e) {
+      if (!job.dead) stopJob(job, 'user', true);   // hand back: hold here, do not coast on at patrol speed
+      throw e;
+    });
+  }
+
+  // ------------------------------------------------------------ trail (B01): where Previous goes back to
+  // S.trail holds the substations you came from (newest last, at most 32), valid while you stand where you last arrived.
+  function trailArrive(fromId, dst, back) {
+    var dId = dst && dst.kind === 'substation' && gRec(dst.id) ? dst.id : null;
+    if (!dId) { S.trail = []; S.trailAt = null; return; }
+    if (back) { if (S.trail.length && S.trail[S.trail.length - 1] === dId) S.trail.pop(); else S.trail = []; }
+    else {
+      if (S.trail.length && fromId !== S.trailAt) S.trail = [];   // left the trail (by hand or a jump from elsewhere): start again
+      if (fromId && fromId !== dId) { S.trail.push(fromId); if (S.trail.length > TRAIL_MAX) S.trail.shift(); }
+    }
+    S.trailAt = dId;
+  }
+
   // ------------------------------------------------------------ navigate (CONTRACT 2.1)
   function stopJob(job, reason, stopCam) {
     if (!job || job.dead) return false;
@@ -336,14 +428,19 @@
         o.signal.addEventListener('abort', function () { stopJob(job, 'signal', true); });
       }
       var reduced = !!(P.reduced || o.instant), start = P.camLL();
+      var from = here(), fromNode = from && from.kind === 'substation' && gRec(from.id) ? from.id : null;   // for the trail
       var run = resolve(target).then(function (dst) {
         if (job.dead) throw NErr('ABORTED', 'navigation aborted (' + job.dead + ')');
         if (Math.abs(dst.lat) > 85) throw NErr('OUT_OF_RANGE', 'That position is outside the map.');
         job.record = dst;
-        return (o.via === 'network' ? loaded() : Promise.resolve(null)).then(function () {
+        return (o.via === 'network' ? loaded(false) : Promise.resolve(null)).then(function () {
           if (job.dead) throw NErr('ABORTED', 'navigation aborted (' + job.dead + ')');
           var via = 'arc', note = null, stops = null, plan = [];
-          if (o.via === 'network') {
+          if (o._through) {   // B01: one substation hop; the junctions on the way are pass-through points, not stops
+            via = 'network'; stops = { hops: o._through.length + 1 };
+            if (o._patrol) return patrolTo(job, dst, o, o._through, start, started).then(function () { return done(via, note, stops, [dst]); });
+            plan = reduced ? [] : o._through.map(function (p) { return { lat: p.lat, lon: p.lon, id: p.id, name: null, pass: true }; });
+          } else if (o.via === 'network') {
             var a = (S.node && km(start, S.node) < HERE_KM && gRec(S.node.id)) || gNearest(start.lat, start.lon);
             var onNet = dst.kind !== 'point' && !!gRec(dst.id);
             var r = a ? gStops(a.id, onNet ? dst.id : { lat: dst.lat, lon: dst.lon }) : null;
@@ -352,45 +449,58 @@
               plan = r.recs.filter(function (x, i) { return x.kind !== 'point' || i === r.recs.length - 1; });   // stop at substations
               if (plan.length > 1 && km(start, plan[0]) < 1.5) plan.shift();   // standing at the first node already
               if (plan.length > MAXSTOPS) { var pick = []; for (var i = 1; i <= MAXSTOPS; i++) pick.push(plan[Math.round(i * (plan.length - 1) / MAXSTOPS)]); plan = pick; }
-              if (!onNet) plan.push(dst);   // a point off the network: the last leg leaves it
+              var lastStop = plan.length ? plan[plan.length - 1] : start;
+              if (!onNet && km(lastStop, dst) > 0.05) plan.push(dst);   // a point off the network: the last leg leaves it (not a 0 km second leg)
             } else note = 'network path unknown';
           }
-          if (!plan.length) plan = [dst];
+          if (!plan.length || plan[plan.length - 1].pass) plan.push(dst);
           var tot = 0, prev = start; plan.forEach(function (n) { tot += km(prev, n); prev = n; });
-          var total = plan.length === 1 ? clockMs(tot, o.speed, reduced) : durMs(tot, o.speed, reduced), budget = plan.length > 1 ? total * 2.5 : total;
+          var stopsN = plan.filter(function (n) { return !n.pass; }).length;
+          var total = plan.length === 1 ? clockMs(tot, o.speed, reduced) : durMs(tot, o.speed, reduced), budget = stopsN > 1 ? total * 2.5 : total;
           var legsMs = [], pv = start;
           plan.forEach(function (n) {
             var d = km(pv, n); pv = n;
-            legsMs.push(reduced ? 0 : plan.length === 1 ? total : Math.max(450, Math.min(durMs(d, o.speed, false), tot > 0 ? budget * d / tot : 600)));
+            legsMs.push(reduced ? 0 : plan.length === 1 ? total : n.pass || stopsN === 1 ? Math.max(1, tot > 0 ? total * d / tot : 300)
+              : Math.max(450, Math.min(durMs(d, o.speed, false), tot > 0 ? budget * d / tot : 600)));
           });
-          job.started = true;
-          emit('navigate:start', { seq: job.seq, target: target, record: dst, from: { lat: start.lat, lon: start.lon, alt: start.alt }, via: via, speed: o.speed,
-            distanceKm: Math.round(tot * 1000) / 1000, durationMs: legsMs.reduce(function (s, x) { return s + x; }, 0), source: o.source });
+          started(dst, via, tot, legsMs.reduce(function (s, x) { return s + x; }, 0));
+          var stopI = 0;
           var chain = plan.reduce(function (pr, n, i) {
             return pr.then(function () {
               var last = i === plan.length - 1;
-              if (!last) { emit('navigate:hop', { seq: job.seq, index: i, of: plan.length, record: n, source: o.source }); focus(n); }
-              return leg(n, last ? o : { alt: 320, dist: 250 }, job, legsMs[i]).then(function () { if (!last) S.node = n; });
+              if (n.pass) return leg(n, { alt: PATROL_AGL, dist: 0, pitch: -0.3, fast: false }, job, legsMs[i]);   // pass-through: no stop, no hop event
+              if (!last) { emit('navigate:hop', { seq: job.seq, index: stopI++, of: stopsN, record: n, source: o.source }); focus(n); }
+              var lo = last ? o : { alt: 320, dist: 250 };
+              if (last && o._through) { lo = {}; Object.keys(o).forEach(function (k) { lo[k] = o[k]; }); lo.fast = false; lo.alt = o.alt != null ? o.alt : PATROL_AGL; lo.dist = o.dist != null ? o.dist : 350; }
+              return leg(n, lo, job, legsMs[i]).then(function () { if (!last) S.node = n; });
             });
           }, Promise.resolve());
-          return chain.then(function () {
-            if (job.dead) throw NErr('ABORTED', 'navigation aborted (' + job.dead + ')');
-            S.node = dst;
-            var arrival = { via: via, speed: o.speed, distanceKm: Math.round(job.km * 1000) / 1000, durationMs: Math.round(job.ms), at: new Date().toISOString() };
-            if (note) arrival.note = note;
-            if (o._note) arrival.note = o._note;
-            arrival.profile = reduced ? 'cut' : job.profile || 'low';
-            if (hud.job === job) hudOff();
-            hudArrived(dst);
-            if (stops) { arrival.hops = plan.length; arrival.pathHops = stops.hops; }
-            if (o.updateUrl === true || (o.updateUrl == null && P.fuse)) writeUrl(dst);   // R7: only when something reads it on load
-            if (S.busy === job) { S.busy = null; D.body.classList.remove('p-hj-busy'); }
-            var out = frozen(dst, arrival);
-            focus(out);
-            emit('navigate:arrive', { seq: job.seq, record: out, arrival: out.arrival, source: o.source });
-            return out;
-          });
+          return chain.then(function () { return done(via, note, stops, plan); });
         });
+        function started(d, via, tot, ms) {
+          job.started = true;
+          emit('navigate:start', { seq: job.seq, target: target, record: d, from: { lat: start.lat, lon: start.lon, alt: start.alt }, via: via, speed: o.speed,
+            distanceKm: Math.round(tot * 1000) / 1000, durationMs: Math.round(ms), source: o.source });
+        }
+        function done(via, note, stops, plan) {
+          if (job.dead) throw NErr('ABORTED', 'navigation aborted (' + job.dead + ')');
+          S.node = dst;
+          var arrival = { via: via, speed: o.speed, distanceKm: Math.round(job.km * 1000) / 1000, durationMs: Math.round(job.ms), at: new Date().toISOString() };
+          if (note) arrival.note = note;
+          if (o._note) arrival.note = o._note;
+          arrival.profile = reduced ? 'cut' : job.profile || 'low';
+          if (hud.job === job) hudOff();
+          hudArrived(dst);
+          if (stops) { arrival.hops = plan.filter(function (n) { return !n.pass; }).length; arrival.pathHops = stops.hops; }
+          if (o._through && o._through.length) arrival.through = o._through.length;   // junctions passed, not stopped at
+          trailArrive(fromNode, dst, !!o._back);
+          if (o.updateUrl === true || (o.updateUrl == null && P.fuse)) writeUrl(dst);   // R7 (WP12): only when something reads it on load
+          if (S.busy === job) { S.busy = null; D.body.classList.remove('p-hj-busy'); }
+          var out = frozen(dst, arrival);
+          focus(out);
+          emit('navigate:arrive', { seq: job.seq, record: out, arrival: out.arrival, source: o.source });
+          return out;
+        }
       });
       run = run.catch(function (e) {
         if (S.busy === job) { S.busy = null; D.body.classList.remove('p-hj-busy'); }
@@ -433,25 +543,55 @@
     o.via = 'arc'; o.speed = o.speed || 'hyper'; o.source = o.source || 'step'; o._note = DIST_NOTE;
     return navigate(pick.id, o);
   }
+  function graphErr() {   // truthful: a failed graph.json is not "still loading"; load() forgets the failure, so a tap retries
+    var g = P.graph, st = g && g.status && g.status.graph;
+    if (st === 'failed') return NErr('UNAVAILABLE', GRAPH_FAILED);
+    return NErr('NOT_READY', 'Network model not available in this view.');
+  }
+  function offOf(from, to, hdg) { return Math.abs(((P.bearing(from.lat, from.lon, to.lat, to.lon) - hdg) % 360 + 540) % 360 - 180); }
+  function leaveDir(h, hop) {   // where the line leaves: the first through point at least 300 m out, else the substation
+    for (var i = 0; i < hop.through.length; i++) if (km(h, hop.through[i]) >= 0.3) return hop.through[i];
+    return hop.node;
+  }
+  // step (B01, R1 item 1): Next / Previous land on substations. Candidates are PILOT.graph.hops(): the first substation on
+  // every mapped branch, walking through inferred junctions (flown past, never stopped at). Previous goes back along the
+  // trail; Next never turns you round onto the substation you just came from, and at a line end it says so and stays.
   function step(dir, opts) {
     dir = +dir < 0 ? -1 : 1;
     var dist = !!(opts && opts.by === 'distance');
-    return loaded().then(function (g) {
-      if (!g) throw NErr('NOT_READY', 'Network still loading.');
+    return loaded(false).then(function (g) {
+      if (!g) throw graphErr();
       var h = here();
       if (dist) return byDistance(h, dir, opts);
       if (!h || h.kind === 'point' && !gRec(h.id)) throw NErr('UNKNOWN_TARGET', 'Next connected node unknown: not standing at a network node.');
       if (h.neighbours === null) throw NErr('UNKNOWN_TARGET', 'Next connected node unknown: the connections of ' + (h.name || 'this substation') + ' are unknown in this model (unknown, not "none").');
       if (!h.neighbours.length) throw NErr('UNKNOWN_TARGET', (h.name || h.id) + ' is known to have no connections in this model');
-      var hdg = (P.camLL().hdg + (dir < 0 ? 180 : 0)) % 360;
-      var best = h.neighbours.map(gRec).filter(Boolean).map(function (n) {
-        return { n: n, off: Math.abs(((P.bearing(h.lat, h.lon, n.lat, n.lon) - hdg) % 360 + 540) % 360 - 180) };
-      }).sort(function (a, b) { return a.off - b.off || (a.n.id < b.n.id ? -1 : 1); })[0];
-      if (!best) throw NErr('UNKNOWN_TARGET', 'Next connected node unknown: the neighbours of ' + (h.name || h.id) + ' are not in the loaded model.');
+      if (S.trailAt !== h.id) { S.trail = []; S.trailAt = h.kind === 'substation' ? h.id : null; }   // left the trail by hand
+      var hops = g.hops ? g.hops(h.id) : null;
+      var cand = (hops || []).map(function (x) { return { hop: x, rec: gRec(x.id) }; }).filter(function (x) { return x.rec; });
+      var top = S.trail.length ? S.trail[S.trail.length - 1] : null, pick = null, back = false;
+      if (dir < 0 && top) {
+        back = true;
+        pick = cand.filter(function (x) { return x.rec.id === top; })[0] || null;
+        if (!pick) { var tr = gRec(top); if (tr) pick = { hop: null, rec: tr }; else { S.trail.pop(); back = false; } }
+      }
+      if (!pick) {
+        if (!cand.length) throw NErr('UNKNOWN_TARGET', 'Next substation unknown: the mapped lines from ' + (h.name || 'this node') + ' end before another substation (onward connection unknown).');
+        if (dir > 0 && top) cand = cand.filter(function (x) { return x.rec.id !== top; });
+        if (!cand.length) throw NErr('UNKNOWN_TARGET', LINE_END);
+        var hdg = (P.camLL().hdg + (dir < 0 ? 180 : 0)) % 360;
+        pick = cand.map(function (x) { return { hop: x.hop, rec: x.rec, off: offOf(h, leaveDir(h, x.hop), hdg) }; })
+          .sort(function (a, b) { return a.off - b.off || (a.rec.id < b.rec.id ? -1 : 1); })[0];
+      }
       if (!S.node || S.node.id !== h.id) S.node = h;
       var o = {}; Object.keys(opts || {}).forEach(function (k) { o[k] = opts[k]; });
-      o.via = 'network'; o.speed = o.speed || 'hyper'; o.source = o.source || 'step';
-      return navigate(best.n.id, o);
+      o.speed = o.speed || 'hyper'; o.source = o.source || 'step'; o._back = back;
+      if (pick.hop && pick.hop.km <= PATROL_MAX_KM) {
+        o.via = 'network';
+        o._through = pick.hop.through.map(function (n) { return { lat: n.lat, lon: n.lon, id: n.nid }; });
+        o._patrol = !(P.reduced || o.instant) && typeof P.steer === 'function';
+      } else o.via = 'arc';   // a long leg (over 50 miles, owner addendum 10) or a trail stop that is not one hop away: the arc
+      return navigate(pick.rec.id, o);
     });
   }
   function stepUI(dir) { step(dir).catch(function (e) { if (e && e.code !== 'ABORTED' && P.note) P.note(e.message, 3000); }); }
@@ -460,7 +600,23 @@
   function touched() { if (S.busy) stopJob(S.busy, 'user', true); }
   D.addEventListener('pointerdown', function (e) { var t = e.target; if (t && (t.id === 'pv' || (t.closest && t.closest('#joy, #joy-rail, #p-bl')))) touched(e); }, true);
   D.addEventListener('touchstart', function (e) { if (e.target && e.target.id === 'pv') touched(e); }, { capture: true, passive: true });
-  P.on('depart', function (i) { if (S.busy || (i && i.source === 'hyperjump')) return; if (S.node) S.node = null; focus(null); hudClearArrived(); });
+  P.on('depart', function (i) { if (S.busy || (i && i.source === 'hyperjump')) return; if (S.node) S.node = null; S.trail = []; S.trailAt = null; focus(null); hudClearArrived(); });
+
+  // ------------------------------------------------------------ prewarm (B01, R1 item 3): graph.json once, at idle after the first frame
+  // Only the 169 KB graph (not the 1.2 MB substation list), so the first Next does not wait. Offline it loads only when the
+  // offline pack has cached it.
+  var offPre = P.on('frame', function () {
+    offPre();
+    var run = function () {
+      var g = graph(); if (!g || !g.load || g.ready || (g.status && g.status.graph === 'loading')) return;
+      var go = function () { Promise.resolve(g.load({ all: false })).catch(function () {}); };
+      if (W.navigator && W.navigator.onLine === false) {
+        if (!W.caches || !W.caches.match) return;
+        W.caches.match(new URL('graph.json', location.href).href).then(function (r) { if (r) go(); }, function () {});
+      } else go();
+    };
+    if (W.requestIdleCallback) W.requestIdleCallback(run, { timeout: 4000 }); else setTimeout(run, 1200);
+  });
 
   if (P.key) {
     P.key(['.', '>'], 'next node on the network', function () { stepUI(1); }, { caps: '. or >', el: '#p-jump-next', owner: 'hyperjump' });
@@ -532,6 +688,7 @@
   }
   P.hyperjump = { version: '1', navigate: navigate, step: step, here: here, abort: function () { return stopJob(S.busy, 'user', true); },
     busy: function () { return !!S.busy; }, node: function () { return S.node; }, focus: function () { return S.focus; },
+    trail: function () { return S.trail.slice(); },   // substations Previous goes back to (newest last); [] = Previous unknown
     controls: function () { return null; },   // shim: the step control is pilot-jump.js's; this module draws none
     resolver: resolver, note: NOTE,
     flySpeed: 'hyper', telemetry: function () { return telemetry() || S.lastTel || null; }, coreFly: coreFly,
