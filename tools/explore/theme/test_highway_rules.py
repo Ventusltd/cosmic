@@ -39,10 +39,11 @@ rules in /tmp/vk/ui2/BRIEF.md, HWY-LEAD decisions (/tmp/vk/hwy/LEAD-DECISIONS.md
       window of the whole run (resource timing, in-page clock).
 
 Verdicts. Each rule is a list of checks; every check names the package (WP id, MASTER-SCOPE.md) that builds or owns it
-and says whether its feature is present in the tree. A rule PASSES when every check passes; it FAILS when a check of a
-feature that is present fails; it is XFAIL (reason "not built yet: WPnn ...") when only checks of features that are
-not in the tree yet fail. So the suite shows progress train by train and never skips silently. QA_STRICT=1 turns every
-xfail into a failure (use it for the release gate).
+and says whether that package has landed in the tree. A rule PASSES when every check passes; it is BROKEN (failed) when
+a check fails whose package is in the tree; it is EXPECTED (xfail, "waiting for WPnn ...") when only checks of packages
+that have not landed fail. So the suite shows progress train by train. QA_STRICT=1 turns every expected failure into a
+failure (use it for the release gate). Which packages have landed is read from the tree: MARKS and WAITING, beside
+verdict() below. RULES_NO_BROWSER=1 (or PILOT_GATE=1) makes every browser rule skip itself.
 
 Data. The sandbox proxy blocks the GridAtlas hosts, so GridAtlas data is served from a LOCAL MIRROR (GA_MIRROR, default
 /home/claude/gridatlas) for gridatlas.globalgrid2050.com, raw.githubusercontent.com/Ventusltd/gridatlas and
@@ -81,7 +82,12 @@ HERE = Path(__file__).resolve().parent
 _spec = importlib.util.spec_from_file_location('_v2rules', HERE / '_v2rules.py')
 V2 = importlib.util.module_from_spec(_spec); _spec.loader.exec_module(V2)
 
-pytestmark = pytest.mark.skipif(sync_playwright is None or Image is None, reason='Playwright/PIL unavailable')
+# Browser rules (H0 to H21) need Playwright and PIL and take the one browser slot. The no-browser rules (H22 onward) need
+# neither and must run where there is no browser (the pilot gate, a laptop, CI). So there is no module-wide skip: the
+# browser rules skip themselves in the `sc` fixture. RULES_NO_BROWSER=1, or PILOT_GATE=1 as pilot_gate.sh sets it, makes
+# them skip even where Playwright is installed, so a run that is meant to use no browser cannot start one.
+NO_BROWSER = os.environ.get('RULES_NO_BROWSER') == '1' or os.environ.get('PILOT_GATE') == '1'
+BROWSER_MISSING = sync_playwright is None or Image is None
 
 if os.environ.get('COSMIC') or not (HERE / 'inject.py').exists():
     COSMIC = Path(os.environ.get('COSMIC', '/home/claude/cosmic')); THEME = COSMIC / 'tools/explore/theme'
@@ -103,6 +109,7 @@ SETTLE = 6000 if (LIVE or not OFFLINE) else 2500
 HYPER_MAX_S = float(os.environ.get('HYPER_MAX_S', '8'))
 R_KM = 6378.137                                     # shared geodesy (grid-distance-maths)
 RESULTS = {}
+NB = 'no browser'                                     # the 'size' no-browser verdicts are filed under
 
 A = {'lat': 51.5079, 'lon': -0.0990}                # central London (UKPN area; 400, 275, 132 and 66 kV all within ~5 km)
 B = {'lat': 53.7360, 'lon': -0.9960}                # Drax, ~260 km north, outside the UKPN area
@@ -430,6 +437,11 @@ def browser():
         b = launch(p)
         yield b
         b.close()
+
+
+@pytest.fixture(scope='session', autouse=True)
+def _write_results():
+    yield
     finish_run()
 
 
@@ -1103,7 +1115,11 @@ GRID_LEFT_ON = r"""
    .map(e => ((e.getAttribute('aria-label') || '') + ' ' + e.textContent).replace(/\s+/g, ' ').trim()).filter(t => /\bkv\b|substation|grid lines?/i.test(t) && !/repd|ukpn|secondar|lightning/i.test(t)).map(t => t.slice(0, 50))
 """
 LINE_LAYERS = r'^(places|grid|grid-subs|lines3d[-\w]*|darkfx|darkfx-nodes|dark-grid|dark-halo|zoom-wide)$|highway|tower|pylon|catenar'
-TOWER_INFER = re.compile(r'estimated tower|infill|implied tower|towers?\s+(are\s+)?assumed|drawn raised', re.I)
+# Owner addendum 5: "no implied or infill towers", no "drawn raised". The caption this rule was written against read
+# "Towers: assumed at mapped vertices, infill and shape estimated." Any of its three claims is caught on its own: towers
+# assumed (with or without a colon), infill, tower shape or sag estimated. Taking out one word does not pass it.
+TOWER_INFER = re.compile(r'estimated towers?|infill|implied towers?|towers?\W{0,3}(are\s+|were\s+)?assumed|assumed towers?|drawn raised'
+                         r'|towers?\b[^.;]{0,60}\bshape\s+(is\s+|are\s+)?estimated|\b(tower )?shapes? and sag (are\s+)?estimated', re.I)
 NOT_RECORDED = 'overhead or underground: not recorded'
 
 
@@ -1357,7 +1373,10 @@ def scenario(browser, url, w, h):
 
 
 @pytest.fixture(params=SIZES, ids=IDS)
-def sc(request, browser, base_url):
+def sc(request):
+    if NO_BROWSER: pytest.skip('browser rule: not run in a no-browser run (RULES_NO_BROWSER=1 or PILOT_GATE=1)')
+    if BROWSER_MISSING: pytest.skip('browser rule: Playwright or PIL is not installed')
+    browser, base_url = request.getfixturevalue('browser'), request.getfixturevalue('base_url')   # only now: no browser starts for a skipped rule
     w, h = request.param
     s = scenario(browser, base_url, w, h)
     s['_size'] = f'{w}x{h}'; s['_w'] = w
@@ -1365,9 +1384,69 @@ def sc(request, browser, base_url):
 
 
 # ---------------------------------------------------------------- verdicts
-def chk(name, ok, pkg, built=True, **detail):
-    """one check of a rule: pkg = the package that builds or owns it; built = its feature is present in the tree"""
-    return {'check': name, 'ok': bool(ok), 'pkg': pkg, 'built': bool(built), **detail}
+# EXPECTED against BROKEN. A check that fails while the package that builds it has not landed is an EXPECTED failure:
+# it names the package, pytest reports it as xfail, and it does not turn a train gate red. A check that fails once its
+# package is in the tree is a BROKEN rule: pytest reports it as failed. QA_STRICT=1 (the release gate to testers) fails
+# both. The two tables below are the register of expected failures; keep them current.
+#   MARKS    a package has landed when its own mark is in the tree: a file, and a pattern only that package adds. Read
+#            from the tree itself, so it works in any checkout.
+#   WAITING  packages with no mark known that have not landed. One of these has landed once a commit in the tree's
+#            history names it, as a train commit does ("Drone View views (WP13, owner addenda 6-8): ...").
+# A package in neither table counts as landed, so a failure there is BROKEN: the safe side.
+MARKS = {
+    'WP13': ('pilot-view.js', r'.'),                      # views, always dark, CARTO only (addenda 6 to 8)
+    'WP14': ('pilot-budget.js', r'takeThin'),             # phone budget v2: thin strokes reserved at every height
+    'WP28': ('pilot-stick.js', r'settleStart\('),         # release means hover
+    'N1': ('pilot.js', r'/\*LAW:BEGIN\*/'),               # the speed law; FAST is held, never latched
+    'WP12B': ('pilot-hyperjump.js', r'\bP\.flyTo\s*=\s*\w'),   # one clock: every flight through the one profile
+    'B11': ('pilot-zoomout.js', r'THIN_KINDS'),           # 132 and 66 kV from height
+    'A7': ('pilot-budget.js', r'takeEven'),               # the level-of-detail law
+    'WP15B': ('pilot-lines3d.js', r'\bP\.seen\s*='),      # PILOT.seen; tower markers only where seen
+    'N4': ('pilot-pylons.js', r'.'),                      # pylons that rise
+    'WP22': ('pilot-fuse.js', r'.'), 'A5': ('pilot-fuse.js', r'.'),   # hand-off both ways with GridAtlas
+    'A9': ('test_gridnav_parity.py', r'(?im)^def test_(?:\w*_)?g1(?:_\w*)?\('),   # journey G1 side by side
+    'WP30': ('../../../docs/testers/GO-NO-GO.md', r'.'),  # the go or no-go checklist
+}
+WAITING = {'WP26', 'WP27', 'WP36',                        # honesty line one tap away; SatNav provenance; offline pack
+           'N2', 'N3', 'N5', 'A4', 'A6', 'A10'}           # height; arrival; labels and the hand; map hand; ground to the horizon; synthesis
+_HIST = None
+
+
+def _history():
+    """commit subjects of the tree under test (None when there is no usable history: not a git tree, or a shallow one)"""
+    global _HIST
+    if _HIST is None:
+        try:
+            shallow = subprocess.run(['git', '-C', str(THEME), 'rev-parse', '--is-shallow-repository'], capture_output=True, text=True, timeout=10).stdout.strip()
+            r = subprocess.run(['git', '-C', str(THEME), 'log', '--format=%s', '-n', '800'], capture_output=True, text=True, timeout=20)
+            _HIST = r.stdout.splitlines() if r.returncode == 0 and shallow != 'true' and len(r.stdout.splitlines()) >= 20 else False
+        except Exception:
+            _HIST = False
+    return _HIST or None
+
+
+def landed(pid):
+    """has this package landed in the tree under test?"""
+    if pid in MARKS:
+        f, rx = MARKS[pid]; f = THEME / f
+        return f.exists() and re.search(rx, f.read_text(errors='ignore')) is not None
+    if pid in WAITING:
+        h = _history()
+        return bool(h) and any(re.search(r'(?<![\w@])(?<!for )' + re.escape(pid) + r'(?![\w-])', x) for x in h)
+    return True
+
+
+def waiting(pkg):
+    """the packages a check's label names that have not landed, e.g. 'B11+WP15B' -> ['WP15B']"""
+    return [x for x in re.findall(r'[A-Z]{1,3}-?[0-9]{1,2}B?', str(pkg)) if not landed(x)]
+
+
+def chk(name, ok, pkg, built=None, **detail):
+    """one check of a rule: pkg = the package that builds or owns it. built: True = its feature is in the tree (a failure
+    is a broken rule), False = not yet (a failure is expected); left out, it is read from MARKS and WAITING."""
+    wait = waiting(pkg) if built is None else []
+    b = (not wait) if built is None else bool(built)
+    return {'check': name, 'ok': bool(ok), 'pkg': pkg, 'built': b, **({'waiting_for': wait} if wait else {}), **detail}
 
 
 def verdict(rule, size, checks, detail=None):
@@ -1375,14 +1454,21 @@ def verdict(rule, size, checks, detail=None):
     broken = [c for c in bad if c['built']]
     pending = [c for c in bad if not c['built']]
     status = 'pass' if not bad else 'fail' if (broken or STRICT) else 'xfail'
-    pk = sorted({c['pkg'] for c in pending})
-    RESULTS.setdefault(rule, {})[size] = {'status': status, 'pass': status == 'pass', 'checks': checks, 'detail': detail,
-                                          'pending_packages': pk, 'data': 'live page' if LIVE else 'local mirror'}
+    pk = sorted({w for c in pending for w in (c.get('waiting_for') or [c['pkg']])})
+    RESULTS.setdefault(rule, {})[size] = {'status': status, 'pass': status == 'pass', 'class': 'pass' if not bad else 'broken' if broken else 'expected',
+                                          'checks': checks, 'detail': detail, 'pending_packages': pk, 'waiting_for': pk,
+                                          'kind': 'no browser' if size == NB else 'browser',
+                                          'data': 'the tree\'s own code (no browser, no data files)' if size == NB else 'live page' if LIVE else 'local mirror'}
     if status == 'pass': return
+    names = lambda cs: '; '.join(f"{c['check']} ({c['pkg']})" for c in cs)
+    exp = f'EXPECTED, not a broken rule: waiting for {", ".join(pk)} :: {names(pending)}' if pending else ''
     if status == 'xfail':
-        pytest.xfail(f'not built yet: {", ".join(pk)} :: ' + '; '.join(f"{c['check']} ({c['pkg']})" for c in pending)[:900])
-    msg = '; '.join(f"{c['check']} ({c['pkg']}{'' if c['built'] else ', not built'})" for c in (broken or pending))
-    pytest.fail(f'{rule} @ {size}: FAILED {msg} :: ' + json.dumps({'checks': checks, 'detail': detail}, default=str)[:2400], pytrace=False)
+        pytest.xfail(exp[:1100])
+    if broken:
+        msg = f'BROKEN: {rule} @ {size}: {names(broken)}' + (f' | also {exp}' if exp else '')
+    else:
+        msg = f'{exp} | failed here only because this is a strict run (QA_STRICT=1): {rule} @ {size}'
+    pytest.fail(msg[:1800] + ' :: ' + json.dumps({'checks': checks, 'detail': detail}, default=str)[:2400], pytrace=False)
 
 
 def tree_sha():
@@ -1407,15 +1493,16 @@ def finish_run():
     if RUNMD:
         m = RESULTS['_meta']
         lines = [f"\n## Run {m['utc']} on {m['tree']} @ {m['sha']}{' (uncommitted changes)' if m['dirty'] else ''}",
-                 f"Data: {m['data']}. Strict: {m['strict']}.\n", '| rule | ' + ' | '.join(IDS) + ' | failing checks (package) |', '|---|' + '---|' * len(IDS) + '---|']
+                 f"Data: {m['data']}. Strict: {m['strict']}. expected = the package named has not landed; broken = it has, and the rule fails.\n",
+                 '| rule | ' + ' | '.join(IDS + [NB]) + ' | failing checks (package) |', '|---|' + '---|' * (len(IDS) + 1) + '---|']
         for rule in sorted((k for k in RESULTS if not k.startswith('_')), key=lambda r: int(re.match(r'H(\d+)', r).group(1))):
             per = RESULTS[rule]
             fails = sorted({f"{c['check']} ({c['pkg']}{'' if c['built'] else ', not built'})" for s in per.values() for c in s['checks'] if not c['ok']})
-            lines.append(f"| {rule} | " + ' | '.join(per.get(i, {}).get('status', '-') for i in IDS) + ' | ' + ('; '.join(fails) or '-').replace('|', '/') + ' |')
+            lines.append(f"| {rule} | " + ' | '.join(per.get(i, {}).get('class', '-') for i in IDS + [NB]) + ' | ' + ('; '.join(fails) or '-').replace('|', '/') + ' |')
         n = {}
         for rule, per in RESULTS.items():
             if rule.startswith('_'): continue
-            for s in per.values(): n[s['status']] = n.get(s['status'], 0) + 1
+            for s in per.values(): n[s['class']] = n.get(s['class'], 0) + 1
         lines.append('\nTotals: ' + ', '.join(f'{k} {v}' for k, v in sorted(n.items())) + '\n')
         with open(RUNMD, 'a') as f: f.write('\n'.join(lines) + '\n')
 
@@ -1589,7 +1676,7 @@ def test_h6_handoff(sc):
     fwd_ok = bool(c) and c[0]['km_to_B'] <= 3
     rev_ok = bool(rev) and rev.get('km_to_link_place', 1e9) <= 3 and not rev.get('errors')
     checks = [chk('Drone View offers a GridAtlas link at the current place', fwd_ok, 'WP22', built=has_link, best=c[:2]),
-              chk('Drone View opened with the same parameters lands at the same place', rev_ok, 'WP22', built=fwd_ok, reverse=rev),
+              chk('Drone View opened with the same parameters lands at the same place', rev_ok, 'WP22 (A5)', reverse=rev, forward_link=fwd_ok),
               chk('GridAtlas preview implements navigate and links back', bool(ga.get('navigate_defined_in')) and bool(ga.get('links_to_drone_view_in')), 'WP29',
                   built=bool(ga.get('tree')), tree=ga)]
     verdict('H6 Drone View <-> GridAtlas hand-off at the same place', sc['_size'], checks, {'api_links': links['api']})
@@ -1604,8 +1691,8 @@ def test_h7_honesty_and_wording(sc):
         per[k] = {'live_claims': live_claims([h['t'] for h in L['hits']]), 'not_live_visible': bool(HONESTY[0].search(L['block']))}
     ws = wording_scan()
     checks = [chk('"illustrative ... public data; not live; not a connection study" within one tap of rest', bool(tap.get('where')), 'WP26', where=tap.get('where'), tried=tap.get('tried')),
-              chk('no visible live claim at any height', not any(p['live_claims'] for p in per.values()), 'WP26', per_height=per),
-              chk('static wording scan of the theme (live claims, religious terms, owner first name)', ws['n'] == 0, 'WP26', scan=ws)]
+              chk('no visible live claim at any height', not any(p['live_claims'] for p in per.values()), 'WP26', built=True, per_height=per),
+              chk('static wording scan of the theme (live claims, religious terms, owner first name)', ws['n'] == 0, 'WP26', built=True, scan=ws)]
     verdict('H7 honesty line within one tap; no banned wording', sc['_size'], checks)
 
 
@@ -1655,7 +1742,7 @@ def test_h10_compass_from_satnav(sc):
 def test_h11_gps(sc):
     g = sc['gps']; st = sc['compass']['static']
     no_load = sc['geo_calls_on_load'] in (0, None) and g.get('calls_before_tap') in (0, None)
-    checks = [chk('no geolocation call or prompt on load', no_load, 'WP27', calls_on_load=sc['geo_calls_on_load'], before_tap=g.get('calls_before_tap'),
+    checks = [chk('no geolocation call or prompt on load', no_load, 'WP27', built=True, calls_on_load=sc['geo_calls_on_load'], before_tap=g.get('calls_before_tap'),
                   permission_queries_on_load=sc.get('geo_perm_queries_on_load'))]
     if sc['_w'] >= 900:
         gr = g.get('granted') or {}
@@ -1676,9 +1763,9 @@ def test_h12_offline(sc):
     reload_ok = (o.get('offline_reload') or {}).get('loaded') and not (o.get('offline_reload') or {}).get('nav_err')
     checks = [chk('"Make available offline" in MORE or GO', built, 'WP36', built=built, entry=o.get('entry')),
               chk('size shown before download', bool(o.get('size_text')), 'WP36', built=built, size=o.get('size_text')),
-              chk('progress, saved, remove option', bool(o.get('progress_seen')) and o.get('saved') and bool(o.get('remove_control')), 'WP36', built=built,
-                  progress=o.get('progress_seen'), saved=o.get('saved'), remove=o.get('remove_control')),
-              chk('service worker + Cache Storage', bool((o.get('sw') or {}).get('regs')) and bool(o.get('caches')), 'WP36', built=built, sw=o.get('sw')),
+              chk('progress, saved, remove option', bool(o.get('progress_seen')) and o.get('saved') and bool(o.get('remove_control')), 'WP36',
+                  progress=o.get('progress_seen'), saved=o.get('saved'), remove=o.get('remove_control'), entry_present=built),
+              chk('service worker + Cache Storage', bool((o.get('sw') or {}).get('regs')) and bool(o.get('caches')), 'WP36', sw=o.get('sw'), entry_present=built),
               chk('navigate offline between cached points, and reload offline', off_nav and reload_ok, 'WP36', built=built and bool(o.get('saved')),
                   hop=o.get('offline_hop'), reload=o.get('offline_reload'))]
     verdict('H12 Make available offline; navigate offline', sc['_size'], checks)
@@ -1719,7 +1806,7 @@ def test_h14_ukpn_cloud_unknown_never_zero(sc):
                   points_per_frame=round(pts / fr, 1), labels_per_frame=round(txt / fr, 1)),
               chk('outside the UKPN area the secondaries readout says "unknown"', any(re.search(r'unknown', t, re.I) for t in readout), 'WP23',
                   built=any(re.search(r'unknown', t, re.I) for t in readout) or bool(out.get('zero_texts')), readout=readout[:6]),
-              chk('no "0 <thing>" shown for an unknown, at any height or outside UKPN', not zero, 'WP26', zero_texts=zero)]
+              chk('no "0 <thing>" shown for an unknown, at any height or outside UKPN', not zero, 'WP26', built=True, zero_texts=zero)]
     verdict('H14 UKPN secondaries cloud at regional height; unknown, never zero', sc['_size'], checks, {'ukpn_api_at_drax': out.get('ukpn_api')})
 
 
