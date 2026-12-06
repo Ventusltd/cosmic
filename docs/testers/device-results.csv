@@ -1,0 +1,2 @@
+date_utc,time_utc,live_commit,device_id,device,os_version,browser_version,network,tester,check,answer,seconds,note
+2026-12-06,00:00,EXAMPLE,D1,iPhone (example),iOS (example),Safari (example),mobile data,EX,M2,yes,9,EXAMPLE ROW ONLY: shows the format; not a result; delete when the first real line is written
