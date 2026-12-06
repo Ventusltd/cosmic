@@ -53,8 +53,8 @@ STAR = {'agl': 900, 'pitchDeg': -28}   # the star pose (STAR-VIEW.md; PILOT.high
 GA_HOSTS = re.compile(r'^https://(?:ventusltd\.github\.io/gridatlas|gridatlas\.globalgrid2050\.com|raw\.githubusercontent\.com/Ventusltd/gridatlas/main)/(.*?)(\?.*)?$')
 SAT_TILE = re.compile(r'^https://server\.arcgisonline\.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/')
 GATED = re.compile(r'ukpn-secondary-site-transformers\.zip|repd_browser_registry_\d+\.json|grid_(132|66)kv\.geojson|(^|/)(pilot-)?graph\.json')
-GRID_TAKES = r"budget\.take(EvenN|Even)?\('grid'"   # pilot-grid.js takes its line segments from the budget
-ZOOM_TAKES = r"take(EvenN|Even)?\('zoom-wide'"       # so does the wide layer (take, or the law's takeEven / takeEvenN)
+GRID_TAKES = r"\.take(EvenN|Even)?\('grid'"         # pilot-grid.js takes its line segments from the budget (P.budget or a local alias)
+ZOOM_TAKES = r"(take(EvenN|Even)?|evenShare)\('zoom-wide'"   # so does the wide layer: take, the law's takeEven / takeEvenN, or B11's evenShare wrapper round it (relay 1930)
 
 
 # ------------------------------------------------------------------ static
