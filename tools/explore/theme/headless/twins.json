@@ -1,0 +1,29 @@
+{
+  "about": "The twin scenarios: one list, read by twins_browser.py (Chromium) and twins_headless.mjs (node). Each names a scenario function of twin_probes.js, the page it runs in and the data it is given.",
+  "A": { "lat": 51.5079, "lon": -0.0990 },
+  "REGIONAL": { "lat": 51.42, "lon": 0.45 },
+  "scenarios": [
+    { "id": "stray_off", "port": "test_stray_line.mjs", "twin": "test_pilot_lines3d.py::test_places_layer_obeys_grid_toggles_over_london (all GRID layers off)",
+      "site": "train", "dpr": 1, "reduced": true, "data": "fx:cambridge", "url": "",
+      "storage": { "p-grid-on": { "400": false, "275": false, "132": false, "66": false, "subs": false } },
+      "call": "strayLine", "args": [] },
+    { "id": "stray_400", "port": "test_stray_line.mjs", "twin": "test_pilot_lines3d.py::test_places_layer_obeys_grid_toggles_over_london (control, 400 kV on)",
+      "site": "train", "dpr": 1, "reduced": true, "data": "fx:cambridge", "url": "",
+      "storage": { "p-grid-on": { "400": true, "275": false, "132": false, "66": false, "subs": false } },
+      "call": "strayLine", "args": [] },
+    { "id": "dup_label", "port": "test_duplicate_label.mjs", "twin": "owner addendum 22 (no earlier browser test): labels over London, 1,091 m and a sweep",
+      "site": "train", "dpr": 1, "reduced": true, "data": "fx:london_subs", "url": "",
+      "storage": { "p-grid-on": { "400": false, "275": false, "132": false, "66": false, "subs": true } },
+      "call": "dupLabel", "args": [[247, 500, 800, 1091, 1600, 2400], [0, 30, 60, 90, 120, 150, 180, 210, 240, 270, 300, 330]] },
+    { "id": "h13", "port": "test_h13_voltages.mjs", "twin": "test_highway_rules.py::test_h13_four_voltages_every_height (the suite's PROBE, LAYERS and NAV, unchanged)",
+      "site": "train", "dpr": 1, "reduced": false, "data": "mirror", "url": "", "storage": {}, "init": "@rules.INIT",
+      "call": "h13", "args": ["@rules", "@A", "@REGIONAL", 35000] },
+    { "id": "h17", "port": "test_h17_grid_off.mjs", "twin": "test_highway_rules.py::test_h17_grid_off_no_lines_towers_only_mapped (the suite's PROBE and LAYERS, unchanged)",
+      "site": "train", "dpr": 1, "reduced": false, "data": "mirror", "url": "", "storage": {}, "init": "@rules.INIT",
+      "call": "h17", "args": ["@rules", "@A"] },
+    { "id": "wide", "port": "test_wide_kinds.mjs", "twin": "pkg/B11 test_pilot_wide_kinds.py::test_ink_in_the_voltage_colour_at_every_height (its page setup, cases and pixel count)",
+      "site": "b11", "dpr": 3, "reduced": false, "data": "mirror", "url": "#at=52.5,-1.5,13000&dark=10&darkg=wire",
+      "storage": { "p-grid-on": { "400": true, "275": true, "132": true, "66": true, "subs": true }, "p-darkfx-on": "1" },
+      "call": "wideKinds", "args": [[["132", 52.5, -1.5, 13000, -1.45], ["132", 51.5072, -0.1276, 13000, -0.49], ["132", 52.5, -1.5, 300000, -1.45], ["66", 53.40, -1.25, 4000, -1.45], ["66", 52.5, -1.5, 300000, -1.45]], 1] }
+  ]
+}
