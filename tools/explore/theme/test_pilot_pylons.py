@@ -739,7 +739,9 @@ def test_arrival_at_294_m_towers_stand_up_nearest_first(served, browser):
         r = pg.evaluate(FLY, [SUB[0], SUB[1], 294, 900, 1.2])
         ck(r['n'] > 3 and r['why'] == ['jump'] and r['segs'] == 0, f'{T}: nothing is drawn during a jump: {r}')
         cam = r['cam']
-        ck(abs(cam['agl'] - 294) < 3 and cam['speed'] == 0, f'{T}: the recording\'s arrival is 294 m at 0 km/h: {cam}')
+        # with N3's arrival in the tree the camera takes N3's pose for a 400 kV site (506 m back, 316 m up), not the asked 294 m
+        want = 316 if (HERE / 'pilot-inspect.js').exists() else 294
+        ck(abs(cam['agl'] - want) < 3 and cam['speed'] == 0, f'{T}: the arrival is {want} m at 0 km/h: {cam}')
         first = pg.evaluate(STATS)
         DIAG['arrival_first'] = first
         ck(first['window'] and first['window']['towers'] in (N, N + 1), f'{T}: every seen section in the window is built ({N} towers, {N + 1} until the outline arrives): {first["window"]}')

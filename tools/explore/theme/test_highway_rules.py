@@ -2228,7 +2228,7 @@ def test_h28_towers_only_on_sections_mapped_overhead_and_cables_never_animated()
     s = page('seen')
     if unmeasured(rule, s): return
     sec, sub = s.get('sections') or {}, s.get('substations') or {}
-    definers = sorted({f for f in modules() if re.search(r'\b(P|PILOT)\.seen\s*=', code_of(f))})
+    definers = sorted({f for f in modules() if re.search(r'\b(P|PILOT)\.seen\s*=(?!=)', code_of(f))})   # an assignment, not a comparison (A8b's form; pilot-pylons.js asks typeof P.seen === 'function')
     drawers = sorted({f for f in modules() if f != 'pilot.js' and (f == 'pilot-pylons.js' or re.search(r'(?i)function\s+\w*(tower|pylon)\w*\s*\(', code_of(f)))})
     blind = [f for f in drawers if not ASKS_SEEN.search(code_of(f))]
     risers = sorted({f for f in modules() if re.search(r'(?i)\brise\w*\s*[=(:]|RISE_MS', code_of(f))})
