@@ -596,6 +596,26 @@
   }
   function stepUI(dir) { step(dir).catch(function (e) { if (e && e.code !== 'ABORTED' && P.note) P.note(e.message, 3000); }); }
 
+  // ------------------------------------------------------------ route dry run (B01 stretch, review R1 item 4)
+  // gridatlas.route(target, {from}) -> Promise<{known:true, km, hops, kv:[...], stops:[records], coords:[[lat,lon]]} |
+  // {known:false, why}>. Describes the route along mapped lines before flying; never moves the camera. Unknown stays
+  // unknown (why says so), never "none". Drone View only until GridAtlas adopts it.
+  function route(target, opts) {
+    return loaded(false).then(function (g) {
+      if (!g) return { known: false, why: 'network model not loaded: route unknown' };
+      return resolve(target).then(function (dst) {
+        var c = P.camLL(), f = opts && opts.from;
+        var a = f ? (typeof f === 'string' ? gRec(f) : { lat: +f.lat, lon: +f.lon }) : here();
+        var from = a && a.kind && a.kind !== 'point' && gRec(a.id) ? a.id : { lat: a ? a.lat : c.lat, lon: a ? a.lon : c.lon };
+        var to = dst.kind !== 'point' && gRec(dst.id) ? dst.id : { lat: dst.lat, lon: dst.lon };
+        var p = null; try { p = g.path(from, to); } catch (e) { p = null; }
+        if (!p) return { known: false, why: g.why || 'network route unknown' };
+        var stops = p.nodes.filter(function (n) { return n.kind === 'substation'; }).map(function (n) { return gRec(n.id); }).filter(Boolean);
+        return { known: true, km: p.km, hops: Math.max(0, stops.length - 1), kv: p.kv.slice(), stops: stops, coords: p.coords.map(function (x) { return x.slice(); }) };
+      });
+    });
+  }
+
   // ------------------------------------------------------------ abort on touch; flying off by hand leaves the node
   function touched() { if (S.busy) stopJob(S.busy, 'user', true); }
   D.addEventListener('pointerdown', function (e) { var t = e.target; if (t && (t.id === 'pv' || (t.closest && t.closest('#joy, #joy-rail, #p-bl')))) touched(e); }, true);
@@ -690,7 +710,7 @@
     busy: function () { return !!S.busy; }, node: function () { return S.node; }, focus: function () { return S.focus; },
     trail: function () { return S.trail.slice(); },   // substations Previous goes back to (newest last); [] = Previous unknown
     controls: function () { return null; },   // shim: the step control is pilot-jump.js's; this module draws none
-    resolver: resolver, note: NOTE,
+    resolver: resolver, route: route, note: NOTE,
     flySpeed: 'hyper', telemetry: function () { return telemetry() || S.lastTel || null; }, coreFly: coreFly,
     _t: { durMs: durMs, peakM: peakM, coreSeconds: coreSeconds, clockMs: clockMs, LONG_LEG_KM: LONG_LEG_KM } };
   P.flyTo = oneClockFly;   // the one seam: every caller of PILOT.flyTo gets the navigate profile and clock
@@ -708,6 +728,7 @@
   if (!GA.core && core()) GA.core = core();
   if (!GA.core) W.addEventListener('load', function () { if (!GA.core && core()) GA.core = core(); });
   GA.resolver = resolver;
+  GA.route = route;
   P.gridatlas = GA;
   // gridatlas:ready, once (LEAD-DECISIONS 8); gridatlas.on('ready', fn) after this point is called at once
   var readyInfo = Object.freeze({ version: GA.version, app: GA.app, at: new Date().toISOString() });

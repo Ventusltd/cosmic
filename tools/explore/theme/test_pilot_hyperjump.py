@@ -774,6 +774,25 @@ def test_b01_failed_graph_says_so_and_retries(scratch, browser):
     ctx.close()
 
 
+def test_b01_route_dry_run(scratch, browser):
+    ctx, pg, errs = _open(browser, scratch['integrated'], query=GA_Q)
+    pg.wait_for_function("PILOT.graph.ready && PILOT.graph.status.all === 'ready'", timeout=30000)
+    a, b = _nid(pg, 'Sizewell', 400), _nid(pg, 'Pembroke', 400)
+    assert a and b, (a, b)
+    c0 = pg.evaluate('PILOT.camLL()')
+    r = pg.evaluate(f"gridatlas.route('{b}', {{ from: '{a}' }})")
+    km = pg.evaluate(f"PILOT.graph.path('{a}', '{b}').km")
+    assert r['known'] is True and abs(r['km'] - km) < 0.001 and r['hops'] >= 1 and r['stops'][0]['id'] == a and r['stops'][-1]['id'] == b
+    assert all(s['kind'] == 'substation' for s in r['stops']) and len(r['coords']) >= len(r['stops'])
+    unk = pg.evaluate("""(() => { const g = PILOT.graph; const n = g.nodes.find(x => x.conn === 'unknown' && x.kind === 'substation'); return g.record(n.id).id; })()""")
+    u = pg.evaluate(f"gridatlas.route('{unk}', {{ from: '{a}' }})")
+    assert u['known'] is False and 'unknown' in u['why']
+    c1 = pg.evaluate('PILOT.camLL()')
+    assert abs(c0['lat'] - c1['lat']) < 1e-9 and abs(c0['lon'] - c1['lon']) < 1e-9 and not pg.evaluate('PILOT.hyperjump.busy()')
+    assert not errs, errs
+    ctx.close()
+
+
 def test_module_shell_contract():
     """The theme's static rules for a module (test_pilot_static.py module contract), checked on this file alone."""
     import re
