@@ -1,4 +1,4 @@
-"""Grid Highway lane ARRIVAL (TMINUS-05): Highway default view (satellite near the camera, wire to the horizon; addendum 4), Dark, satellite and street choices, and the 5 s LiDAR countdown.
+"""Grid Highway lane ARRIVAL (TMINUS-05): the 5 s LiDAR countdown after arrival; the view (Satellite default, addendum 8) is pilot-view.js.
 
 Builds a throwaway site from the integration theme (THEME, default /tmp/vk/hwy/wt/tools/explore/theme) with this lane's
 drop-ins laid over it (tree/), serves a synthetic LiDAR fixture (flat 50 m, FIXTURE not real data) at /lidar/, and drives
@@ -182,51 +182,17 @@ class Page:
         self.ctx.close()
 
 
-def test_highway_is_default_and_satellite_is_opt_in(served, browser):
-    # owner addendum 4: the default is the Highway over satellite near the camera (core 'sat'), wire to the horizon;
-    # the pure dark wireframe stays one choice in VIEW; LiDAR never loads in flight or on load
+def test_default_view_is_satellite_and_arrival_owns_no_view_row(served, browser):
+    # owner addendum 8: the default is Satellite near the camera with the dark wire to the horizon. The view itself is
+    # pilot-view.js (test_pilot_view.py); arrival keeps no second view row and loads no LiDAR on load
     P = Page(browser, served)
     try:
-        P.wait("PILOT.mode() === 'sat' && document.documentElement.classList.contains('p-highway') && PILOT.arrival.status().view === 'highway'")
-        dark = P.ev("new Promise(r => PILOT.emit('dark:debug', { reply: r }))")
-        assert dark['on'] is False, dark                      # no opaque dark ground over the imagery
+        P.wait("PILOT.mode() === 'sat' && PILOT.arrival.status().view === 'sat'")
+        assert P.ev("document.querySelectorAll('.p-arrival-view, .p-arrival-v').length") == 0
         assert P.ev("PILOT.horizon && PILOT.horizon.on()") is True
         P.wait("PILOT.horizon.stats().drawn > 0")            # the wire is drawn on to the horizon
         assert P.tiles == [], P.tiles                         # zero LiDAR tile requests on load
-        radios = P.ev("[...document.querySelectorAll('[data-p-view]')].map(b => [b.dataset.pView, b.getAttribute('aria-checked'), b.closest('[data-p-sheet-cat]') && b.closest('[data-p-sheet-cat]').dataset.pSheetCat])")
-        assert radios == [['highway', 'true', 'view'], ['wire', 'false', 'view'], ['sat', 'false', 'view'], ['street', 'false', 'view']], radios
-        # Dark: the pure wireframe Highway, no imagery
-        P.ev("document.querySelector('[data-p-view=\"wire\"]').click()")
-        P.wait("PILOT.mode() === 'grid' && document.documentElement.classList.contains('p-highway')")
-        dark = P.ev("new Promise(r => PILOT.emit('dark:debug', { reply: r }))")
-        assert dark['on'] is True and dark['ground'] == 'wire', dark
-        assert P.ev("localStorage.getItem('pilot.view')") == 'wire'
-        # Satellite: full imagery, no Highway class
-        P.ev("document.querySelector('[data-p-view=\"sat\"]').click()")
-        P.wait("PILOT.mode() === 'sat' && PILOT.arrival.status().view === 'sat' && !document.documentElement.classList.contains('p-highway')")
-        dark = P.ev("new Promise(r => PILOT.emit('dark:debug', { reply: r }))")
-        assert dark['on'] is False
-        assert P.ev("localStorage.getItem('pilot.view')") == 'sat'
-        assert P.ev("document.querySelector('[data-p-view=\"sat\"]').getAttribute('aria-checked')") == 'true'
-        P.ev("document.querySelector('[data-p-view=\"highway\"]').click()")
-        P.wait("PILOT.mode() === 'sat' && PILOT.arrival.status().view === 'highway' && document.documentElement.classList.contains('p-highway')")
-        # the modes bar (or M key) choosing street is an opt-in as well
-        P.ev("PILOT.setMode('street')")
-        P.wait("PILOT.arrival.status().view === 'street' && !document.documentElement.classList.contains('p-highway')")
-        assert P.ev("localStorage.getItem('pilot.view')") == 'street'
-        assert P.tiles == [], P.tiles
         assert not P.errs, P.errs
-    finally:
-        P.close()
-    # a returning user who chose satellite or dark keeps it; a fresh user gets the Highway
-    P = Page(browser, served, storage=[['pilot.view', 'sat']])
-    try:
-        P.wait("PILOT.mode() === 'sat' && PILOT.arrival.status().view === 'sat'")
-    finally:
-        P.close()
-    P = Page(browser, served, storage=[['pilot.view', 'wire']])
-    try:
-        P.wait("PILOT.mode() === 'grid' && PILOT.arrival.status().view === 'wire'")
     finally:
         P.close()
 
