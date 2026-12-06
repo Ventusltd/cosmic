@@ -12,13 +12,17 @@
     "ga_old": "https://ventusltd.github.io/gridatlas/",
     "lightning_raw": "https://raw.githubusercontent.com/Ventusltd/lightning/main/",
     "ukpn_raw_pinned": "https://raw.githubusercontent.com/Ventusltd/data-grid-gb/2502549fed826106c70865047a540a170dd68919/",
+    "carto_tiles": "https://basemaps.cartocdn.com/",
+    "osm_tiles": "https://tile.openstreetmap.org/",
     "page": "(the page's own folder, same origin)"
   },
   "host_order": {
     "gridatlas": ["ga_new", "ga_raw", "ga_old"],
     "lightning": ["lightning_raw"],
     "ukpn": ["ukpn_raw_pinned"],
-    "same_origin": ["page"]
+    "same_origin": ["page"],
+    "carto": ["carto_tiles"],
+    "osm": ["osm_tiles"]
   },
   "host_role": {
     "ga_new": "first choice (GridAtlas domain, 8 s wait)",
@@ -26,7 +30,9 @@
     "ga_old": "fallback 2: old address (redirects cross-origin)",
     "lightning_raw": "only host",
     "ukpn_raw_pinned": "only host",
-    "page": "same origin"
+    "page": "same origin",
+    "carto_tiles": "only host (MAP view basemap, CARTO as GridAtlas; owner addenda 6 and 8)",
+    "osm_tiles": "only host (old STREET view; to be removed with WP13)"
   },
   "floors_rule": "min_features = 90 percent and min_bytes = 80 percent of the local clone figure, rounded down. Floors catch an error page, a truncated file or an empty layer; they are not exact counts. null means no floor known (reported as unknown, never as zero).",
   "local_clone": {
@@ -67,6 +73,19 @@
     {"id": "graph", "group": "same_origin", "path": "graph.json",
      "layer": "Grid Highway network graph", "app_key": "graph", "first_visit": true, "needs": "Highway / GO", "required": false,
      "count": "nodes", "local_features": 2106, "local_bytes": 168741, "min_features": 1895, "min_bytes": 134992},
+    {"id": "carto_dark_tile", "group": "carto", "path": "dark_all/10/511/340.png",
+     "layer": "MAP basemap: CARTO dark (sample tile over London, z10)", "app_key": "map", "first_visit": false, "needs": "VIEW > MAP", "required": false,
+     "count": null, "local_features": null, "local_bytes": null, "min_features": null, "min_bytes": 1000,
+     "note": "pilot-modes.js map url https://basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png at 1c84d43. GridAtlas (gridatlas@98b5004c) uses CARTO dark-matter as a GL style from the same CARTO service. Image tile: no feature count."},
+    {"id": "carto_tiles_any", "group": "carto", "path_pattern": "{style}/{z}/{x}/{y}.png",
+     "layer": "MAP basemap tiles (any CARTO style)", "app_key": "map", "first_visit": false, "needs": "VIEW > MAP", "required": false,
+     "count": null, "local_features": null, "local_bytes": null, "min_features": null, "min_bytes": null,
+     "note": "logging pattern for the browser smoke; check_hosts uses carto_dark_tile"},
+    {"id": "osm_tile", "group": "osm", "path": "10/511/340.png",
+     "layer": "old STREET basemap: OpenStreetMap standard (sample tile)", "app_key": "street", "first_visit": false, "needs": "VIEW > STREET (being removed)", "required": false,
+     "count": null, "local_features": null, "local_bytes": null, "min_features": null, "min_bytes": 1000,
+     "retire_when": "WP13 removes the street tiles (owner addendum 8): delete this entry, the osm group and the osm_tiles host",
+     "note": "pilot-modes.js street url and pilot-goto.js OSM at 1c84d43"},
     {"id": "ukpn_archive", "group": "ukpn", "path": "ukpn-secondary/ukpn-secondary-site-transformers.zip",
      "layer": "UKPN secondaries", "app_key": "ukpn", "first_visit": false, "needs": "UKPN secondaries at close range", "required": false,
      "count": null, "local_features": null, "local_bytes": null, "min_features": null, "min_bytes": null,

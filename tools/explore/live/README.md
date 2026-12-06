@@ -4,14 +4,25 @@ This folder answers one question with a machine result: **does the grid load on 
 
 - `live_urls.json`: the one list of data requests Drone View makes, the host order it tries for each, and minimum
   bytes and feature counts. `smoke_live.py` uses it, and so do `check_hosts.py` (WP07) and the GridAtlas live probe (WP05).
-  To change a host or a file, change this list. Do not keep a copy anywhere else.
+  To change a host or a file, change this list. Do not keep a copy anywhere else. It also lists the basemap tile
+  hosts: CARTO (`basemaps.cartocdn.com`, the MAP view, as in GridAtlas) and, for now, OpenStreetMap
+  (`tile.openstreetmap.org`, the old STREET view). The OpenStreetMap entry carries `retire_when`. When WP13
+  removes the street tiles (owner addendum 8), delete that entry, the `osm` group and the `osm_tiles` host.
+  Tile entries are optional (`required: false`): a missing basemap is reported, but it is not a grid failure.
 - `smoke_live.py`: opens the deployed page in real browsers and checks that the grid layers really arrive.
 
 ## What it does
 
-`python3 smoke_live.py --url LIVE` (LIVE = `https://code.globalgrid2050.com/explore-code/pilot/`) runs three
-profiles: Chromium desktop at 1366x768, Chromium phone (Pixel 7) and WebKit phone (iPhone, 390x844). There is
-**no route interception and no local mirror**. In each profile it:
+`python3 smoke_live.py --url LIVE` (LIVE = `https://code.globalgrid2050.com/explore-code/pilot/`) runs four
+profiles: Chromium desktop at 1366x768, Chromium phone (Pixel 7), WebKit phone (iPhone, 390x844) and a slow
+Chromium phone (about 0.5 Mbit/s with 400 ms latency, emulated with Chromium's network conditions). There is
+**no route interception and no local mirror**.
+
+The slow phone checks the grid layers only, because the 9.5 MB REPD register alone would take minutes at that speed.
+It is **advisory**: its problems are printed as a loud SLOW NETWORK warning and stored in `advisory_fails`, and
+they do not fail the run unless you pass `--strict-slow`. At 0.5 Mbit/s the app's own timeouts (8 s for the first
+choice, then 30 s) are shorter than the time needed for a 1 to 3 MB grid file, so expect this profile to show
+what a tester on a weak signal sees. In each profile it:
 
 1. loads the page, waits for the app, and fails on any page error;
 2. logs every request to a data host in `live_urls.json`: URL asked, final URL after redirects, status,
@@ -70,19 +81,23 @@ illustrative public data, not live telemetry.
 
 ```
 python3 tools/explore/live/smoke_live.py --selftest --profiles chromium-desktop
-python3 tools/explore/live/smoke_live.py --selftest healthy,redirect,cors,timeout,http404,html,fallback --profiles chromium-desktop
+python3 tools/explore/live/smoke_live.py --selftest healthy,redirect,cors,cert,timeout,http404,html,fallback --profiles chromium-desktop
 ```
 
-The self-test builds the local site with `theme/inject.py` and serves it on 127.0.0.1. It answers the data
-hosts with Playwright routes, from the local GridAtlas clone (`GA_CLONE`, default `/home/claude/gridatlas`) and
-from synthetic lightning FIXTURE files. Each case puts one fault on every GridAtlas host:
+The self-test builds the local site with `theme/inject.py` and serves it on 127.0.0.1. Playwright adds an
+allow-origin header to every response it fulfils itself, so a plain route cannot fake a CORS fault. The GridAtlas
+hosts are therefore sent with `route.continue_(url=...)` to a real local HTTPS fake with a self-signed
+certificate (it needs `openssl`). The fake serves files from the local GridAtlas clone (`GA_CLONE`, default
+`/home/claude/gridatlas`), and the browser applies its own CORS, redirect and certificate rules to it. The
+lightning host gets synthetic FIXTURE files. Each case puts one fault on every GridAtlas host:
 
 | Case | Fault | Expected |
 |---|---|---|
 | healthy | none | exit 0, served by first choice |
 | redirect | 301 to another origin, no allow-origin on the redirect | exit 1, "redirect across origins" |
 | cors | 200 without `access-control-allow-origin` | exit 1, "missing CORS header" |
-| timeout | connection timed out (stands in for a bad certificate, which a route cannot fake) | exit 1, "timeout" |
+| cert | self-signed certificate on the fake host | exit 1, "bad certificate" |
+| timeout | connection timed out | exit 1, "timeout" |
 | http404 | 404 page | exit 1, "HTTP 404" |
 | html | 200 with an HTML page instead of JSON | exit 1, "HTML returned for JSON" |
 | fallback | only the first choice times out | exit 0 with a loud WARNING, "served by fallback" |
