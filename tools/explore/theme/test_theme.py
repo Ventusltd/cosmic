@@ -1,4 +1,4 @@
-"""Tests for the Explore Code play layer: python -m pytest tools/explore/theme/test_theme.py (or run directly).
+"""Tests for the Explore Code page layer (theme/play.*): python -m pytest tools/explore/theme/test_theme.py (or run directly).
 
 Checks: injection is idempotent, page text/ids are unchanged, no external hosts, tags land in <head> with the
 right relative paths, the digest copies build_graph.json values only, and the Pilot page hook is a plain copy."""
@@ -134,7 +134,7 @@ class InjectTests(unittest.TestCase):
         d = json.loads((self.site / 'theme/play-index.json').read_text(encoding='utf-8'))
         self.assertEqual(d['cut'], GRAPH['cut'])
         self.assertEqual(d['patterns'], ['huntMe'])
-        self.assertEqual(d['hunts'], [0])                         # 3 files over 2 sections
+        self.assertNotIn('hunts', d)                              # no hunt list (owner addenda 38 and 39)
         self.assertEqual(d['urls'], ['https://example.org/tool/'])
         self.assertEqual([f[4] for f in d['files']], [1, 0, 0])   # crs flag only where the graph names one
         self.assertEqual(d['topics'][0][3], [2, 1])               # role counts per topic
@@ -169,10 +169,12 @@ class InjectTests(unittest.TestCase):
         self.assertEqual((self.site / 'pilot/places.json').read_text(), '{}')
         self.assertFalse((self.site / 'pilot/pilot.css').exists())
 
-    def test_storage_wrapped_and_sound_off(self):
+    def test_storage_only_cleared_and_wrapped(self):
         js = (HERE / 'play.js').read_text(encoding='utf-8')
-        self.assertEqual(len(re.findall(r'localStorage\.', js)), len(re.findall(r'try \{[^\n]*localStorage\.', js)))
-        self.assertIn("sound: get('sound', false)", js)
+        self.assertNotIn('setItem', js)                           # keeps no progress (owner addenda 38 and 39)
+        self.assertNotIn('getItem', js)
+        self.assertEqual(len(re.findall(r'localStorage', js.split('*/', 1)[-1])), 2)   # Object.keys(...) and removeItem only
+        self.assertRegex(js, r'try \{\s*Object\.keys\(localStorage\)\.forEach\(function \(k\) \{ if \(k\.indexOf\(\'ec-play:\'\) === 0\) localStorage\.removeItem\(k\); \}\);\s*\} catch')
         self.assertNotRegex(js.lower(), r'\b(god|divine|holy|heaven|sacred|prayer|blessed|maya)\b')
 
     @unittest.skipUnless(shutil.which('node'), 'node not installed')
