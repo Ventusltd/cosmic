@@ -1,0 +1,78 @@
+# Move Drone View's live pointer back to a generation that has already been live (GV1, PROTECT-1).
+#
+# The Drone View counterpart of GridAtlas's rollback-composition.yml. Nothing decides on its own that a release is bad:
+# a person runs this, names the generation and the reason, and types ROLL BACK. Then, before anything is pushed:
+#   - the target's manifest is read from the live site (explore-code/pilot-<generation>/manifest.json) and must be the
+#     one its recorded phone-size preview check saw (drone_seal.py refuses a generation that was never checked);
+#   - the pointer (tools/explore/theme/pilot-live.json) is rewritten to the target's composition, with the generation
+#     that was live as previous_generation, and STATE (tools/explore/theme/pilot-state.md) regenerated;
+#   - the pointer gate must pass.
+# The commit carries those two files and nothing else, and the explore-code workflow is then started (mode auto):
+# a pointer-only change takes IG6's fast path, and the deploy itself refuses a pointer whose generation is missing or
+# differs in any SHA-256. Rolling forward again is the same workflow with the newer generation.
+name: Drone View rollback
+
+run-name: Drone View back to ${{ inputs.to_generation }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      to_generation:
+        description: 'Generation to make live again, e.g. 202612070130-abcdef1 (must have a preview check in the pointer)'
+        required: true
+        type: string
+      reason:
+        description: 'Why Drone View is being moved back'
+        required: true
+        type: string
+      confirm:
+        description: 'Type ROLL BACK to confirm the live Drone View will change'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: drone-view-pointer
+  cancel-in-progress: false
+
+jobs:
+  rollback:
+    runs-on: ubuntu-latest
+    if: inputs.confirm == 'ROLL BACK'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Move the pointer (refused unless the target was checked and is intact on the live site)
+        env:
+          TO: ${{ inputs.to_generation }}
+        run: |
+          set -e
+          echo "$TO" | grep -Eq '^[0-9]{12}-[0-9a-f]{7}$' || { echo "::error::not a generation id: $TO"; exit 1; }
+          python3 tools/explore/ci/drone_seal.py live --generation "$TO" --from https://code.globalgrid2050.com/explore-code
+          python3 tools/explore/ci/drone_seal.py state --write
+          python3 tools/explore/ci/drone_seal.py gate
+          python3 tools/explore/ci/drone_seal.py state --check
+          git diff --stat
+          test "$(git diff --name-only | sort | tr '\n' ' ')" = "tools/explore/theme/pilot-live.json tools/explore/theme/pilot-state.md "
+      - name: Commit the pointer alone and start the deploy
+        env:
+          TO: ${{ inputs.to_generation }}
+          REASON: ${{ inputs.reason }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -q -m "Drone View: roll back to $TO" -m "Reason: $REASON" -m "Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" \
+            -- tools/explore/theme/pilot-live.json tools/explore/theme/pilot-state.md
+          git push origin HEAD:main
+          # a push made with this token starts no workflow; a dispatch does
+          gh workflow run explore-code.yml --ref main -f mode=auto
+          echo "Pointer moved to $TO; explore-code started (mode auto). Watch: gh run list -w explore-code.yml -L 1"

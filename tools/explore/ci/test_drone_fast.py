@@ -212,8 +212,9 @@ def test_each_release_is_a_new_generation_and_earlier_ones_are_carried_unchanged
     two = _ec(tmp_path, 'two', 'v2', SHA_B)
     r2 = df.publish(two, one, None, SHA_B, '2026-12-06T23:40:00Z')
     assert r2['live'] == '202612062340-bbbbbbb' and r2['count'] == 2 and r2['chain'] == 'continued'
-    assert (two / 'pilot-202612062300-aaaaaaa' / 'index.html').read_text() == 'v1'
-    assert (two / 'pilot' / 'index.html').read_text() == 'v2'
+    assert (two / 'pilot-202612062300-aaaaaaa' / 'index.html').read_text().endswith('v1')   # sealed (GV1): guard + body
+    assert (two / 'pilot' / 'index.html').read_text().endswith('v2')
+    assert (two / 'pilot' / 'index.html').read_bytes() == (two / 'pilot-202612062340-bbbbbbb' / 'index.html').read_bytes()
     idx = json.loads((two / 'pilot-generations.json').read_text())
     assert [g['id'] for g in idx['generations']] == ['202612062300-aaaaaaa', '202612062340-bbbbbbb'] and idx['preview'] is None
     # the same commit again (a nightly full build) makes no new generation
@@ -222,18 +223,37 @@ def test_each_release_is_a_new_generation_and_earlier_ones_are_carried_unchanged
     assert not r3['created'] and r3['count'] == 2
 
 
+def _check(ec, gen):
+    """A preview-check record as drone_preview.py writes it (here: stated, not run)."""
+    raw = (ec / f'pilot-{gen}' / 'manifest.json').read_bytes()
+    ok = {'result': 'pass', 'utc': '2026-12-06T23:30:00Z'}
+    return {'generation': gen, 'manifest_sha256': hashlib.sha256(raw).hexdigest(), 'chromium_mobile': ok, 'webkit': ok}
+
+
 def test_pointer_keeps_live_and_makes_the_new_build_a_preview_and_rolls_back(tmp_path):
     one = _ec(tmp_path, 'one', 'v1', SHA_A)
     df.publish(one, None, None, SHA_A, '2026-12-06T23:00:00Z')
-    ptr = tmp_path / 'pilot-live.json'; ptr.write_text(json.dumps({'generation': '202612062300-aaaaaaa'}))
+    ptr = tmp_path / 'pilot-live.json'
+    df.seal.move(ptr, '202612062300-aaaaaaa', str(one), _check(one, '202612062300-aaaaaaa'))
     two = _ec(tmp_path, 'two', 'v2', SHA_B)
     r = df.publish(two, one, ptr, SHA_B, '2026-12-06T23:40:00Z')
-    assert r['live'] == '202612062300-aaaaaaa' and (two / 'pilot' / 'index.html').read_text() == 'v1'
-    assert (two / 'pilot-202612062340-bbbbbbb' / 'index.html').read_text() == 'v2'
+    assert r['live'] == '202612062300-aaaaaaa' and (two / 'pilot' / 'index.html').read_text().endswith('v1')
+    assert (two / 'pilot-202612062340-bbbbbbb' / 'index.html').read_text().endswith('v2')
     assert json.loads((two / 'pilot-generations.json').read_text())['preview'] == '202612062340-bbbbbbb'
-    ptr.write_text(json.dumps({'generation': '209912312359-ccccccc'}))
-    with pytest.raises(SystemExit, match='never published'):
-        df.publish(_ec(tmp_path, 'three', 'v3', 'c' * 40), two, ptr, 'c' * 40, '2026-12-06T23:50:00Z')
+    # going live needs the preview check of the new generation; rolling back is the pointer's previous generation
+    with pytest.raises(SystemExit, match='no phone-size preview check'):
+        df.seal.move(ptr, '202612062340-bbbbbbb', str(two))
+    df.seal.move(ptr, '202612062340-bbbbbbb', str(two), _check(two, '202612062340-bbbbbbb'))
+    three = _ec(tmp_path, 'three', 'v2', SHA_B)
+    assert df.publish(three, two, ptr, SHA_B, '2026-12-06T23:45:00Z')['live'] == '202612062340-bbbbbbb'
+    df.seal.move(ptr, None, str(three))
+    assert json.loads(ptr.read_text())['generation'] == '202612062300-aaaaaaa'
+    four = _ec(tmp_path, 'four', 'v2', SHA_B)
+    df.publish(four, three, ptr, SHA_B, '2026-12-06T23:50:00Z')
+    assert (four / 'pilot' / 'index.html').read_text().endswith('v1')
+    p = json.loads(ptr.read_text()); p['generation'] = '209912312359-ccccccc'; ptr.write_text(json.dumps(p))
+    with pytest.raises(SystemExit, match='REFUSED'):
+        df.publish(_ec(tmp_path, 'five', 'v3', 'c' * 40), four, ptr, 'c' * 40, '2026-12-06T23:55:00Z')
 
 
 def test_an_edited_or_missing_generation_stops_the_deploy(tmp_path):

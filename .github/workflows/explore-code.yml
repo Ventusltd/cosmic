@@ -309,3 +309,39 @@ jobs:
     steps:
       - id: deployment
         uses: actions/deploy-pages@v4
+
+  # GV1 (PROTECT-1): the phone-size preview check of the generation this run published, on the deployed site, in
+  # Chromium (390x844, touch) and WebKit. It decides nothing by itself and never fails the deploy: its record
+  # (drone-view-check artifact, and the job summary) is what `drone_seal.py live --check` needs to move the pointer.
+  preview-check:
+    needs: deploy
+    if: always() && needs.deploy.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: cosmic
+          sparse-checkout: tools/explore/ci
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install playwright && python -m playwright install --with-deps chromium webkit
+      - name: Check the newest generation on a phone (Chromium and WebKit)
+        run: |
+          set -e
+          B="${EXPLORE_BASE%/}"
+          sleep 30   # Pages serves the new deploy within a minute
+          G=$(curl -fsS -H 'Cache-Control: no-cache' "$B/pilot-generations.json?run=${{ github.run_id }}" | python3 -c 'import json,sys; j=json.load(sys.stdin); print(j.get("preview") or j["generations"][-1]["id"])')
+          echo "generation $G"
+          python3 cosmic/tools/explore/ci/drone_preview.py --base "$B" --generation "$G" --engine chromium --engine webkit \
+            --out "check-$G.json" --shots shots || echo "::warning::preview check of $G did not pass in every engine"
+          { echo "### Drone View preview check: $G"; echo; echo '```json'; cat "check-$G.json"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: drone-view-check
+          path: |
+            check-*.json
+            shots/
+          retention-days: 90

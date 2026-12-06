@@ -45,6 +45,8 @@ import sys
 from pathlib import Path
 
 sys.dont_write_bytecode = True   # loading inject.py must leave no __pycache__ in the checkout that becomes the site root
+_spec = importlib.util.spec_from_file_location('drone_seal', Path(__file__).resolve().parent / 'drone_seal.py')
+seal = importlib.util.module_from_spec(_spec); _spec.loader.exec_module(seal)   # GV1: manifest, page seal, pointer gate
 HERE = Path(__file__).resolve().parent
 THEME_REL = 'tools/explore/theme'
 # Drone View files: a push that changes only these may take the fast path. Everything else is a full build.
@@ -290,7 +292,7 @@ def read_pointer(path: Path | None) -> str | None:
     return gen
 
 
-def publish(ec: Path, prev: Path | None, pointer: Path | None, sha: str, built: str) -> dict:
+def publish(ec: Path, prev: Path | None, pointer: Path | None, sha: str, built: str, theme: Path | None = None) -> dict:
     """Carry every earlier generation forward unchanged, add this build as a new generation (or reuse the one already
     made from the same commit), and serve the generation the pointer names (or the newest when there is no pointer)."""
     pilot = ec / 'pilot'
@@ -310,6 +312,8 @@ def publish(ec: Path, prev: Path | None, pointer: Path | None, sha: str, built: 
                     problems.append(f"generation {g['id']} differs between the base and the last deployed site")
                 continue
             shutil.copytree(src, dst, symlinks=True)
+            if (dst / seal.MANIFEST).is_file():   # sealed (GV1): every file against the generation's own manifest
+                problems += seal.verify(dst)
     else:
         chain = ('started: no earlier generation list was available' + (f' ({prev})' if prev else '') +
                  '; generations published before this, if any, can be rebuilt from their commits')
@@ -331,6 +335,11 @@ def publish(ec: Path, prev: Path | None, pointer: Path | None, sha: str, built: 
         dst = ec / (GEN_PREFIX + new_id)
         if dst.exists():
             raise SystemExit(f'drone_fast publish REFUSED: {dst.name} exists already and is not in the list')
+        # GV1: seal the build as this generation (SHA-256 manifest, integrity on every module tag, visible-failure
+        # guard), compared with the generation it was cut from (the live one), before it becomes immutable
+        base_gen = read_pointer(pointer) or (gens[-1]['id'] if gens else None)
+        base_manifest = seal.read_manifest(ec / (GEN_PREFIX + base_gen)) if base_gen else None
+        seal.seal(pilot, new_id, base_manifest, theme or HERE.parent / 'theme')
         shutil.copytree(pilot, dst, symlinks=True)
         bj = json.loads((dst / 'build.json').read_text(encoding='utf-8')) if (dst / 'build.json').is_file() else {}
         gens.append({'id': new_id, 'sha': sha, 'built_utc': built, 'digest': _digest(dst),
@@ -339,9 +348,14 @@ def publish(ec: Path, prev: Path | None, pointer: Path | None, sha: str, built: 
     live = want or new_id
     if live not in {g['id'] for g in gens}:
         raise SystemExit(f'drone_fast publish REFUSED: the pointer names generation {live}, which was never published')
-    if live != new_id:   # pilot/ serves the pointed generation; this build stays a preview at its own link
-        shutil.rmtree(pilot)
-        shutil.copytree(ec / (GEN_PREFIX + live), pilot, symlinks=True)
+    if want:   # GV1: the pointer is the live composition; it must be checked and match the generation byte for byte
+        bad = seal.gate(pointer, ec)
+        if bad:
+            raise SystemExit('drone_fast publish REFUSED (pointer gate):\n  ' + '\n  '.join(bad))
+    # pilot/ is always a copy of the live generation (sealed), never the bare build; a new build that is not live stays
+    # a preview at its own link
+    shutil.rmtree(pilot)
+    shutil.copytree(ec / (GEN_PREFIX + live), pilot, symlinks=True)
     index = {'schema': GEN_SCHEMA, 'live': live,
              'live_decided_by': POINTER_REL if want else 'no pointer file: the newest build is live',
              'preview': None if live == new_id else new_id, 'chain': chain,
