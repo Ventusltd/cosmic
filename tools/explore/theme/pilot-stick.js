@@ -316,8 +316,10 @@
     var k = String(e.key || '').toLowerCase(); if (k !== 'w' && k !== 's') return;
     if (kb[k] === on) return; kb[k] = on;
   }
-  D.addEventListener('keydown', function (e) { kbKey(e, true); }, true);
-  D.addEventListener('keyup', function (e) { kbKey(e, false); }, true);
+  // observe only, on window in the bubble phase after the core keymap's own document listener (test_pilot_keymap.py: one
+  // document key listener, in the core; no capture-phase key listeners)
+  W.addEventListener('keydown', function (e) { kbKey(e, true); });
+  W.addEventListener('keyup', function (e) { kbKey(e, false); });
   function thrHeld() { return axes.thr !== 0 || kb.w || kb.s; }
 
   // FAST levels follow full speed while FAST is on (never switches FAST on or off by itself; off under reduced motion)
