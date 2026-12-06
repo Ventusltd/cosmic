@@ -26,8 +26,42 @@
      allow(kind)        lazy-load gate: 'ukpn' | 'repd' | 'graph' | '132' | '66' -> true when a load may start now
                         (after the first paint, never during a jump; v2: 132 / 66 kV at ANY height)
      held()             URLs waiting at the gate (test/readout)
-     stats()            {frames, workP50, workP95, workMax, q, dpr, seg:{want, given}, labels, held, released, log}
+     stats()            {frames, workP50, workP95, workMax, q, dpr, seg:{want, given}, labels, held, released, log, even}
      TIERS, JUMP, QUALITY   the numbers (BUDGET.md explains them)
+
+     The level-of-detail law (A7, from design K05; owner addenda 21 and 23): a cap is charged to what is on screen,
+     never to a data box or a disc round the camera; if it still binds, item k is drawn when rank(k) < T, with T read
+     from this frame's candidates, so the count never passes the cap and every class on screen keeps one; lines
+     share one ratio and go to coarser geometry before any gap; a drop is said in words. Plain functions of numbers
+     and of the caller's own arrays; no array or object is made by a call.
+     rank(k)            the law on an item's permanent ordinal k: (k x 2654435769) mod 2^32 (kuiper-belt@2bc002f1
+                        index.html:251, Apache-2.0). k is the row in the pinned file, never an index into a filtered copy.
+     pick(keys, n, cap, out)   the cut for n candidates given by their ordinals: out[0..m) = positions to draw, m <= cap
+     pickFloor(keys, cls, n, cap, out)   the same with the class floor: each class among the candidates (cls[j], 0 the
+                        highest voltage) keeps at least its lowest rank; the count stays <= cap
+     cut(n, cap, rankAt)   the threshold itself: draw j when rankAt(j) < T. 2^32 when the candidates fit, else the
+                        largest multiple of 2^22 with at most cap ranks under it. rankAt: function or array of ranks.
+     cutFloor(n, cap, rankAt, classAt, floor)   T with the class floor: floor[c] = the candidate of class c to draw
+                        although it is not under T, or -1
+     screen(v)          sets the flat-ground screen test from v.cam (lat, lon, agl, hdg, pitch), v.f, v.w, v.h; the
+                        budget does it itself at the start of every frame
+     seen(lat, lon, m)  1 when the point is on the screen grown by m px; seenAt(lat, lon, i, m) and seenLL(ll, i, m)
+                        read item i of the caller's arrays. No v.project, no ground lookup.
+     seenSeg(la1, lo1, la2, lo2, m)   0 only when the segment cannot touch the screen; seenSegLL(ll, s, m) reads
+                        vertex s to s + 1 of a flat [lat, lon, ...] array
+     left()             segments the pool and the thin reserve can still give this frame (one allowance)
+     takeEven(id, wants, out)   wants = {kind: segments on screen}; every kind gets the same ratio of what is left
+                        (floor), a kind that wants never gets 0 while any is left; out[kind], out.ratio, .want,
+                        .given, .short. Books the pool and the reserve, so take and takeThin still work after it.
+     takeEvenN(id, wants, n, grants)   the same on the caller's arrays (index 0 the highest voltage); returns the total
+                        granted; allocates nothing (reading an object's keys costs the engine a short list a call)
+     share(wants, n, allowance, grants)   the arithmetic alone, booking nothing; returns the ratio
+     fit(counts, n, allowance)   the finest geometry step whose count fits (else the last); GRIDS = the ladder of
+                        snap grids in metres; steady(id, ok) = frames in a row ok was true (step finer without flicker)
+     thinRuns(segs, n, grant, ownerAt, out)   one voltage short on its coarsest geometry: chords [from, to] vertex
+                        pairs; the first segment of each run on screen is kept, the rest by rank; returns the count
+     even(id, on, drawn)   records what a layer had on screen and drew (stats().even[id]); words(on, drawn, noun)
+                        and evenText(id) say it: "2,997 of 4,445 shown, evenly thinned"; '' when nothing is thinned
    }
    Enforcement without editing every module:
    - draw wrapper: layers listed in RULES skip themselves at the levels / during jumps where they are over budget
@@ -50,7 +84,8 @@
 
   // ------------------------------------------------------------------ the numbers (BUDGET.md)
   // seg: shared segment pool per frame (all line layers: grid, dark glow, highway catenary, route);
-  // labels: [phone, desktop]; nodes: substation / beacon markers; subsMin: lowest kV class drawn as a node;
+  // labels: [phone, desktop]; nodes: substation / beacon markers; subsMin: lowest kV class drawn as a node (33 at
+  // every height since the level-of-detail law: markers are cut by rank with a class floor, never by class);
   // snapM: country-wide geometry grid (0 = mapped or 450 m coarse); repd: min MW and count; ukpn: 'points'|'cells'|false.
   // v2: kinds = full strokes, thin = one thin stroke (thinSeg reserve, then the pool's remainder); kinds + thin is all
   // four voltages at every lod (addendum 2: 132 / 66 kV first-class). thinSnapM: country-wide grid for the thin lines
@@ -63,15 +98,15 @@
   var TIERS = [
     { lod: 0, name: 'street',   seg: 4000, labels: [8, 22], nodes: 600, subsMin: 33,  kinds: ['400', '275', '132', '66'], thin: [],           thinSeg: 0,    snapM: 0,    thinSnapM: 0,     ukpn: 'points', repdMinMW: 0,   repdMax: 800, towers: true,
       agg: { subsPx: 3,   subsBinPx: 0, sec: 'dots',   secPx: 2,   secBinPx: 0, secMax: 6000,  glowCellPx: 0 } },
-    { lod: 1, name: 'local',    seg: 4000, labels: [6, 16], nodes: 500, subsMin: 66,  kinds: ['400', '275', '132', '66'], thin: [],           thinSeg: 0,    snapM: 0,    thinSnapM: 0,     ukpn: 'points', repdMinMW: 0,   repdMax: 800, towers: true,
+    { lod: 1, name: 'local',    seg: 4000, labels: [6, 16], nodes: 500, subsMin: 33,  kinds: ['400', '275', '132', '66'], thin: [],           thinSeg: 0,    snapM: 0,    thinSnapM: 0,     ukpn: 'points', repdMinMW: 0,   repdMax: 800, towers: true,
       agg: { subsPx: 2.5, subsBinPx: 0, sec: 'dots',   secPx: 2,   secBinPx: 2, secMax: 8000,  glowCellPx: 0 } },
-    { lod: 2, name: 'district', seg: 3500, labels: [5, 12], nodes: 400, subsMin: 132, kinds: ['400', '275', '132'],       thin: ['66'],       thinSeg: 1000, snapM: 0,    thinSnapM: 0,     ukpn: 'cells',  repdMinMW: 5,   repdMax: 600, towers: false,
+    { lod: 2, name: 'district', seg: 3500, labels: [5, 12], nodes: 400, subsMin: 33,  kinds: ['400', '275', '132'],       thin: ['66'],       thinSeg: 1000, snapM: 0,    thinSnapM: 0,     ukpn: 'cells',  repdMinMW: 5,   repdMax: 600, towers: false,
       agg: { subsPx: 2,   subsBinPx: 2, sec: 'points', secPx: 1.5, secBinPx: 2, secMax: 12000, glowCellPx: 0 } },
-    { lod: 3, name: 'county',   seg: 3000, labels: [4, 10], nodes: 300, subsMin: 275, kinds: ['400', '275', '132'],       thin: ['66'],       thinSeg: 1000, snapM: 0,    thinSnapM: 0,     ukpn: false,    repdMinMW: 20,  repdMax: 400, towers: false,
+    { lod: 3, name: 'county',   seg: 3000, labels: [4, 10], nodes: 300, subsMin: 33,  kinds: ['400', '275', '132'],       thin: ['66'],       thinSeg: 1000, snapM: 0,    thinSnapM: 0,     ukpn: false,    repdMinMW: 20,  repdMax: 400, towers: false,
       agg: { subsPx: 1.5, subsBinPx: 2, sec: 'points', secPx: 1,   secBinPx: 2, secMax: 16000, glowCellPx: 0 } },
-    { lod: 4, name: 'region',   seg: 2500, labels: [4, 10], nodes: 250, subsMin: 275, kinds: ['400', '275'],              thin: ['132', '66'], thinSeg: 1500, snapM: 1000, thinSnapM: 5000,  ukpn: false,    repdMinMW: 50,  repdMax: 250, towers: false,
+    { lod: 4, name: 'region',   seg: 2500, labels: [4, 10], nodes: 250, subsMin: 33,  kinds: ['400', '275'],              thin: ['132', '66'], thinSeg: 1500, snapM: 1000, thinSnapM: 5000,  ukpn: false,    repdMinMW: 50,  repdMax: 250, towers: false,
       agg: { subsPx: 1.5, subsBinPx: 2, sec: 'points', secPx: 1,   secBinPx: 2, secMax: 20000, glowCellPx: 0 } },
-    { lod: 5, name: 'national', seg: 2500, labels: [3, 8],  nodes: 150, subsMin: 400, kinds: ['400', '275'],              thin: ['132', '66'], thinSeg: 1500, snapM: 2500, thinSnapM: 10000, ukpn: false,    repdMinMW: 100, repdMax: 120, towers: false,
+    { lod: 5, name: 'national', seg: 2500, labels: [3, 8],  nodes: 150, subsMin: 33,  kinds: ['400', '275'],              thin: ['132', '66'], thinSeg: 1500, snapM: 2500, thinSnapM: 10000, ukpn: false,    repdMinMW: 100, repdMax: 120, towers: false,
       agg: { subsPx: 1,   subsBinPx: 2, sec: 'glow',   secPx: 1,   secBinPx: 2, secMax: 3000,  glowCellPx: 6 } }
   ];
   var THIN = { px: 1, alpha: 0.5, glow: false };          // one thin stroke, GridAtlas colours at low alpha, never a glow
@@ -80,7 +115,7 @@
   // during a jump (a flight longer than JUMP_KM): transmission only, the target label only, no UKPN / REPD / towers
   // v2: the network stays alive during a jump (addendum 2): 132 / 66 kV thin from a small reserve, substations as points,
   // secondaries as a density glow; labels, REPD, towers and the detailed UKPN layer stay off.
-  var JUMP = { seg: 1500, labels: [1, 2], nodes: 80, subsMin: 400, kinds: ['400', '275'], thin: ['132', '66'], thinSeg: 600, ukpn: false, repdMax: 0, towers: false, glow: true, bloom: false, flow: false,
+  var JUMP = { seg: 1500, labels: [1, 2], nodes: 80, subsMin: 33, kinds: ['400', '275'], thin: ['132', '66'], thinSeg: 600, ukpn: false, repdMax: 0, towers: false, glow: true, bloom: false, flow: false,
                agg: { subsPx: 1, subsBinPx: 3, sec: 'glow', secPx: 1, secBinPx: 3, secMax: 1500, glowCellPx: 8 } };
   var JUMP_KM = 2;
   // quality: q0 full, q1 no bloom + dpr 1.5, q2 no flow dots + dpr 1.25 + segments x0.75, q3 single pass + dpr 1 + x0.5
@@ -106,7 +141,7 @@
 
   // ------------------------------------------------------------------ state
   var S = { jump: false, jumpAt: 0, arriveAt: 0, bootAt: Date.now(), ready: false, paintedAt: 0, lod: 0, thinPool: 0, thinGiven: 0, q: 0, qAt: 0, slowMs: 0, roomyMs: 0,
-            frameKey: -1, caps: null, pool: 0, want: 0, given: 0, work: [], ema: 0, frames: 0, lastResize: 0,
+            frameKey: -1, caps: null, pool: 0, want: 0, given: 0, fGiven: 0, fThin: 0, work: [], ema: 0, frames: 0, lastResize: 0,
             held: [], released: [], log: [], phone: true };
   function now() { return W.performance ? performance.now() : Date.now(); }
   function phone(v) { var w = (v && v.w) || W.innerWidth, h = (v && v.h) || W.innerHeight; return Math.min(w, h) < 600; }
@@ -118,6 +153,193 @@
     return t.lod >= 5 && agl >= NATIONAL_FAR_M ? NATIONAL_FAR_SNAP : t.snapM;
   }
   function thinSnapFor(v) { return tierOf(v).thinSnapM; }
+
+  // ------------------------------------------------------------------ the level-of-detail law (A7, design K05)
+  // Nothing is stored: a rank is computed when asked. Scratch arrays are made once here. The forms that take the
+  // caller's arrays and whole numbers (pick, pickFloor, seenAt, seenLL, seenSegLL, thinRuns, share, takeEven)
+  // allocate nothing however the engine compiles them. A form that takes or returns a fraction (seen, seenSeg, cut,
+  // cutFloor) can cost the engine one boxed number a call when it does not inline it: loops over thousands of items
+  // use the array forms.
+  var G32 = 2654435769, TWO32 = 4294967296, BIN = 4194304;   // floor(2^32 / golden ratio); 2^22: 1,024 bins over 2^32
+  var HIST = new Uint32Array(1024);
+  // kuiper-belt@2bc002f1 index.html:251 (Apache-2.0): the law on a permanent ordinal
+  function rank(k) { return Math.imul((k % 4294967296) >>> 0, G32) >>> 0; }
+  // the first bin (of 1,024) that would take the count of ranks past cap: T = bin x 2^22 has at most cap ranks under it
+  function walk(cap) { var c = 0, b = 0; for (; b < 1024; b++) { if (c + HIST[b] > cap) break; c += HIST[b]; } return b; }
+  function cut(n, cap, rankAt) {
+    n = n | 0; cap = Math.floor(+cap || 0);
+    if (n <= cap) return TWO32;
+    HIST.fill(0); var j;
+    if (typeof rankAt === 'function') for (j = 0; j < n; j++) HIST[rankAt(j) >>> 22]++;
+    else for (j = 0; j < n; j++) HIST[rankAt[j] >>> 22]++;
+    return walk(cap) * BIN;
+  }
+  // the same cut for candidates given by their permanent ordinals (keys[0..n), whole numbers): out[0..m) receives the
+  // positions j of those to draw, in ascending order; returns m <= cap. No callback and no fraction crosses a call.
+  function pick(keys, n, cap, out) {
+    n = n | 0; cap = Math.floor(+cap || 0); var j, m = 0;
+    if (n <= cap) { for (j = 0; j < n; j++) out[j] = j; return n; }
+    HIST.fill(0); for (j = 0; j < n; j++) HIST[Math.imul(keys[j], G32) >>> 22]++;
+    var tb = walk(cap);
+    for (j = 0; j < n; j++) if ((Math.imul(keys[j], G32) >>> 22) < tb) out[m++] = j;
+    return m;
+  }
+  // class floor: the cut is read at cap less one place for each class among the candidates; a class none of which
+  // passed keeps its lowest rank. When cap is under the number of classes, the first classes (0 = highest voltage) keep theirs.
+  var C_MIN = new Float64Array(16), C_IDX = new Int32Array(16), FLOOR = new Int32Array(16);
+  function floors(cap, present) {   // HIST, C_MIN and C_IDX hold this frame's candidates
+    var tb = walk(Math.max(0, cap - present)), room = Math.min(present, Math.max(0, cap)), T = tb * BIN, c;
+    for (c = 0; c < 16; c++) {
+      FLOOR[c] = -1;
+      if (C_IDX[c] < 0 || room <= 0) continue;
+      room--; if (C_MIN[c] >= T) FLOOR[c] = C_IDX[c];
+    }
+    return tb;
+  }
+  function cutFloor(n, cap, rankAt, classAt, floor) {
+    var nf = floor ? floor.length : 0, c, j, r;
+    for (c = 0; c < nf; c++) floor[c] = -1;
+    n = n | 0; cap = Math.floor(+cap || 0);
+    if (n <= cap) return TWO32;
+    HIST.fill(0); for (c = 0; c < 16; c++) { C_MIN[c] = TWO32; C_IDX[c] = -1; }
+    var fr = typeof rankAt === 'function', fc = typeof classAt === 'function', present = 0;
+    for (j = 0; j < n; j++) {
+      r = (fr ? rankAt(j) : rankAt[j]) >>> 0; HIST[r >>> 22]++;
+      c = (fc ? classAt(j) : classAt[j]) & 15;
+      if (C_IDX[c] < 0) present++;
+      if (r < C_MIN[c]) { C_MIN[c] = r; C_IDX[c] = j; }
+    }
+    var tb = floors(cap, present);
+    for (c = 0; c < nf && c < 16; c++) floor[c] = FLOOR[c];
+    return tb * BIN;
+  }
+  // pick with the class floor: cls[j] is the class index of candidate j (0 to 15, 0 the highest voltage)
+  function pickFloor(keys, cls, n, cap, out) {
+    n = n | 0; cap = Math.floor(+cap || 0); var j, c, r, m = 0, present = 0;
+    if (n <= cap) { for (j = 0; j < n; j++) out[j] = j; return n; }
+    HIST.fill(0); for (c = 0; c < 16; c++) { C_MIN[c] = TWO32; C_IDX[c] = -1; }
+    for (j = 0; j < n; j++) {
+      r = Math.imul(keys[j], G32) >>> 0; HIST[r >>> 22]++;
+      c = cls[j] & 15;
+      if (C_IDX[c] < 0) present++;
+      if (r < C_MIN[c]) { C_MIN[c] = r; C_IDX[c] = j; }
+    }
+    var tb = floors(cap, present);
+    for (j = 0; j < n; j++) if ((Math.imul(keys[j], G32) >>> 22) < tb || FLOOR[cls[j] & 15] === j) out[m++] = j;
+    return m;
+  }
+
+  // what is on screen, from the view alone: the core's own arithmetic (pilot.js setBasis, cam3, scr) on ground level
+  // with the ground under the camera. SC: [set, lat, lon, metres per degree of longitude, right x, right y, up x, up y,
+  // up z x height, forward x, forward y, forward z x height, focal length, half width, half height]
+  var SC = new Float64Array(15), Q = new Float64Array(4), KY = 111320, NEAR = 2, RAD = Math.PI / 180;
+  function screen(v) {
+    var c = v && v.cam;
+    if (!c || !(v.f > 0) || !(v.w > 0) || !(v.h > 0) || !isFinite(c.lat) || !isFinite(c.lon)) { SC[0] = 0; return false; }
+    var yaw = (+c.hdg || 0) * RAD, pt = +c.pitch || 0, sy = Math.sin(yaw), cy = Math.cos(yaw), sp = Math.sin(pt), cp = Math.cos(pt), dz = -(+c.agl || 0);
+    SC[1] = +c.lat; SC[2] = +c.lon; SC[3] = Math.cos(c.lat * RAD) * KY;
+    SC[4] = cy; SC[5] = -sy; SC[6] = -sy * sp; SC[7] = -cy * sp; SC[8] = dz * cp;
+    SC[9] = sy * cp; SC[10] = cy * cp; SC[11] = dz * sp;
+    SC[12] = +v.f; SC[13] = v.w / 2; SC[14] = v.h / 2; SC[0] = 1; return true;
+  }
+  // a point, lat = a[i] and lon = b[j]: 1 when it projects inside the screen grown by m px
+  function ptSeen(a, i, b, j, m) {
+    if (!SC[0]) return 1;
+    var dx = (b[j] - SC[2]) * SC[3], dy = (a[i] - SC[1]) * KY, d = dx * SC[9] + dy * SC[10] + SC[11];
+    if (d < NEAR) return 0;
+    var x = (dx * SC[4] + dy * SC[5]) * SC[12], y = (dx * SC[6] + dy * SC[7] + SC[8]) * SC[12], ex = (SC[13] + m) * d, ey = (SC[14] + m) * d;
+    return x >= -ex && x <= ex && y >= -ey && y <= ey ? 1 : 0;
+  }
+  // a segment, lat, lon, lat, lon at a[i..i + 3]: 0 only when it cannot touch the screen: both ends behind the camera,
+  // or (after clipping at the near plane) both beyond the same edge. A span that crosses the screen with both ends
+  // off it is kept.
+  function segSeen(a, i, m) {
+    if (!SC[0]) return 1;
+    var kx = SC[3], ax = (a[i + 1] - SC[2]) * kx, ay = (a[i] - SC[1]) * KY, bx = (a[i + 3] - SC[2]) * kx, by = (a[i + 2] - SC[1]) * KY;
+    var ad = ax * SC[9] + ay * SC[10] + SC[11], bd = bx * SC[9] + by * SC[10] + SC[11];
+    if (ad < NEAR && bd < NEAR) return 0;
+    var f = SC[12], a0 = (ax * SC[4] + ay * SC[5]) * f, a1 = (ax * SC[6] + ay * SC[7] + SC[8]) * f,
+        b0 = (bx * SC[4] + by * SC[5]) * f, b1 = (bx * SC[6] + by * SC[7] + SC[8]) * f, t;
+    if (ad < NEAR) { t = (NEAR - ad) / (bd - ad); a0 += (b0 - a0) * t; a1 += (b1 - a1) * t; ad = NEAR; }
+    else if (bd < NEAR) { t = (NEAR - bd) / (ad - bd); b0 += (a0 - b0) * t; b1 += (a1 - b1) * t; bd = NEAR; }
+    var ex = SC[13] + m, ey = SC[14] + m, axm = ex * ad, aym = ey * ad, bxm = ex * bd, bym = ey * bd;
+    return (a0 < -axm && b0 < -bxm) || (a0 > axm && b0 > bxm) || (a1 < -aym && b1 < -bym) || (a1 > aym && b1 > bym) ? 0 : 1;
+  }
+  function seen(lat, lon, m) { Q[0] = lat; Q[1] = lon; return ptSeen(Q, 0, Q, 1, m); }
+  function seenAt(lat, lon, i, m) { return ptSeen(lat, i, lon, i, m); }             // two arrays, item i
+  function seenLL(ll, i, m) { return ptSeen(ll, i * 2, ll, i * 2 + 1, m); }           // one [lat, lon, ...] array, vertex i
+  function seenSeg(la1, lo1, la2, lo2, m) { Q[0] = la1; Q[1] = lo1; Q[2] = la2; Q[3] = lo2; return segSeen(Q, 0, m); }
+  function seenSegLL(ll, s, m) { return segSeen(ll, s * 2, m); }                      // vertex s to vertex s + 1
+
+  // one ratio for every kind: floor(want x allowance / all wants); a kind that wants never gets 0 while any is left
+  // (index 0 is kept first; the one place comes out of the largest grant when the floors used everything). Grants never
+  // sum past the allowance. shareInto returns all the wants together (a whole number); share returns the ratio.
+  function shareInto(wants, n, allowance, grants) {
+    var all = 0, i, j, w, g, sum = 0;
+    for (i = 0; i < n; i++) { w = Math.max(0, Math.floor(+wants[i] || 0)); all += w; }
+    if (all <= allowance) { for (i = 0; i < n; i++) grants[i] = Math.max(0, Math.floor(+wants[i] || 0)); return all; }
+    for (i = 0; i < n; i++) { w = Math.max(0, Math.floor(+wants[i] || 0)); g = Math.floor(w * allowance / all); grants[i] = g; sum += g; }
+    var left = allowance - sum;
+    for (i = 0; i < n; i++) {
+      if (!(wants[i] >= 1) || grants[i] > 0) continue;
+      if (left > 0) { grants[i] = 1; left--; continue; }
+      var big = -1, most = 1;
+      for (j = 0; j < n; j++) if (grants[j] > most) { most = grants[j]; big = j; }
+      if (big >= 0) { grants[big]--; grants[i] = 1; }
+    }
+    return all;
+  }
+  function share(wants, n, allowance, grants) {
+    allowance = Math.max(0, Math.floor(+allowance || 0));
+    var all = shareInto(wants, n, allowance, grants);
+    return all <= allowance ? 1 : allowance / all;
+  }
+  // coarser geometry before any gap: the first step (finest first) whose count fits, else the last
+  var GRIDS = [1000, 1400, 2500, 3500, 5000, 7000, 10000, 14000, 20000];
+  function fit(counts, n, allowance) { for (var i = 0; i < n; i++) if (counts[i] <= allowance) return i; return Math.max(0, n - 1); }
+  var STEADY = {};
+  function steady(id, ok) { var c = ok ? (STEADY[id] | 0) + 1 : 0; STEADY[id] = c; return c; }
+
+  // one voltage whose grant is short on its coarsest geometry: thin along the line. segs[0..n) are the segment
+  // starts on screen, ascending; a run is consecutive segments of one line. The first segment of each run is kept, the
+  // rest when rank(start vertex) is under the cut read at grant less the runs; if the grant is under the runs, runs
+  // by the rank of their first vertex, at least one. A chord runs from a kept vertex to the next kept vertex of its
+  // run, else to the end of the run: a kept run is drawn from end to end, in fewer strokes.
+  var KEEP = new Uint8Array(4096);
+  function thinRuns(segs, n, grant, ownerAt, out) {
+    n = n | 0; grant = Math.floor(+grant || 0);
+    if (n <= 0 || grant <= 0) return 0;
+    if (KEEP.length < n) KEEP = new Uint8Array(Math.max(n, KEEP.length * 2));   // grows a few times in a session, never each frame
+    var fo = typeof ownerAt === 'function', i, j, s, o, e, r, tb, prevS = -2, prevO = -1, runs = 0, c = 0;
+    for (i = 0; i < n; i++) {
+      s = segs[i]; o = fo ? ownerAt(s) : ownerAt[s];
+      if (s !== prevS + 1 || o !== prevO) { KEEP[i] = 1; runs++; } else KEEP[i] = 0;
+      prevS = s; prevO = o;
+    }
+    if (grant >= n) { for (i = 0; i < n; i++) KEEP[i] = 1; }
+    else if (grant > runs) {
+      HIST.fill(0); for (i = 0; i < n; i++) if (!KEEP[i]) HIST[Math.imul(segs[i], G32) >>> 22]++;
+      tb = walk(grant - runs);
+      for (i = 0; i < n; i++) if (!KEEP[i] && (Math.imul(segs[i], G32) >>> 22) < tb) KEEP[i] = 1;
+    } else if (grant < runs) {
+      HIST.fill(0); for (i = 0; i < n; i++) if (KEEP[i]) HIST[Math.imul(segs[i], G32) >>> 22]++;
+      tb = walk(grant); var best = -1, low = TWO32, kept = 0;
+      for (i = 0; i < n; i++) {
+        if (!KEEP[i]) continue;
+        r = Math.imul(segs[i], G32) >>> 0; if (r < low) { low = r; best = i; }
+        if ((r >>> 22) < tb) kept++; else KEEP[i] = 0;
+      }
+      if (!kept && best >= 0) KEEP[best] = 1;
+    }
+    for (i = 0; i < n; i++) {
+      if (!KEEP[i]) continue;
+      s = segs[i]; o = fo ? ownerAt(s) : ownerAt[s]; e = s + 1;
+      for (j = i + 1; j < n && segs[j] === e && !KEEP[j] && (fo ? ownerAt(segs[j]) : ownerAt[segs[j]]) === o; j++) e++;
+      out[c * 2] = s; out[c * 2 + 1] = e; c++;
+    }
+    return c;
+  }
+
   function aggregate(t, j, q) {
     var a = j ? JUMP.agg : t.agg;
     return { subs: 'points', subsPx: a.subsPx, subsBinPx: a.subsBinPx, subsMinKv: 0, unknownCol: UNKNOWN_COL,
@@ -155,7 +377,69 @@
     var b = Math.min(want - a, S.pool); S.pool -= b;
     S.want += want; S.given += a + b; S.thinGiven += a + b; S.fThin += a + b; return a + b;
   }
+  // the level-of-detail law for lines: what is left of the pool and of the thin reserve is one allowance, shared at
+  // one ratio between every kind that wants (no voltage waits behind another). Booked so that frameGiven() stays at
+  // or under caps.seg and frameGiven() + frameThin() is all that was granted: the reserve is used first, then the
+  // pool, so a layer that calls take() afterwards finds the most there.
+  function left() { if (!S.caps) caps(lastView); return S.pool + S.thinPool; }
+  function book(all, given) {
+    var fromReserve = Math.min(given, S.thinPool), fromPool = given - fromReserve;
+    S.thinPool -= fromReserve; S.pool -= fromPool;
+    S.want += all; S.given += given; S.thinGiven += fromReserve; S.fGiven += fromPool; S.fThin += fromReserve;
+  }
+  // the array form: wants[0..n) in the caller's order (index 0 the highest voltage), grants[0..n) filled in place;
+  // returns the total granted (a kind is short when grants[i] < wants[i]). Nothing is allocated.
+  function takeEvenN(id, wants, n, grants) {
+    if (!S.caps) caps(lastView);
+    var all = shareInto(wants, n, S.pool + S.thinPool, grants), given = 0, i;
+    for (i = 0; i < n; i++) given += grants[i];
+    book(all, given); return given;
+  }
+  // the object form (design K05): wants = {kind: segments on screen}; out[kind] = grant, out.ratio, .want, .given,
+  // .short. Kinds are ranked by the number in their name (400 before 66), whatever the key order, for the rare frame
+  // with fewer places than kinds. Reading an object's keys costs the engine a short list a call; takeEvenN costs nothing.
+  var E_K = new Array(16), E_P = new Array(16), E_W = new Int32Array(16), E_G = new Int32Array(16);
+  function takeEven(id, wants, out) {
+    if (!S.caps) caps(lastView);
+    out = out || {};
+    var n = 0, k, i, j, p, w;
+    for (k in wants) {
+      if (n >= 16 || !Object.prototype.hasOwnProperty.call(wants, k)) continue;
+      p = parseFloat(k); if (!(p === p)) p = -1 - n;                 // a kind with no number keeps its place after the numbered ones
+      w = Math.max(0, Math.floor(+wants[k] || 0));
+      for (i = n; i > 0 && E_P[i - 1] < p; i--) { E_K[i] = E_K[i - 1]; E_P[i] = E_P[i - 1]; E_W[i] = E_W[i - 1]; }
+      E_K[i] = k; E_P[i] = p; E_W[i] = w; n++;
+    }
+    var allowance = S.pool + S.thinPool, all = shareInto(E_W, n, allowance, E_G), given = 0;
+    for (j = 0; j < n; j++) { given += E_G[j]; out[E_K[j]] = E_G[j]; }
+    book(all, given);
+    out.ratio = all > allowance ? allowance / all : 1; out.want = all; out.given = given; out.short = all > allowance;
+    return out;
+  }
   function labelCap(v) { return caps(v).labels; }
+
+  // ------------------------------------------------------------------ saying it (a drop is said in words)
+  // even(id, on, drawn): what a layer had on screen and what it drew, for stats().even and the layer's own row.
+  // One record a layer, made once; the sentence is rebuilt only when a count changes.
+  var EVEN = {};
+  function num(n) { return String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
+  function words(on, drawn, noun) {
+    on = Math.max(0, Math.round(+on || 0)); drawn = Math.max(0, Math.round(+drawn || 0));
+    if (drawn >= on) return '';
+    var what = noun ? ' ' + noun : '';
+    if (!drawn) return 'none of ' + num(on) + what + ' shown at this height, to keep the picture smooth';
+    return num(drawn) + ' of ' + num(on) + what + ' shown, evenly thinned';
+  }
+  function even(id, on, drawn) {
+    var e = EVEN[id] || (EVEN[id] = { on: 0, drawn: 0, text: '', tOn: -1, tDrawn: -1 });
+    e.on = on | 0; e.drawn = drawn | 0;
+    return e.drawn < e.on ? 1 : 0;
+  }
+  function evenText(id) {
+    var e = EVEN[id]; if (!e) return '';
+    if (e.tOn !== e.on || e.tDrawn !== e.drawn) { e.text = words(e.on, e.drawn); e.tOn = e.on; e.tDrawn = e.drawn; }
+    return e.text;
+  }
 
   // ------------------------------------------------------------------ country-wide geometry
   // lines: array of flat [lat, lon, lat, lon, ...] arrays (or [[lon, lat], ...] GeoJSON coordinates with o.geojson)
@@ -273,7 +557,7 @@
   // the view each frame (caps need it): a zero-cost layer at the very front, so every later layer sees fresh caps
   if (P.addLayer) P.addLayer({ id: 'budget', title: 'Phone budget (no drawing)', order: -1000, visible: true, wide: true, maxLod: 9,
     draw: function (g, v) {
-      lastView = v; S.lod = v && v.lod != null ? v.lod : 0; caps(v);
+      lastView = v; S.lod = v && v.lod != null ? v.lod : 0; caps(v); screen(v);   // every later layer may ask seen() / seenSeg()
       if (!S.paintedAt && S.ready) { S.paintedAt = now(); S.log.push(['paint', Math.round(S.paintedAt)]); scheduleRelease(); }
       if (S.jump && P.debug && S.frames % 15 === 0) { var dbg = P.debug(); if (!dbg.flight) endJump(); }   // a cancelled flight sends no 'arrive'
     } });
@@ -288,7 +572,9 @@
   function stats() {
     var o = { frames: S.frames, workP50: +pct(S.work, 0.5).toFixed(2), workP95: +pct(S.work, 0.95).toFixed(2), workMax: +Math.max.apply(null, S.work.concat([0])).toFixed(2),
               ema: +S.ema.toFixed(2), q: S.q, dpr: P.dprCap || null, lod: S.lod, jump: S.jump, seg: { want: S.want, given: S.given, thin: S.thinGiven },
-              held: S.held.length, released: S.released.slice(), log: S.log.slice(-40) };
+              held: S.held.length, released: S.released.slice(), log: S.log.slice(-40), even: {} };
+    // the level-of-detail law: what each layer had on screen and drew, and the words when a cap bound ('' when not)
+    Object.keys(EVEN).forEach(function (id) { o.even[id] = { on: EVEN[id].on, drawn: EVEN[id].drawn, text: evenText(id) }; });
     Object.keys(EXTRA).forEach(function (k) { var v; try { v = EXTRA[k](); } catch (e) { v = 'not run'; } o[k] = v == null ? 'not run' : v; });
     return o;
   }
@@ -304,6 +590,11 @@
   P.budget = {
     version: '2', TIERS: TIERS, JUMP: JUMP, QUALITY: QUALITY, RULES: RULES, THIN: THIN, UNKNOWN_COL: UNKNOWN_COL,
     caps: function (v) { return caps(v || lastView); }, take: take, takeThin: takeThin, labelCap: labelCap, snap: snap,
+    // the level-of-detail law (A7, design K05): see the head of this file
+    rank: rank, cut: cut, cutFloor: cutFloor, pick: pick, pickFloor: pickFloor,
+    screen: function (v) { return screen(v || lastView); }, seen: seen, seenSeg: seenSeg, seenAt: seenAt, seenLL: seenLL, seenSegLL: seenSegLL,
+    left: left, takeEven: takeEven, takeEvenN: takeEvenN, share: share, fit: fit, GRIDS: GRIDS, steady: steady, thinRuns: thinRuns,
+    even: even, words: words, evenText: evenText,
     snapFor: function (v) { return snapFor(v || lastView); }, thinSnapFor: function (v) { return thinSnapFor(v || lastView); },
     painted: function () { return !!S.paintedAt; },
     allow: allow, held: function () { return S.held.map(function (h) { return { kind: h.kind, url: h.url }; }); },
