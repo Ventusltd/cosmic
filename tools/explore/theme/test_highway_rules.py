@@ -1889,7 +1889,9 @@ def test_h17_grid_off_no_lines_towers_only_mapped(sc):
 # ---------------------------------------------------------------- H18 towers only where mapped, in drawing and in words (addendum 5)
 def test_h18_no_tower_where_none_mapped(sc):
     st = tower_inference_static()
-    checks = [chk('no implied / estimated / infill / assumed tower and no "drawn raised" in visible strings or drawing code', not st['hits'], 'WP15+WP01', hits=st['hits']),
+    # RELAY-1906: the fix is the whole sentence at pilot.js:436, and WP15B's hunk for pilot.js replaces it. So this check
+    # waits for WP15B: expected until WP15B is in the tree, broken if WP15B lands and the sentence is still there.
+    checks = [chk('no implied / estimated / infill / assumed tower and no "drawn raised" in visible strings or drawing code', not st['hits'], 'WP15B (its hunk for pilot.js)', hits=st['hits']),
               chk('a line card without a placement tag says "overhead or underground: not recorded"', bool(st['not_recorded_in']), 'WP15',
                   built=bool(st['not_recorded_in']), files=st['not_recorded_in'])]
     verdict('H18 no tower drawn or claimed in wording where none is mapped', sc['_size'], checks)
