@@ -108,10 +108,12 @@ def test_page_comments_out_markers_kept():
 
 
 # ---------------------------------------------------------------- 2. the loader
-def test_need_is_the_first_module():
-    i = PAGE.index('<!--pilot-module-js-->')
+def test_need_loads_right_after_budget():
+    # pilot-budget.js first (its fetch gate wraps every module: test_pilot_hwy_perf.py), then the loader, before any
+    # other module, so PILOT.need exists for all of them
+    i = PAGE.index('<script src="pilot-budget.js"></script>')
     assert PAGE[i:].split('\n')[1] == '<script src="pilot-need.js"></script>'
-    assert '<script src="pilot-need.js"></script>' in PAGE and PAGE.count('pilot-need.js') == 1
+    assert PAGE.count('pilot-need.js') == 1
 
 
 def test_lazy_modules_are_files_and_not_tagged():

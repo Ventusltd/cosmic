@@ -10,6 +10,7 @@
    A module that is already on the page (a plain script tag, as A2's harness and older pages have it) is never fetched
    twice: need() finds its tag and answers at once.
 
+   This file loads right after pilot-budget.js, before every other module (inject.py's order).
    Identical once loaded: the module's own code runs unchanged, after the core and every first-paint module, exactly
    as a late script tag would. The core's 'arrive' event is the one thing a late module could have missed: the last
    one is handed once to the 'arrive' listeners the module registers while its own script runs (document.currentScript
