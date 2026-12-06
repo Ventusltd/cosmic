@@ -142,15 +142,16 @@
       st.drawn = S.drawn.length; layer._drawn = st.drawn;
     }
     function pick(sx, sy, v) {
+      // Freeze fix (T01 and F4, train 4): a landmark takes a tap only on its own drawn diamond (no reach beyond it), and
+      // never while a substation marker lies within the substation layers' pick reach. A tap on City Road at the whole
+      // country opened a solar farm 26.8 km away; at 600 km a farm 27 to 30 px from the finger took the tap.
       var best = null, bd = 1e9;
       for (var k = 0; k < S.drawn.length; k++) {
-        var o = S.drawn[k], d = Math.min(Math.hypot(o.x - sx, o.y - sy), Math.hypot(o.fx - sx, o.fy - sy));
-        if (d <= Math.max(22, o.r + 8) && d < bd) { bd = d; best = o; }
+        var o = S.drawn[k], d = Math.hypot(o.x - sx, o.y - sy);
+        if (d <= o.r + 2 && d < bd) { bd = d; best = o; }
       }
       if (!best) return null;
-      // Freeze fix (T01, train 4): a substation under the finger wins over a landmark that is only near it (a tap on
-      // City Road at the whole country opened a solar farm 26.8 km away). On the landmark's own drawn diamond it keeps the tap.
-      if (Math.hypot(best.x - sx, best.y - sy) > best.r + 2 && nearerSub(sx, sy, bd, v)) return null;
+      if (nearerSub(sx, sy, 1e9, v)) return null;
       var s = S.sites[best.i]; S.cur = best.i; ui.now();
       return cardOf(s);
     }
