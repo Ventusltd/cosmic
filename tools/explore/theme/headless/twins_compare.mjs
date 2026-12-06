@@ -69,23 +69,38 @@ for (const sc of SPEC.scenarios) {
     match(sc.id, 'every layer that drew: calls and segments in 8 frames', pick(tb, Object.keys(tb).filter(l => l !== 'core')), pick(th, Object.keys(th).filter(l => l !== 'core')));
     if (eq(tb.core, th.core)) match(sc.id, 'the core\'s own calls (sky, ground, labels)', tb.core, th.core); else apart(sc.id, 'the core\'s own calls (sky, ground, labels)', tb.core, th.core, 'labels: the browser keeps them clear of the controls');
     match(sc.id, 'labels queued and the cap', [rb.labels.queued, rb.labels.cap], [rh.labels.queued, rh.labels.cap]);
-    match(sc.id, 'modules, layers, panels, keys', [rb.dom.modules, rb.dom.layers, rb.dom.panels, rb.dom.keys], [rh.dom.modules, rh.dom.layers, rh.dom.panels, rh.dom.keys], x => `${x[0].length} modules, ${x[1].length} layers, ${x[2].length} panels, ${x[3]} keys`);
-    const ib = rb.dom.ids, ih = rh.dom.ids, onlyB = ib.filter(x => !ih.includes(x)), onlyH = ih.filter(x => !ib.includes(x));
-    if (!onlyB.length && !onlyH.length && eq(ib, ih)) match(sc.id, 'every element with an id, in document order', ib, ih, x => x.length + ' ids');
-    else apart(sc.id, 'elements with an id', { n: ib.length, onlyBrowser: onlyB }, { n: ih.length, onlyHarness: onlyH }, 'the published page also loads play.js; see the list');
+    match(sc.id, 'modules in load order; key bindings', [rb.dom.modules, rb.dom.keys], [rh.dom.modules, rh.dom.keys], x => `${x[0].length} modules, ${x[1]} keys`);
+    const sorted = x => [...x].sort();
+    match(sc.id, 'the same layers (each on or off), the same panels, the same elements with an id', [sorted(rb.dom.layers), sorted(rb.dom.panels), sorted(rb.dom.ids)], [sorted(rh.dom.layers), sorted(rh.dom.panels), sorted(rh.dom.ids)], x => `${x[0].length} layers, ${x[1].length} panels, ${x[2].length} ids`);
+    // order of registration: what the browser's own runs do not hold constant is not asked of the harness
+    const other = B.scenarios[sc.id === 'stray_off' ? 'stray_400' : 'stray_off'], od = other && other.ok && other.result.dom, bare = l => l.map(x => x.replace(/ \(off\)$/, ''));
+    const wobble = od ? ['panels', 'ids', 'layers'].filter(k => !eq(bare(rb.dom[k]), bare(od[k]))) : [];
+    const order = ['layers', 'panels', 'ids'].filter(k => !eq(rb.dom[k], rh.dom[k]));
+    const firstDiff = (x, y) => { const i = x.findIndex((v, k) => v !== y[k]); return x.slice(Math.max(0, i), i + 3); };
+    if (!order.length) match(sc.id, 'their order (layers and panels as registered, ids in document order)', [rb.dom.layers, rb.dom.panels, rb.dom.ids], [rh.dom.layers, rh.dom.panels, rh.dom.ids], () => 'identical');
+    else apart(sc.id, `the order of ${order.join(', ')}`, Object.fromEntries(order.map(k => [k, firstDiff(rb.dom[k], rh.dom[k])])), Object.fromEntries(order.map(k => [k, firstDiff(rh.dom[k], rb.dom[k])])),
+      'registration order: in a browser an answer can arrive between two scripts, here every script runs before any answer' + (wobble.length ? `; the browser's own two runs differ from each other in the order of ${wobble.join(' and ')}` : ''));
+    if (rb.dom.body === rh.dom.body) match(sc.id, 'elements in the body', rb.dom.body, rh.dom.body);
+    else apart(sc.id, 'elements in the body', rb.dom.body, rh.dom.body, 'time-keyed interface state at the instant of measurement' + (od && od.body !== rb.dom.body ? `; the browser's own two runs counted ${rb.dom.body} and ${od.body}` : ''));
   } else if (sc.call === 'dupLabel') {
     const a = rb.at1091, c = rh.at1091;
     match(sc.id, 'camera at 1,091 m', a.cam, c.cam);
     match(sc.id, 'labels queued at 1,091 m: text, layer, screen point', a.queued, c.queued, x => `${x.length} labels; twice: ${[...new Set(x.filter((q, i) => x.some((r, j) => j !== i && r[0] === q[0] && r[1] !== q[1])).map(q => q[0]))].join(', ')}`);
     match(sc.id, 'the label cap at 1,091 m', a.cap, c.cap);
-    match(sc.id, 'the elements labels must keep clear of (the core\'s selector list)', a.avoid.all, c.avoid.all, x => x.length + ' elements');
+    const byId = l => l.filter(n => n.includes('#')).map(n => n.split('.')[0]), loose = l => [...new Set(l.filter(n => !n.includes('#')))].sort();
+    match(sc.id, 'the controls labels keep clear of (the core\'s selector list): the same elements by id, the same kinds without one', [byId(a.avoid.all), loose(a.avoid.all)], [byId(c.avoid.all), loose(c.avoid.all)], x => `${x[0].join(' ')}; ${x[1].join(' ')}`);
+    if (eq(a.avoid.all, c.avoid.all)) match(sc.id, 'the same with every class and every status line', a.avoid.all, c.avoid.all, x => x.length + ' elements');
+    else { const st = l => ({ statusLines: l.filter(n => n === 'div.p-hud-sub').length, classes: l.filter(n => n.includes('#') && n.includes('.')) });
+      apart(sc.id, 'status lines and state classes at the instant of measurement', st(a.avoid.all), st(c.avoid.all), 'time-keyed interface state: a status line appears when its module first reports, the arrival pill follows an answer from the network'); }
     match(sc.id, 'sweep: labels queued and cap at each of 72 poses', rb.sweep.rows.map(r => [r[0], r[1], r[2], r[4]]), rh.sweep.rows.map(r => [r[0], r[1], r[2], r[4]]), x => x.length + ' poses');
     const sameDrawn = rb.sweep.rows.filter((r, i) => r[9] === rh.sweep.rows[i][9]).length;
     if (sameDrawn === rb.sweep.rows.length) match(sc.id, 'sweep: the labels drawn at each pose, with layer and side', rb.sweep.rows.map(r => r[9]), rh.sweep.rows.map(r => r[9]), x => x.length + ' poses');
     else apart(sc.id, 'sweep: the labels drawn at each pose', { same: sameDrawn, of: rb.sweep.rows.length, drawn: rb.sweep.drawn, twice: Object.keys(rb.sweep.hits) }, { drawn: rh.sweep.drawn, twice: Object.keys(rh.sweep.hits) }, `no layout here: the browser kept labels off ${a.avoid.rects.length} control rectangles`);
     match(sc.id, 'both see a name drawn twice in the sweep (the defect), or both see none', Object.keys(rb.sweep.hits).length > 0, Object.keys(rh.sweep.hits).length > 0);
     // replay: the browser's control rectangles and font metric declared in the harness; then the placer's output is compared
-    if (a.avoid.rects.length && eq(a.avoid.all, c.avoid.all)) {
+    const named = a.avoid.rects.every(r => /#[\w-]+/.test(r[1]) && c.avoid.all.filter(n => n.split('.')[0] === r[1].split('.')[0]).length === 1);
+    if (a.avoid.rects.length && !named) say('  no replay: a visible control of the browser has no id here to place its rectangle by');
+    if (a.avoid.rects.length && named) {
       const theme = (H.meta.sites[sc.site] || {}).theme, probes = fs.readFileSync(path.join(HERE, 'twin_probes.js'), 'utf8');
       const places = JSON.parse(fs.readFileSync(path.join(theme, 'pilot-places.json'), 'utf8')).places;
       const fx = Object.fromEntries(['grid_400kv.geojson', 'grid_275kv.geojson', 'grid_132kv.geojson', 'grid_66kv.geojson', 'grid_substations.geojson'].map(f => [f, { type: 'FeatureCollection', features: [] }]));
@@ -94,7 +109,8 @@ for (const sc of SPEC.scenarios) {
       p.eval((rects, em) => { const H = window.__headless; H.charEm.mono = em; H.replay = rects; return true; }, a.avoid.rects, rb.font.em);
       // the elements exist only once the modules have run: place the rectangles when the scenario starts waiting
       p.until(() => window.PILOT && PILOT.debug().ready, { what: 'ready' });
-      p.eval(() => { const H = window.__headless, els = document.querySelectorAll('#hud, [data-p-zone], .p-stick, #p-sheet, #card, #credit, .p-hud-sub, .p-ticker-host, #note, #keys, .p-stick-hint, [data-p-label-avoid]'); H.replay.forEach(r => { if (els[r[0]]) els[r[0]]._rect = [r[2], r[3], r[4], r[5]]; }); return true; });
+      const placed = p.eval(() => { const H = window.__headless; let n = 0; H.replay.forEach(r => { const e = document.getElementById(/#([\w-]+)/.exec(r[1])[1]); if (e) { e._rect = [r[2], r[3], r[4], r[5]]; n++; } }); return n; });
+      if (placed !== a.avoid.rects.length) say(`  replay: only ${placed} of ${a.avoid.rects.length} rectangles could be placed`);
       const rr = p.wait('(function (a) { return __twin.dupLabel.apply(null, a); })', sc.args, { frames: 6000 });
       const again = rb.sweep.rows.filter((r, i) => r[9] === rr.sweep.rows[i][9]).length;
       const culled = rb.sweep.rows.filter((r, i) => eq(r.slice(5, 9), rr.sweep.rows[i].slice(5, 9))).length;
@@ -116,7 +132,8 @@ for (const sc of SPEC.scenarios) {
       const rest = Object.keys({ ...nb, ...nh }).filter(l => !STEADY.includes(l) && l !== 'core');
       const tb = Object.fromEntries(rest.map(l => [l, totals(nb[l])])), th = Object.fromEntries(rest.map(l => [l, totals(nh[l])]));
       if (eq(tb, th)) match(sc.id, `${hgt}: the other layers, calls and segments`, tb, th, v => Object.keys(v).join(', ')); else apart(sc.id, `${hgt}: the other layers`, tb, th, 'animated or time-keyed layers');
-      apart(sc.id, `${hgt}: frames the suite's 1.5 s window held`, x.twin.dframes, y.twin.dframes, 'frame rate under load is the browser\'s; counts per window are not comparable, counts per frame are');
+      if (x.twin.dframes === y.twin.dframes) match(sc.id, `${hgt}: frames the suite's 1.5 s window held`, x.twin.dframes, y.twin.dframes);
+      else apart(sc.id, `${hgt}: frames the suite's 1.5 s window held`, x.twin.dframes, y.twin.dframes, 'frame rate under load is the browser\'s; counts per window are not comparable, counts per frame are');
     }
     match(sc.id, 'substations counted by the app', [rb.subs, rb.gridSubs], [rh.subs, rh.gridSubs]);
   } else if (sc.call === 'h17') {

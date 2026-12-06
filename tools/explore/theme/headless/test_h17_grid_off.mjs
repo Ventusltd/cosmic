@@ -32,6 +32,9 @@ const SPEC = JSON.parse(fs.readFileSync(path.join(HERE, 'twins.json'), 'utf8'));
 const KV_COLOURS = { 400: '#0054ff', 275: '#ff0000', 132: '#00cc00', 66: '#b200ff' };
 
 const page = openPage({ reducedMotion: false, mirror: MIRROR, init: [fs.readFileSync(path.join(HERE, 'twin_probes.js'), 'utf8'), rules.INIT] });
+// the suite's probe layer is the test's instrument, not the page's: since B08 the core says once that it has no group,
+// and the browser suite does not fail on that. Every other core warning still fails this file.
+page.allow(/^PILOT layer qa-probe group: no group/, "the suite's own probe layer (test_highway_rules.py INIT) has no group");
 page.work(20);
 const r = page.wait('(function (a) { return __twin.h17.apply(null, a); })', [rules, SPEC.A], { frames: 6000, idle: 50 });
 t.ok('before: 400 and 275 kV and substations are on, as the page loads', () => assert.deepEqual(r.before, { 66: false, 132: false, 275: true, 400: true, subs: true }));
@@ -64,4 +67,5 @@ for (const [name, p] of [['central London street', SPEC.A], ['tour place', r.tou
 const t0 = page.now; page.sleep(3000); page.frames(4);
 t.ok('with everything off no grid file is asked for again', () => assert.deepEqual(page.requests(/grid_.*\.geojson/).filter(q => q.t > t0).map(q => q.url), []));
 if (process.env.HEADLESS_JSON) fs.writeFileSync(process.env.HEADLESS_JSON, JSON.stringify({ test: 'h17', theme: THEME, result: r }, null, 1));
+for (const a of page.allowed()) t.note(`allowed, ${a.why}: "${a.seen[0]}" (one word in the suite's INIT ends it: group: 'ui')`);
 await t.done(page);

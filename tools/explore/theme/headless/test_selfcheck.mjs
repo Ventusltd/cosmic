@@ -9,7 +9,7 @@ import { suite, assert } from './check.mjs';
 const t = suite('self-check');
 
 // ---------------------------------------------------------------- the page: the same files, in the same order
-t.ok("inject.py's tables were read from its source (module order and site files)", () => { const r = injectRules(); assert.ok(r.parsed); assert.ok(r.order.includes('budget') && r.files.some(f => f[1] === 'pilot/places.json')); return `${r.order.length} modules in order, ${r.files.length} site files`; });
+t.ok("inject.py's tables were read from its source (module order and site files)", () => { const r = injectRules(); assert.ok(r.parsed, 'neither form of the module list was found in inject.py (a literal tuple; or, since B08, _pilot_module_order reading pilot.html)'); assert.ok(r.order.includes('grid') && r.files.some(f => f[1] === 'pilot/places.json')); return `${r.order.length} modules in order (from ${r.from}), ${r.files.length} site files`; });
 const mine = pageScripts().scripts.map(s => s.src);
 t.ok('pilot.js first, then the shared navigate core, then the modules; every file exists', () => { assert.equal(mine[0], 'pilot.js'); assert.equal(mine[1], 'gridnav-core.js'); for (const s of pageScripts().scripts) assert.ok(fs.existsSync(s.file), s.file); return mine.length + ' scripts'; });
 let py = null;
@@ -64,6 +64,11 @@ const drawn = page.eval(() => {
   return { kept, still, w, alphaAfterRestore: g.globalAlpha, calls: H.calls.slice(at).map(x => ({ op: x.op, color: x.color, a: x.a, lw: x.lw, n: x.n, on: x.on, len: x.len, box: x.box, area: x.area, text: x.text, full: x.full, canvas: x.canvas.slice(0, 3) })) };
 });
 t.ok('colours read back as a browser writes them; an invalid colour is ignored', () => { assert.equal(drawn.kept, 'rgba(0, 0, 0, 0.55)'); assert.equal(drawn.still, 'rgba(0, 0, 0, 0.55)'); assert.equal(drawn.calls[0].color, '#0054ff'); assert.equal(drawn.calls[1].color, '#010203'); });
+t.ok('alpha reads back as the 8-bit value a browser keeps: two decimals when they name it, else three (25 alphas of the browser run, 2026-12-06)', () => assert.deepEqual(page.eval(() => {
+  const g = document.createElement('canvas').getContext('2d'), out = {};
+  for (const a of ['0.0985', '0.043', '0.07', '0.255', '0.333333', '0.5', '0.699', '0.014', '0.999', '0.001']) { g.fillStyle = 'rgba(156,219,255,' + a + ')'; out[a] = /, ([\d.]+)\)$/.exec(g.fillStyle)[1]; }
+  return out;
+}), { '0.0985': '0.098', '0.043': '0.043', '0.07': '0.07', '0.255': '0.255', '0.333333': '0.333', '0.5': '0.5', '0.699': '0.698', '0.014': '0.016', '0.999': '1', '0.001': '0' }));
 t.ok('a stroke of three segments: counted, clipped to the canvas, measured', () => { const s = drawn.calls[0]; assert.deepEqual([s.op, s.n, s.on, s.len, s.lw], ['stroke', 3, 3, 50 + 40 + 140, 2]); assert.deepEqual(s.box, [10, 10, 260, 50]); });
 t.ok('a fill under a transform and an alpha: device coordinates, effective alpha, area; save and restore', () => { const f = drawn.calls[1]; assert.deepEqual([f.op, f.a, f.n, f.area], ['fill', 0.5, 4, 400]); assert.deepEqual(f.box, [10, 10, 30, 30]); assert.equal(drawn.alphaAfterRestore, 1); });
 t.ok('a Path2D stroke off the canvas has segments but none on screen', () => { const s = drawn.calls[2]; assert.deepEqual([s.op, s.n, s.on, s.len], ['stroke', 1, 0, 0]); });
@@ -91,6 +96,14 @@ t.ok("a promise rejection nobody handles is reported as a page error, as a brows
 page.script('Promise.reject(new Error("hl: nobody handled this"))');
 const bad = await page.done();
 t.ok('...and done() returned it', () => { assert.deepEqual(bad.map(b => b.message), ['hl: nobody handled this']); page._rejections.length = 0; });
+t.ok("a core warning is a problem unless the test names it as its own instrument's; an allowed one is still listed", () => {
+  page.eval(() => { console.warn('PILOT layer hl-probe group: no group (grid | data | ground | ui)'); console.warn('PILOT layer grid draw: Error: hl'); return true; });
+  assert.deepEqual(page.problems().map(b => b.message), ['PILOT layer hl-probe group: no group (grid | data | ground | ui)', 'PILOT layer grid draw: Error: hl']);
+  page.allow(/^PILOT layer hl-probe group: /, 'the probe layer of this check');
+  assert.deepEqual(page.problems().map(b => b.message), ['PILOT layer grid draw: Error: hl']);
+  assert.deepEqual(page.allowed(), [{ why: 'the probe layer of this check', seen: ['PILOT layer hl-probe group: no group (grid | data | ground | ui)'] }]);
+  page.allow('PILOT layer grid draw: Error: hl', 'made by this check'); assert.deepEqual(page.problems(), []);
+});
 
 // ---------------------------------------------------------------- the same run twice gives the same record
 const run = () => { const p = openPage({ url: '?offline=1', reducedMotion: false }); p.frames(120); const s = p.shot(); return { p, json: JSON.stringify({ calls: s.calls, cam: s.cam, labels: s.labels }) }; };

@@ -1,11 +1,11 @@
 {
  "meta": {
   "engine": "node v22.23.5 (headless harness)",
-  "utc": "2026-12-06T19:35:21.311Z",
+  "utc": "2026-12-06T20:29:38.704Z",
   "sites": {
    "train": {
     "theme": "/tmp/vk/build/wt/A2/tools/explore/theme",
-    "sha": "9eb4906"
+    "sha": "604951f"
    },
    "b11": {
     "theme": "/tmp/vk/build/A2/scratch/b11theme",
@@ -16,7 +16,7 @@
  "scenarios": {
   "stray_off": {
    "ok": true,
-   "seconds": 0.29,
+   "seconds": 1.69,
    "result": {
     "place": "London",
     "towers": 0,
@@ -44,7 +44,377 @@
      "grid-subs": 0,
      "lines3d-beacons": 0
     },
-    "by": {}
+    "by": {},
+    "all": {
+     "core": {
+      "gradient": {
+       "stroke": 0,
+       "fill": 0,
+       "fillRect": 8,
+       "strokeRect": 0,
+       "text": 0,
+       "segs": 0
+      },
+      "#020507": {
+       "stroke": 0,
+       "fill": 0,
+       "fillRect": 8,
+       "strokeRect": 0,
+       "text": 0,
+       "segs": 0
+      },
+      "#00ffff": {
+       "stroke": 0,
+       "fill": 0,
+       "fillRect": 0,
+       "strokeRect": 0,
+       "text": 8,
+       "segs": 0
+      }
+     },
+     "horizon": {
+      "gradient": {
+       "stroke": 0,
+       "fill": 8,
+       "fillRect": 0,
+       "strokeRect": 0,
+       "text": 0,
+       "segs": 0
+      },
+      "rgba(120, 210, 255, 0.1)": {
+       "stroke": 8,
+       "fill": 0,
+       "fillRect": 0,
+       "strokeRect": 0,
+       "text": 0,
+       "segs": 512
+      },
+      "rgba(150, 225, 255, 0.45)": {
+       "stroke": 8,
+       "fill": 0,
+       "fillRect": 0,
+       "strokeRect": 0,
+       "text": 0,
+       "segs": 512
+      },
+      "rgba(156, 219, 255, 0.016)": {
+       "stroke": 8,
+       "fill": 0,
+       "fillRect": 0,
+       "strokeRect": 0,
+       "text": 0,
+       "segs": 8
+      },
+      "rgba(156, 219, 255, 0.043)": {
+       "stroke": 8,
+       "fill": 0,
+       "fillRect": 0,
+       "strokeRect": 0,
+       "text": 0,
+       "segs": 16
+      },
+      "rgba(156, 219, 255, 0.07)": {
+       "stroke": 8,
+       "fill": 0,
+       "fillRect": 0,
+       "strokeRect": 0,
+       "text": 0,
+       "segs": 16
+      },
+      "rgba(156, 219, 255, 0.098)": {
+       "stroke": 8,
+       "fill": 0,
+       "fillRect": 0,
+       "strokeRect": 0,
+       "text": 0,
+       "segs": 56
+      },
+      "rgba(156, 219, 255, 0.13)": {
+       "stroke": 8,
+       "fill": 0,
+       "fillRect": 0,
+       "strokeRect": 0,
+       "text": 0,
+       "segs": 32
+      },
+      "rgba(156, 219, 255, 0.18)": {
+       "stroke": 8,
+       "fill": 0,
+       "fillRect": 0,
+       "strokeRect": 0,
+       "text": 0,
+       "segs": 1440
+      },
+      "rgba(156, 219, 255, 0.086)": {
+       "stroke": 8,
+       "fill": 0,
+       "fillRect": 0,
+       "strokeRect": 0,
+       "text": 0,
+       "segs": 8
+      },
+      "rgba(156, 219, 255, 0.255)": {
+       "stroke": 8,
+       "fill": 0,
+       "fillRect": 0,
+       "strokeRect": 0,
+       "text": 0,
+       "segs": 8
+      },
+      "rgba(156, 219, 255, 0.357)": {
+       "stroke": 8,
+       "fill": 0,
+       "fillRect": 0,
+       "strokeRect": 0,
+       "text": 0,
+       "segs": 488
+      }
+     },
+     "beacon": {
+      "#00ffff": {
+       "stroke": 16,
+       "fill": 0,
+       "fillRect": 0,
+       "strokeRect": 0,
+       "text": 0,
+       "segs": 272
+      }
+     }
+    },
+    "texts": [
+     [
+      "core",
+      "London",
+      205,
+      331
+     ],
+     [
+      "core",
+      "London",
+      205,
+      331
+     ],
+     [
+      "core",
+      "London",
+      205,
+      331
+     ],
+     [
+      "core",
+      "London",
+      205,
+      331
+     ],
+     [
+      "core",
+      "London",
+      205,
+      331
+     ],
+     [
+      "core",
+      "London",
+      205,
+      331
+     ],
+     [
+      "core",
+      "London",
+      205,
+      331
+     ],
+     [
+      "core",
+      "London",
+      205,
+      331
+     ]
+    ],
+    "labels": {
+     "queued": 1,
+     "drawn": [
+      {
+       "t": "London",
+       "group": "beacon",
+       "box": [
+        203,
+        321,
+        251,
+        340
+       ],
+       "side": "right"
+      }
+     ],
+     "culled": {
+      "cap": 0,
+      "overlap": 0,
+      "chrome": 0,
+      "edge": 0
+     },
+     "cap": 8
+    },
+    "dom": {
+     "ids": [
+      "canvas#pv",
+      "header#hud",
+      "a#b-back",
+      "button#b-hudx",
+      "span#h-hdg",
+      "span#h-alt-t",
+      "span#h-alt",
+      "span#h-spd",
+      "canvas#p-cmp-tape",
+      "span#h-tape",
+      "p#hud-alert",
+      "div#hud-x",
+      "dd#h-near",
+      "dd#h-gnd",
+      "dd#h-pos",
+      "dd#p-cmp-tgt",
+      "dd#p-cmp-you",
+      "div#p-hud-status",
+      "section#card",
+      "button#c-close",
+      "h1#c-name",
+      "p#c-ll",
+      "p#c-n",
+      "ol#c-files",
+      "div#c-x",
+      "p#c-ctx",
+      "p#note",
+      "div#p-bl",
+      "div#joy",
+      "div#knob",
+      "div#p-stick-r",
+      "button#p-stick-fwd",
+      "button#p-fast",
+      "button#p-stick-back",
+      "div#joy-rail",
+      "i#rail-knob",
+      "p#p-stick-help",
+      "p#keys",
+      "footer#credit",
+      "div#p-tabs",
+      "section#p-sheet",
+      "h2#p-sheet-t",
+      "input#p-sheet-q",
+      "h3#p-sheet-h-go",
+      "h3#p-sheet-h-places",
+      "button#b-prev",
+      "button#b-card",
+      "button#b-next",
+      "h3#p-view-h",
+      "h3#p-sheet-h-view",
+      "h3#p-zoom-h",
+      "button#p-zoom-btn",
+      "h3#p-sheet-h-dark",
+      "h3#p-sheet-h-display",
+      "h3#p-sheet-h-find",
+      "h3#p-sheet-h-layers",
+      "h3#p-sheet-h-more",
+      "h3#p-sheet-h-about",
+      "h3#p-cmp-h",
+      "button#p-cmp-loc",
+      "button#p-cmp-stop",
+      "button#p-cmp-dev",
+      "p#p-cmp-status",
+      "input#p-grid-q",
+      "input#p-vicinity-ll",
+      "output#p-vicinity-rv",
+      "input#p-vicinity-r",
+      "input#p-vicinity-follow",
+      "input#p-goto-q",
+      "input#p-ukpn-q",
+      "input#p-lightning-link",
+      "input#p-subfind-q",
+      "p#p-subfind-hint",
+      "div#p-arrival",
+      "nav#p-sheet-dock",
+      "button#p-cat-go",
+      "button#p-cat-view",
+      "button#p-cat-subs",
+      "button#p-cat-grid",
+      "button#p-cat-more"
+     ],
+     "body": 654,
+     "panels": [
+      "menu",
+      "keys",
+      "grid",
+      "vicinity",
+      "offline",
+      "ticker",
+      "goto",
+      "credits",
+      "ukpn",
+      "repd",
+      "lightning",
+      "nav",
+      "subfind"
+     ],
+     "layers": [
+      "budget",
+      "modes-fade",
+      "dark-ground (off)",
+      "darkfx-sky (off)",
+      "view-dim (off)",
+      "horizon",
+      "lightning-cells (off)",
+      "zoom-wide",
+      "grid (off)",
+      "dark-grid (off)",
+      "darkfx (off)",
+      "places",
+      "nav",
+      "dark-halo (off)",
+      "grid-subs (off)",
+      "repd (off)",
+      "ukpn",
+      "lines3d-beacons",
+      "hwy-beacons (off)",
+      "darkfx-nodes (off)",
+      "vicinity",
+      "lightning (off)",
+      "darkfx-flash (off)",
+      "beacon",
+      "dark-mask (off)",
+      "compass-you",
+      "subfind (off)"
+     ],
+     "modules": [
+      "budget",
+      "sheet",
+      "estate",
+      "goto",
+      "modes",
+      "ukpn",
+      "grid",
+      "graph",
+      "lines3d",
+      "repd",
+      "vicinity",
+      "lightning",
+      "nav",
+      "lidar",
+      "horizon",
+      "dark",
+      "darkfx",
+      "highway",
+      "view",
+      "ticker",
+      "subfind",
+      "stick",
+      "opening",
+      "zoomout",
+      "hyperjump",
+      "arrival",
+      "back",
+      "compass",
+      "offline"
+     ],
+     "keys": 25
+    }
    },
    "errors": [],
    "stubs": {
@@ -53,7 +423,7 @@
   },
   "stray_400": {
    "ok": true,
-   "seconds": 0.18,
+   "seconds": 1.23,
    "result": {
     "place": "London",
     "towers": 0,
@@ -92,6 +462,386 @@
        "segs": 872
       }
      }
+    },
+    "all": {
+     "core": {
+      "gradient": {
+       "stroke": 0,
+       "fill": 0,
+       "fillRect": 8,
+       "strokeRect": 0,
+       "text": 0,
+       "segs": 0
+      },
+      "#020507": {
+       "stroke": 0,
+       "fill": 0,
+       "fillRect": 8,
+       "strokeRect": 0,
+       "text": 0,
+       "segs": 0
+      },
+      "#00ffff": {
+       "stroke": 0,
+       "fill": 0,
+       "fillRect": 0,
+       "strokeRect": 0,
+       "text": 8,
+       "segs": 0
+      }
+     },
+     "horizon": {
+      "gradient": {
+       "stroke": 0,
+       "fill": 8,
+       "fillRect": 0,
+       "strokeRect": 0,
+       "text": 0,
+       "segs": 0
+      },
+      "rgba(120, 210, 255, 0.1)": {
+       "stroke": 8,
+       "fill": 0,
+       "fillRect": 0,
+       "strokeRect": 0,
+       "text": 0,
+       "segs": 512
+      },
+      "rgba(150, 225, 255, 0.45)": {
+       "stroke": 8,
+       "fill": 0,
+       "fillRect": 0,
+       "strokeRect": 0,
+       "text": 0,
+       "segs": 512
+      },
+      "rgba(156, 219, 255, 0.016)": {
+       "stroke": 8,
+       "fill": 0,
+       "fillRect": 0,
+       "strokeRect": 0,
+       "text": 0,
+       "segs": 8
+      },
+      "rgba(156, 219, 255, 0.043)": {
+       "stroke": 8,
+       "fill": 0,
+       "fillRect": 0,
+       "strokeRect": 0,
+       "text": 0,
+       "segs": 16
+      },
+      "rgba(156, 219, 255, 0.07)": {
+       "stroke": 8,
+       "fill": 0,
+       "fillRect": 0,
+       "strokeRect": 0,
+       "text": 0,
+       "segs": 16
+      },
+      "rgba(156, 219, 255, 0.098)": {
+       "stroke": 8,
+       "fill": 0,
+       "fillRect": 0,
+       "strokeRect": 0,
+       "text": 0,
+       "segs": 56
+      },
+      "rgba(156, 219, 255, 0.13)": {
+       "stroke": 8,
+       "fill": 0,
+       "fillRect": 0,
+       "strokeRect": 0,
+       "text": 0,
+       "segs": 32
+      },
+      "rgba(156, 219, 255, 0.18)": {
+       "stroke": 8,
+       "fill": 0,
+       "fillRect": 0,
+       "strokeRect": 0,
+       "text": 0,
+       "segs": 1440
+      },
+      "rgba(156, 219, 255, 0.086)": {
+       "stroke": 8,
+       "fill": 0,
+       "fillRect": 0,
+       "strokeRect": 0,
+       "text": 0,
+       "segs": 8
+      },
+      "rgba(156, 219, 255, 0.255)": {
+       "stroke": 8,
+       "fill": 0,
+       "fillRect": 0,
+       "strokeRect": 0,
+       "text": 0,
+       "segs": 8
+      },
+      "rgba(156, 219, 255, 0.357)": {
+       "stroke": 8,
+       "fill": 0,
+       "fillRect": 0,
+       "strokeRect": 0,
+       "text": 0,
+       "segs": 488
+      }
+     },
+     "places": {
+      "#0054ff": {
+       "stroke": 144,
+       "fill": 0,
+       "fillRect": 0,
+       "strokeRect": 0,
+       "text": 0,
+       "segs": 872
+      }
+     },
+     "beacon": {
+      "#00ffff": {
+       "stroke": 16,
+       "fill": 0,
+       "fillRect": 0,
+       "strokeRect": 0,
+       "text": 0,
+       "segs": 272
+      }
+     }
+    },
+    "texts": [
+     [
+      "core",
+      "London",
+      205,
+      331
+     ],
+     [
+      "core",
+      "London",
+      205,
+      331
+     ],
+     [
+      "core",
+      "London",
+      205,
+      331
+     ],
+     [
+      "core",
+      "London",
+      205,
+      331
+     ],
+     [
+      "core",
+      "London",
+      205,
+      331
+     ],
+     [
+      "core",
+      "London",
+      205,
+      331
+     ],
+     [
+      "core",
+      "London",
+      205,
+      331
+     ],
+     [
+      "core",
+      "London",
+      205,
+      331
+     ]
+    ],
+    "labels": {
+     "queued": 1,
+     "drawn": [
+      {
+       "t": "London",
+       "group": "beacon",
+       "box": [
+        203,
+        321,
+        251,
+        340
+       ],
+       "side": "right"
+      }
+     ],
+     "culled": {
+      "cap": 0,
+      "overlap": 0,
+      "chrome": 0,
+      "edge": 0
+     },
+     "cap": 8
+    },
+    "dom": {
+     "ids": [
+      "canvas#pv",
+      "header#hud",
+      "a#b-back",
+      "button#b-hudx",
+      "span#h-hdg",
+      "span#h-alt-t",
+      "span#h-alt",
+      "span#h-spd",
+      "canvas#p-cmp-tape",
+      "span#h-tape",
+      "p#hud-alert",
+      "div#hud-x",
+      "dd#h-near",
+      "dd#h-gnd",
+      "dd#h-pos",
+      "dd#p-cmp-tgt",
+      "dd#p-cmp-you",
+      "div#p-hud-status",
+      "section#card",
+      "button#c-close",
+      "h1#c-name",
+      "p#c-ll",
+      "p#c-n",
+      "ol#c-files",
+      "div#c-x",
+      "p#c-ctx",
+      "p#note",
+      "div#p-bl",
+      "div#joy",
+      "div#knob",
+      "div#p-stick-r",
+      "button#p-stick-fwd",
+      "button#p-fast",
+      "button#p-stick-back",
+      "div#joy-rail",
+      "i#rail-knob",
+      "p#p-stick-help",
+      "p#keys",
+      "footer#credit",
+      "div#p-tabs",
+      "section#p-sheet",
+      "h2#p-sheet-t",
+      "input#p-sheet-q",
+      "h3#p-sheet-h-go",
+      "h3#p-sheet-h-places",
+      "button#b-prev",
+      "button#b-card",
+      "button#b-next",
+      "h3#p-view-h",
+      "h3#p-sheet-h-view",
+      "h3#p-zoom-h",
+      "button#p-zoom-btn",
+      "h3#p-sheet-h-dark",
+      "h3#p-sheet-h-display",
+      "h3#p-sheet-h-find",
+      "h3#p-sheet-h-layers",
+      "h3#p-sheet-h-more",
+      "h3#p-sheet-h-about",
+      "h3#p-cmp-h",
+      "button#p-cmp-loc",
+      "button#p-cmp-stop",
+      "button#p-cmp-dev",
+      "p#p-cmp-status",
+      "input#p-grid-q",
+      "input#p-vicinity-ll",
+      "output#p-vicinity-rv",
+      "input#p-vicinity-r",
+      "input#p-vicinity-follow",
+      "input#p-goto-q",
+      "input#p-ukpn-q",
+      "input#p-lightning-link",
+      "input#p-subfind-q",
+      "p#p-subfind-hint",
+      "div#p-arrival",
+      "nav#p-sheet-dock",
+      "button#p-cat-go",
+      "button#p-cat-view",
+      "button#p-cat-subs",
+      "button#p-cat-grid",
+      "button#p-cat-more"
+     ],
+     "body": 654,
+     "panels": [
+      "menu",
+      "keys",
+      "grid",
+      "vicinity",
+      "offline",
+      "ticker",
+      "goto",
+      "credits",
+      "ukpn",
+      "repd",
+      "lightning",
+      "nav",
+      "subfind"
+     ],
+     "layers": [
+      "budget",
+      "modes-fade",
+      "dark-ground (off)",
+      "darkfx-sky (off)",
+      "view-dim (off)",
+      "horizon",
+      "lightning-cells (off)",
+      "zoom-wide",
+      "grid",
+      "dark-grid (off)",
+      "darkfx (off)",
+      "places",
+      "nav",
+      "dark-halo (off)",
+      "grid-subs (off)",
+      "repd (off)",
+      "ukpn",
+      "lines3d-beacons",
+      "hwy-beacons (off)",
+      "darkfx-nodes (off)",
+      "vicinity",
+      "lightning (off)",
+      "darkfx-flash (off)",
+      "beacon",
+      "dark-mask (off)",
+      "compass-you",
+      "subfind (off)"
+     ],
+     "modules": [
+      "budget",
+      "sheet",
+      "estate",
+      "goto",
+      "modes",
+      "ukpn",
+      "grid",
+      "graph",
+      "lines3d",
+      "repd",
+      "vicinity",
+      "lightning",
+      "nav",
+      "lidar",
+      "horizon",
+      "dark",
+      "darkfx",
+      "highway",
+      "view",
+      "ticker",
+      "subfind",
+      "stick",
+      "opening",
+      "zoomout",
+      "hyperjump",
+      "arrival",
+      "back",
+      "compass",
+      "offline"
+     ],
+     "keys": 25
     }
    },
    "errors": [],
@@ -101,7 +851,7 @@
   },
   "dup_label": {
    "ok": true,
-   "seconds": 0.49,
+   "seconds": 3.34,
    "result": {
     "at1091": {
      "cam": {
@@ -1201,9 +1951,11 @@
     },
     "font": {
      "fs": 12,
-     "family": "ui-monospace, Menlo, monospace",
+     "family": "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace",
      "em": 0.6,
-     "sample": 180
+     "sample": 180,
+     "sansSample": 165,
+     "sansEm": 0.55
     },
     "view": [
      390,
@@ -1219,7 +1971,7 @@
   },
   "h13": {
    "ok": true,
-   "seconds": 5.69,
+   "seconds": 31.72,
    "result": {
     "state": {
      "mode": "sat",
@@ -1354,7 +2106,7 @@
         "text": 0,
         "segs": 256
        },
-       "rgba(156, 219, 255, 0.014)": {
+       "rgba(156, 219, 255, 0.016)": {
         "stroke": 4,
         "fill": 0,
         "fillRect": 0,
@@ -1378,7 +2130,7 @@
         "text": 0,
         "segs": 8
        },
-       "rgba(156, 219, 255, 0.099)": {
+       "rgba(156, 219, 255, 0.098)": {
         "stroke": 4,
         "fill": 0,
         "fillRect": 0,
@@ -1402,7 +2154,7 @@
         "text": 0,
         "segs": 736
        },
-       "rgba(156, 219, 255, 0.028)": {
+       "rgba(156, 219, 255, 0.027)": {
         "stroke": 4,
         "fill": 0,
         "fillRect": 0,
@@ -1410,7 +2162,7 @@
         "text": 0,
         "segs": 8
        },
-       "rgba(156, 219, 255, 0.198)": {
+       "rgba(156, 219, 255, 0.196)": {
         "stroke": 4,
         "fill": 0,
         "fillRect": 0,
@@ -1426,7 +2178,7 @@
         "text": 0,
         "segs": 4
        },
-       "rgba(156, 219, 255, 0.358)": {
+       "rgba(156, 219, 255, 0.357)": {
         "stroke": 4,
         "fill": 0,
         "fillRect": 0,
@@ -1620,7 +2372,7 @@
        }
       },
       "beacon": {
-       "rgba(0, 255, 255, 0.699)": {
+       "rgba(0, 255, 255, 0.698)": {
         "stroke": 2,
         "fill": 0,
         "fillRect": 0,
@@ -1726,7 +2478,7 @@
         "text": 0,
         "segs": 696
        },
-       "rgba(156, 219, 255, 0.358)": {
+       "rgba(156, 219, 255, 0.357)": {
         "stroke": 4,
         "fill": 0,
         "fillRect": 0,
@@ -1858,7 +2610,7 @@
         "text": 0,
         "segs": 8
        },
-       "rgba(156, 219, 255, 0.099)": {
+       "rgba(156, 219, 255, 0.098)": {
         "stroke": 4,
         "fill": 0,
         "fillRect": 0,
@@ -1890,7 +2642,7 @@
         "text": 0,
         "segs": 4
        },
-       "rgba(156, 219, 255, 0.358)": {
+       "rgba(156, 219, 255, 0.357)": {
         "stroke": 4,
         "fill": 0,
         "fillRect": 0,
@@ -1965,7 +2717,7 @@
   },
   "h17": {
    "ok": true,
-   "seconds": 5.15,
+   "seconds": 13.72,
    "result": {
     "turned": [
      "400",
@@ -2060,7 +2812,7 @@
   },
   "wide": {
    "ok": true,
-   "seconds": 18.19,
+   "seconds": 42.55,
    "result": [
     {
      "kv": "132",

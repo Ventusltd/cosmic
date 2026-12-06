@@ -35,7 +35,7 @@ if (!GA_FILES.every(f => fs.existsSync(path.join(MIRROR, GA_REL, f)))) {
 // the tree as the twin runs it: pilot-grid.js with B11's hunk when the tree does not have it yet and the hunk is there
 function themeWithHunk() {
   const grid = fs.readFileSync(path.join(THEME, 'pilot-grid.js'), 'utf8'), hunk = process.env.WIDE_GRID_HUNK || '/tmp/vk/build/B11/HUNKS/pilot-grid.js.diff';
-  const zoomBuilt = /takeThin\(/.test(fs.readFileSync(path.join(THEME, 'pilot-zoomout.js'), 'utf8'));
+  const zf = path.join(THEME, 'pilot-zoomout.js'), zoomBuilt = fs.existsSync(zf) && /takeThin\(/.test(fs.readFileSync(zf, 'utf8'));
   if (grid.includes('kindsFor(') || !zoomBuilt || !fs.existsSync(hunk)) return { theme: THEME, hunk: null };
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'headless-wide-'));
   for (const f of fs.readdirSync(THEME)) if (fs.statSync(path.join(THEME, f)).isFile() && !/^test_/.test(f)) fs.copyFileSync(path.join(THEME, f), path.join(tmp, f));
@@ -43,7 +43,7 @@ function themeWithHunk() {
   catch (e) { t.note(`B11's pilot-grid hunk does not apply to this tree (${String(e.message).split('\n')[0]}): the tree is tested as it is`); return { theme: THEME, hunk: null }; }
 }
 const { theme, hunk } = themeWithHunk();
-const built = /takeThin\(/.test(fs.readFileSync(path.join(theme, 'pilot-zoomout.js'), 'utf8'));
+const zoomFile = path.join(theme, 'pilot-zoomout.js'), built = fs.existsSync(zoomFile) && /takeThin\(/.test(fs.readFileSync(zoomFile, 'utf8'));
 const unless = built ? undefined : 'not built yet: WIDE-132 (pkg/B11)';
 t.note(`tree ${THEME}${hunk ? ' with ' + hunk : ''}: the wide layer ${built ? 'asks the thin reserve (built)' : 'has no caller of takeThin (not built)'}`);
 

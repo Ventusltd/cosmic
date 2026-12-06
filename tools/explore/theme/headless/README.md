@@ -7,13 +7,16 @@ every drawing call. The clock is fixed and only the test moves it, so a run repe
 
 ## Run
 
-    node tools/explore/theme/headless/run.mjs                 # all six files, about 14 s
+    node tools/explore/theme/headless/run.mjs                 # all six files: 10 s of processor time
     node tools/explore/theme/headless/test_stray_line.mjs     # one file, every check listed
     PILOT_THEME=/tmp/vk/build/wt/<ID>/tools/explore/theme node tools/explore/theme/headless/run.mjs   # another tree
     python3 -m pytest -q tools/explore/theme/headless/test_headless.py                                # the same, under pytest
 
 A check of a feature the tree does not have yet reports `xfail` and the run stays green, as `test_highway_rules.py`
-does. `--strict` (or `HEADLESS_STRICT=1`) makes it a failure: use that at a release gate.
+does: every rule whose feature is in the tree is still enforced. `--strict` makes xfail a failure: use it on the head
+that claims to be complete, not on every merge. `--no-skip` fails a test that had to skip for want of data.
+`node view_cost.mjs --lat 52.5 --lon -1.5 --agl 13000` prints, per voltage, what is mapped in view, what the line
+layers asked the phone budget for, what they got, what was stroked and how much of that is on screen.
 
 ## Write a test
 
@@ -28,7 +31,7 @@ const shot = page.frames(3).shot();                              // the record o
 t.ok('132 kV is stroked on screen', () => assert.ok(shot.onScreen({ colour: '#00cc00', layer: 'grid' }) > 0));
 page.grid({ 132: false }); page.sleep(1200);                     // the modules re-read switches once a second
 t.ok('and not when switched off', () => assert.equal(page.frames(3).shot().segments({ colour: '#00cc00', layer: 'grid' }), 0));
-await t.done(page);                                              // fails on any page error or swallowed exception
+await t.done(page);                                              // fails on any page error or core warning
 ```
 
 **Open.** `openPage({ ... })`: `width`, `height` (390 x 844), `dpr` (1), `reducedMotion` (true: flights are instant),
@@ -50,10 +53,13 @@ are a person's input. Anything else: `page.eval(() => PILOT...)`.
 **Assert.** A `shot` holds every drawing call of one frame with its layer, colour, line width, segment count and
 box. Filters: `{ layer, colour, hue: [colour, degrees], op, text }`. Name the layer: substation squares and beacons
 share the voltage colours, so a colour alone also finds them.
-`shot.segments(q)` line segments stroked; `shot.onScreen(q)` those that cross the screen; `shot.strokes(q)`,
-`shot.fills(q)`, `shot.texts(q)`, `shot.count(q)`, `shot.drew(layer)`, `shot.byLayer(q)`, `shot.byColour(q)`;
+`shot.segments(q)` line segments stroked; `shot.onScreen(q)` those that cross the screen; `shot.lineStrokes(q)`
+strokes that draw a line (an open path; a ring or box round a pin is not one); `shot.strokes(q)`, `shot.fills(q)`,
+`shot.texts(q)`, `shot.count(q)`, `shot.drew(layer)`, `shot.byLayer(q)`, `shot.byColour(q)`;
 `shot.labelsDrawn` and `shot.duplicateLabels()` from the core's own label placer; `shot.cam`, `shot.view.lod`.
-`page.requests(/grid_132kv/)` lists what the page asked for. Always end with `await t.done(page)`.
+`page.requests(/grid_132kv/)` lists what the page asked for. Always end with `await t.done(page)`: it fails on
+every page error and every `PILOT ...` warning of the core. A warning your own probe layer causes is named with
+`page.allow(/^PILOT layer my-probe group: /, 'why')`, never one of the page's own.
 
 ## What it proves, and what stays in the browser
 
@@ -70,25 +76,42 @@ It cannot prove, and says so rather than guess:
   on exact boxes. Text width is 0.6 em a character for monospace, an estimate otherwise.
 - **Real touch and gestures.** Events are sent to the element the test names; there is no hit-testing.
 - **Timing.** Frames take no time, every answer arrives after 40 ms of page time, and a real network is slower
-  and uneven. Frame rate, jank, load order races and the governor's reaction to a real device: browser.
-  (`page.work(ms)` only pretends a frame cost, to exercise the governor's logic.)
+  and uneven. Frame rate, jank and the governor's reaction to a real device: browser. (`page.work(ms)` only
+  pretends a frame cost, to exercise the governor's logic.) Every script runs before any answer here; in a browser
+  an answer can arrive between two scripts, so the order of panels, and of layers with the same `order`, varies
+  from load to load there (its own two runs differed). Do not assert that order, nor interface state keyed to
+  elapsed time (status lines, the arrival pill).
 - **Tiles, terrain, LiDAR, the UKPN archive, service workers.** Images fail unless told otherwise; there is no
   Worker, zip, Cache Storage or service worker. `page.stubs()` lists every stand-in stub a run leaned on.
 
 ## The ported tests
 
-| file | browser twin | here | twin |
-|---|---|---|---|
-| `test_stray_line.mjs` | `test_pilot_lines3d.py::test_places_layer_obeys_grid_toggles_over_london`, T2's repro | 1.0 s | 21 to 36 s for its file |
-| `test_wide_kinds.mjs` | pkg/B11 `test_pilot_wide_kinds.py` ink test | 4.8 s | 33 to 36 s |
-| `test_duplicate_label.mjs` | owner addendum 22 (no earlier test) | 1.7 s | see twins |
-| `test_h13_voltages.mjs` | `test_highway_rules.py` H13 | 3.3 s | 279 to 339 s for its suite |
-| `test_h17_grid_off.mjs` | `test_highway_rules.py` H17 | 1.8 s | the same suite |
+| file | browser twin | here | same scenario in Chromium | twin under pytest |
+|---|---|---|---|---|
+| `test_stray_line.mjs` | `test_pilot_lines3d.py::test_places_layer_obeys_grid_toggles_over_london`, T2's repro | 0.8 s | 2.9 + 2.0 s | 21 to 38 s its file; the repro 11 s |
+| `test_wide_kinds.mjs` | pkg/B11 `test_pilot_wide_kinds.py` ink test | 3.0 s | 28.1 s | 33 to 36 s |
+| `test_duplicate_label.mjs` | owner addendum 22 (no earlier test; `twins_browser.py` holds its twin) | 1.1 s | 4.6 s | none |
+| `test_h13_voltages.mjs` | `test_highway_rules.py` H13 | 2.6 s | 25.9 s | 279 to 339 s its suite |
+| `test_h17_grid_off.mjs` | `test_highway_rules.py` H17 | 1.2 s | 14.8 s | the same suite |
 
-Twin times are pytest seconds from the slot's logs; the wait for the slot (mean 11 minutes between 15:38 and
-17:38Z) comes on top. `test_selfcheck.mjs` checks the harness itself, including that its script order equals
-`inject.py`'s output and that two runs give byte-identical records.
+"Here" is processor time, which is the wall time on a free machine; on this two-core machine at a load average of
+29 the same files took 4 to 16 s each. The Chromium column is the one run through the slot (2026-12-06 20:14Z,
+81.5 s for the six scenarios, on the same loaded machine); it waited 37 minutes for the slot first. Pytest
+seconds are from the slot's logs. "GRID off" is the coordinator's ruling (RELAY-1959): the grid's own layers make
+no call and no layer strokes a line in a voltage's colour; a filled pin of a data layer is noted, not failed.
+`test_selfcheck.mjs` checks the harness itself: its script order equals `inject.py`'s output (both forms of its
+module list), and two runs give byte-identical records.
 
-Agreement with the browser is shown by one list of scenarios (`twins.json`) and one set of in-page measurements
-(`twin_probes.js`), run in Chromium by `twins_browser.py` (through the slot only) and in node by
-`twins_headless.mjs`; `twins_compare.mjs` puts the two side by side and `twins/` holds both results.
+## Agreement with the browser
+
+One list of scenarios (`twins.json`) and one set of in-page measurements (`twin_probes.js`) ran in Chromium 158
+(`twins_browser.py`, through the slot only) and in node (`twins_headless.mjs`); `twins_compare.mjs` puts them side
+by side, and `twins/` holds both results and the table (`compare.md`). Of 88 comparisons that must match, 88 match:
+every call and segment count of the grid's layers by colour at each height, cameras, switches, the suites' own
+probes' verdicts, labels queued, the wide layer's thin counts, page errors. With the browser's four control
+rectangles and its font metric declared, the label placer drew the same labels at 72 of 72 poses. Twelve are told
+apart, each with its reason: text width (0.602 em measured there, 0.6 assumed here); registration order and
+time-keyed state (above); labels drawn when no rectangle is declared (53 of 72 poses the same); frames a loaded
+browser dropped (86 of 90); effect layers that change with time (horizon, darkfx); and pixel counts, which only a
+browser has (1,957 px "in the 66 kV hue" at 300 km with 66 kV off are blends: no call in that hue in either engine).
+The run corrected the recorder once: alpha now reads back as the 8-bit value a browser keeps (0.0985 gives 0.098).

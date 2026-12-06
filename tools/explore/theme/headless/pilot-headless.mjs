@@ -59,19 +59,38 @@ const DEFAULT_FILES = [['pilot.css', 'pilot/pilot.css'], ['pilot.js', 'pilot/pil
   ['gridnav-core.js', 'pilot/gridnav-core.js'], ['sw.js', 'pilot/sw.js'], ['pilot.webmanifest', 'pilot/manifest.webmanifest']];
 /** inject.py's own tables, read from its source so the two cannot drift; the defaults above only when it is unreadable. */
 export function injectRules(theme = THEME) {
-  let order = DEFAULT_ORDER, files = DEFAULT_FILES, parsed = false;
+  let order = DEFAULT_ORDER, files = DEFAULT_FILES, parsed = false, from = 'the harness defaults';
   const f = path.join(theme, 'inject.py');
   if (exists(f)) {
     const py = readFile(f);
     const m = /PILOT_MODULE_ORDER\s*=\s*\(([^)]*)\)/.exec(py);
     const a = py.indexOf('PILOT_FILES = ('), b = py.indexOf('PILOT_PAGE = ');
-    if (m && a >= 0 && b > a) {
-      order = [...m[1].matchAll(/'([a-z0-9]+)'/g)].map(x => x[1]);
+    // two forms of inject.py: the literal tuple (to train 3), and since B08 the one module list read from pilot.html's tags
+    let ord = null;
+    if (m) { ord = [...m[1].matchAll(/'([a-z0-9]+)'/g)].map(x => x[1]); from = "inject.py's tuple"; }
+    else if (/^def _pilot_module_order\b/m.test(py)) { ord = orderFromPage(theme); from = "pilot.html's tags, as inject.py reads them"; }
+    if (ord && ord.length && a >= 0 && b > a) {
+      order = ord;
       files = [...py.slice(a, b).matchAll(/\('([^']+)',\s*'([^']+)'\)/g)].map(x => [x[1], x[2]]);
       parsed = true;
-    }
+    } else from = 'the harness defaults';
   }
-  return { order, files, parsed };
+  return { order, files, parsed, from };
+}
+/** inject.py's _pilot_module_order (B08): the script tags of pilot.html in load order, each CSS-only module placed
+    right after the module whose style sheet precedes it. */
+function orderFromPage(theme) {
+  const f = path.join(theme, 'pilot.html'); if (!exists(f)) return null;
+  const txt = readFile(f);
+  const js = [...txt.matchAll(/<script src="pilot-([a-z0-9]+)\.js"><\/script>/g)].map(x => x[1]);
+  const css = [...txt.matchAll(/<link rel="stylesheet" href="pilot-([a-z0-9]+)\.css">/g)].map(x => x[1]);
+  const order = [...new Set(js)];
+  css.forEach((c, i) => {
+    if (order.includes(c)) return;
+    const prev = css.slice(0, i).filter(x => order.includes(x));
+    order.splice(prev.length ? order.indexOf(prev[prev.length - 1]) + 1 : 0, 0, c);
+  });
+  return order;
 }
 function modulesOnDisk(theme, order) {
   const found = new Map();
@@ -267,7 +286,7 @@ export class Page {
     const hi = rest.indexOf('#'); if (hi >= 0) { hash = rest.slice(hi); rest = rest.slice(0, hi); }
     if (o.ga != null && !o.mirror && !/[?&]ga=/.test(rest)) rest += (rest.includes('?') ? '&' : '?') + 'ga=/ga/';
     this.url = ORIGIN + '/pilot/index.html' + rest + hash;
-    this._bodies = new Map(); this._rejections = []; this._scriptErrors = []; this.base = 0; this.k = 0; this.frameNo = 0; this.wall = { load: 0, frames: 0 };
+    this._bodies = new Map(); this._rejections = []; this._scriptErrors = []; this._allowed = []; this.base = 0; this.k = 0; this.frameNo = 0; this.wall = { load: 0, frames: 0 };
     const storage = {}, session = {};
     for (const [k, v] of Object.entries(o.storage || {})) storage[k] = typeof v === 'string' ? v : JSON.stringify(v);
     for (const [k, v] of Object.entries(o.session || {})) session[k] = typeof v === 'string' ? v : JSON.stringify(v);
@@ -482,8 +501,13 @@ export class Page {
   }
   /** console.warn lines. The core reports an exception it swallowed (a layer's draw, a listener) as "PILOT <where>: <message>". */
   warnings() { return JSON.parse(this._run('JSON.stringify(__headless.console.filter(function (x) { return x.level === "warn"; }).map(function (x) { return x.text; }))')); }
-  /** errors() plus the swallowed exceptions among the warnings. A clean run has none. */
-  problems() { return [...this.errors(), ...this.warnings().filter(w => /^PILOT /.test(w)).map(w => ({ kind: 'swallowed by the core', message: w, stack: w }))]; }
+  /** errors() plus what the core reported as "PILOT ..." among the warnings (an exception it swallowed; since B08 a
+      layer with no group, an event nobody declared). A clean run has none. */
+  problems() { return [...this.errors(), ...this.warnings().filter(w => /^PILOT /.test(w) && !this._allowed.some(a => a.rx.test(w))).map(w => ({ kind: 'swallowed by the core', message: w, stack: w }))]; }
+  /** A core warning the test's own instrument causes (say a probe layer it adds), so problems() leaves it out. Name it
+      exactly and say why; allowed() lists the ones that were seen, so a test can report them. Never use it for the page's own. */
+  allow(rx, why) { this._allowed.push({ rx: rx instanceof RegExp ? rx : new RegExp(String(rx).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')), why: why || '' }); return this; }
+  allowed() { const w = this.warnings(); return this._allowed.map(a => ({ why: a.why, seen: w.filter(x => a.rx.test(x)) })).filter(a => a.seen.length); }
   console() { return JSON.parse(this._run('JSON.stringify(__headless.console)')); }
   /** Every request the page made: [{ url, kind: 'fetch' | 'img', t, outcome: 'ok' | 'fail' | 'never' | 'aborted', status }]. */
   requests(filter) { const r = JSON.parse(this._run('JSON.stringify(__headless.requests)')); return filter ? r.filter(x => filter instanceof RegExp ? filter.test(x.url) : x.url.includes(filter)) : r; }

@@ -33,11 +33,14 @@ if (!GA_FILES.every(f => fs.existsSync(path.join(MIRROR, GA_REL, f)))) { t.skip(
 if (!rulesFile) { t.skip('test_highway_rules.py is in neither tree: its probe cannot be run, nothing was tested'); await t.done(); process.exit(0); }
 const py = fs.readFileSync(rulesFile, 'utf8'), rules = Object.fromEntries(['PROBE', 'LAYERS', 'NAV', 'SUBS_COUNT', 'INIT'].map(k => [k, twinBlock(py, k)]));
 const SPEC = JSON.parse(fs.readFileSync(path.join(HERE, 'twins.json'), 'utf8')), KVS = ['400', '275', '132', '66'], HEIGHTS = ['street', 'regional', 'national'];
-const wide = /takeThin\(/.test(fs.readFileSync(path.join(THEME, 'pilot-zoomout.js'), 'utf8'));
+const zoomFile = path.join(THEME, 'pilot-zoomout.js'), wide = fs.existsSync(zoomFile) && /takeThin\(/.test(fs.readFileSync(zoomFile, 'utf8'));
 const unless = wide ? undefined : 'not built yet: WP19 / WIDE-132 (pkg/B11)';
 
 // ---------------------------------------------------------------- A. the twin's own probe, the page as it loads
 const page = openPage({ reducedMotion: false, mirror: MIRROR, init: [fs.readFileSync(path.join(HERE, 'twin_probes.js'), 'utf8'), rules.INIT] });
+// the suite's probe layer is the test's instrument, not the page's: since B08 the core says once that it has no group,
+// and the browser suite does not fail on that. Every other core warning still fails this file.
+page.allow(/^PILOT layer qa-probe group: no group/, "the suite's own probe layer (test_highway_rules.py INIT) has no group");
 page.work(20);
 const r = page.wait('(function (a) { return __twin.h13.apply(null, a); })', [rules, SPEC.A, SPEC.REGIONAL, 35000], { frames: 6000, idle: 50 });
 const ops = h => Object.fromEntries(KVS.map(k => [k, Object.values((r[h].twin.kv || {})[k] || {}).reduce((a, b) => a + b, 0)]));
@@ -85,4 +88,5 @@ for (const h of HEIGHTS) {
   }
 }
 if (process.env.HEADLESS_JSON) fs.writeFileSync(process.env.HEADLESS_JSON, JSON.stringify({ test: 'h13', theme: THEME, twin: Object.fromEntries(HEIGHTS.map(h => [h, ops(h)])), lines: table }, null, 1));
+for (const a of page.allowed()) t.note(`allowed, ${a.why}: "${a.seen[0]}" (one word in the suite's INIT ends it: group: 'ui')`);
 await t.done(page);

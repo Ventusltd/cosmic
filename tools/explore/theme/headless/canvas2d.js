@@ -63,10 +63,10 @@
     colCache.set(s, out); return out;
   }
   function hex2(v) { return (v < 16 ? '0' : '') + v.toString(16); }
-  function alphaText(a) {   // CSSOM: two decimals when that names the same 8-bit value, else three
-    var two = Math.round(a * 100) / 100;
-    if (Math.round(two * 255) === Math.round(a * 255)) return String(two);
-    return String(Math.round(a * 1000) / 1000);
+  function alphaText(a) {   // CSSOM, as Blink: the alpha is an 8-bit value; two decimals when they name it, else three
+    var n = Math.round(a * 255), two = Math.round(n * 100 / 255) / 100;
+    if (Math.round(two * 255) === n) return String(two);
+    return String(Math.round(n * 1000 / 255) / 1000);   // of the 8-bit value, not of the number written: 0.0985 reads back 0.098
   }
   function serialize(c) { return c[3] >= 1 ? '#' + hex2(c[0]) + hex2(c[1]) + hex2(c[2]) : 'rgba(' + c[0] + ', ' + c[1] + ', ' + c[2] + ', ' + alphaText(c[3]) + ')'; }
   HL.parseColor = parseColor; HL.serializeColor = serialize;
