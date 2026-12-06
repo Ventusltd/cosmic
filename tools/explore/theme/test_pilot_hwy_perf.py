@@ -485,7 +485,15 @@ def test_whole_network_view(served, browser):
     pg.evaluate(TAKE_SPY)
     # v2: 132 / 66 kV are released after the first paint at ANY height (addendum 2), never before it
     pg.wait_for_function('PILOT.budget.painted()', timeout=30000)
-    pg.wait_for_function("PILOT.budget.stats().released.some(x => x.kind === '132') && PILOT.budget.stats().released.some(x => x.kind === '66')", timeout=30000)
+    # 132 / 66 kV either wait at the gate and are released, or are first asked for after the paint (no hold needed)
+    for _ in range(120):
+        st = pg.evaluate("(() => { const r = PILOT.budget.stats().released; return ['132', '66'].map(k => r.some(x => x.kind === k)); })()")
+        asked = [any(f'grid_{k}kv' in u for u, t in reqs) for k in ('132', '66')]
+        if all(a or b for a, b in zip(st, asked)):
+            break
+        pg.wait_for_timeout(250)
+    else:
+        raise AssertionError(f'132/66 kV never requested at national height: released {st}, requested {asked}')
     log = pg.evaluate('PILOT.budget.stats().log')
     paint = [e[1] for e in log if e[0] == 'paint']
     rel = [e[2] for e in log if e[0] == 'release' and e[1] in ('132', '66')]
