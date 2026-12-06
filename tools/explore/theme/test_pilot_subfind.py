@@ -152,6 +152,14 @@ def _status(pg):
 
 # ---------------------------------------------------------------- search kinds
 
+def _no_at(h):
+    """The address without B04's pose key: #at= is written after one second of stillness whatever the panel does
+    (B04, reviews R3 item 3 and R7 item 1), so 'opening SUBS writes nothing to the address' is checked without it."""
+    h = h or ''
+    pairs = [kv for kv in h.lstrip('#').split('&') if kv and not kv.startswith('at=')]
+    return ('#' + '&'.join(pairs)) if pairs else ''
+
+
 def test_postcode_with_space_ranks_nearest_with_ties_and_caveat(served, browser):
     ctx, pg, errs, hits = _open(browser, served, 1366, 768)   # the full desktop row; phones: test_phone_rows_* (B02)
     _search(pg, 'sw1a 1aa')
@@ -437,7 +445,7 @@ def test_near_event_lists_round_the_view_without_a_typed_search(served, browser)
     pg.wait_for_function('PILOT.subfind.state().near && !PILOT.subfind.state().busy && PILOT.subfind.state().rows.length > 0', timeout=5000)
     r = pg.evaluate(NEAR_JS)
     assert r['open'] == 'subfind' and r['q'] == '' and not r['focusInput'], r
-    assert [r['hash'], r['recent']] == before, (r, before)
+    assert [_no_at(r['hash']), r['recent']] == [_no_at(before[0]), before[1]], (r, before)
     assert 'Nearest to the current view' in r['out'] and 'typed coordinate' not in r['out'].lower(), r['out']
     import re as _re
     assert not _re.search(r'-?\d+\.\d{5}', r['out']), 'no raw coordinates in the list'
@@ -490,7 +498,7 @@ def test_subs_opens_on_nearest_and_a_row_flies_two_taps(served, browser):
     r = pg.evaluate(NEAR_JS)
     assert r['open'] == 'subfind' and r['near'] and r['seen'] >= 5, r
     assert not r['focusInput'] and r['q'] == '', r
-    assert [r['hash'], r['recent']] == before, (r, before)
+    assert [_no_at(r['hash']), r['recent']] == [_no_at(before[0]), before[1]], (r, before)
     SHOTS.mkdir(parents=True, exist_ok=True)
     pg.screenshot(path=str(SHOTS / 'pilot-subfind-subs-near-390x844.png'))
     first = pg.evaluate('PILOT.subfind.state().rows[0].name')
