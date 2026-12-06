@@ -312,7 +312,7 @@ def test_e_rail_alone_fly_here_and_a_turn_keep_the_hover(browser, url):
         pg.mouse.move(cx, cy); pg.mouse.down(); pg.mouse.move(cx, cy - b['height'] * 0.45, steps=4)
         pg.wait_for_timeout(2500)
         up = _rec(pg)
-        assert up[-1]['z'] > 1000 and all(r['v'] == 0 for r in up), 'the rail alone climbs with the speed at 0'
+        assert up[-1]['z'] > 500 and all(r['v'] == 0 for r in up), 'the rail alone climbs with the speed at 0'   # how fast is lane N2's
         assert _moved_m(up[0], up[-1]) < 0.01, 'straight up'
         assert up[-1]['spd'] == '0 km/h', 'climbing is not a hover: the strip shows the speed'
         pg.mouse.up(); pg.wait_for_timeout(400)

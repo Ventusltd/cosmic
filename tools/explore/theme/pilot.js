@@ -92,7 +92,7 @@
   var tiles = {}, nTiles = 0, dems = {}, satOK = false, demOK = false, satTried = false;
   var towers = [], routes = [], subs = [], target = null;   // towers: mapped towers only (none in places.json); routes: flat lines            // target: { lat, lon, label } beacon of the last flyTo
   var lat0 = 0, lon0 = 0, kx = 111320, originVer = 0;
-  var FASTV = [140, 400, 1000, 2500], fast = 0, boost = false, cruise = 0, settle = false, timeScale = 1;
+  var FASTV = [140, 400, 1000, 2500], fast = 0, cruise = 0, settle = false, timeScale = 1;
   // ZOOMOUT (APOGEE-71): climb to ~1000 km to see the whole GB transmission network; zoomT = height above ground the
   // camera eases to (log scale: pinch, Ctrl+wheel, -/= keys); hiK widens the view a little near the top.
   var MAXALT = 1000000, zoomT = null, hiK = 1;
@@ -362,7 +362,7 @@
   // itself: while FAST is held (the button, Enter on it, or the F key) the stick's top speed is higher (LAW.cap below);
   // let go and it is the plain law again. The levels stay as an API for modules and tests (contract section 4): a level
   // only raises what PILOT.setSpeed may ask for; it no longer starts a cruise of its own.
-  var fb = D.createElement('button');
+  var fb = D.createElement('button'), boost = false;
   fb.type = 'button'; fb.id = 'p-fast'; fb.className = 'pbtn'; fb.textContent = 'FAST'; fb.setAttribute('aria-pressed', 'false');
   fb.setAttribute('aria-label', 'Fast: hold while you fly to go faster, let go for normal speed');
   D.body.appendChild(fb);
@@ -408,14 +408,15 @@
     $('h-alt').textContent = gk ? Math.round(c.agl) + ' m' : '~' + Math.round(cam.z) + ' m';
     $('h-alt').title = gk ? 'Height above ground' : 'Terrain not loaded: height above sea level, ground unknown';
     $('h-gnd').textContent = gk ? Math.round(cam.z - c.agl) + ' m AMSL · you ' + Math.round(cam.z) + ' m AMSL' : 'unknown (terrain not loaded)';
-    var hov = !flight && !steerFn && !cruise && !input.thr && !input.lift && zoomT == null && !settle && Math.abs(cam.speed) < 0.05;
-    $('h-spd').textContent = hov ? 'HOVER' : Math.round(cam.speed * 3.6) + ' km/h';   // release means hover, and the strip says so (addendum 19)
-    $('h-spd').setAttribute('data-fast', fast ? String(fast) : boost ? '1' : '');   // FAST shows as colour here; the level is on #p-fast
+    $('h-spd').textContent = Math.round(cam.speed * 3.6) + ' km/h';
+    $('h-spd').setAttribute('data-fast', fast ? String(fast) : '');   // FAST shows as colour here; the level is on #p-fast
     $('h-pos').textContent = c.lat.toFixed(5) + ', ' + c.lon.toFixed(5);
     $('h-near').textContent = n ? n.n + ' · ' + fmtD(n.d) : '—';
     var tape = $('h-tape'), s = '';
     for (var k = -4; k <= 4; k++) { var d = (Math.round(deg / 10) * 10 + k * 10 + 360) % 360; s += (d % 90 === 0 ? HDG[d / 45] : String(d).padStart(3, '0')) + '  '; }
     tape.textContent = s;
+    if (hovering()) $('h-spd').textContent = 'HOVER';   // release means hover, and the strip says so (addendum 19)
+    else if (boost && !fast) $('h-spd').setAttribute('data-fast', '1');   // FAST held shows in the colour of a level
   }
   function credits() {
     var c = [];
@@ -1022,6 +1023,9 @@
   /*LAW:END*/
   PILOT.law = LAW;
   var flyS = { speed: 0, cruise: 0 }, flyI = { thr: 0, yaw: 0, agl: 0, boost: false, reduced: REDUCED, steer: false, dt: 0 };   // reused every frame: no garbage
+  // a hover: no flight, no steer, no cruise, nothing held on the stick or the rail, no height change under way, speed 0
+  function hovering() { return !flight && !steerFn && !cruise && !input.thr && !input.lift && zoomT == null && !settle && Math.abs(cam.speed) < 0.05; }
+  PILOT.hovering = hovering;
 
   // ---- frame loop
   function frame(now) {
