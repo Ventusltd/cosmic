@@ -17,7 +17,7 @@ Run: python3 -m pytest -q tools/explore/theme/test_pilot_lines3d.py
 """
 from __future__ import annotations
 
-import functools, http.server, importlib.util, json, math, os, re, shutil, socketserver, subprocess, sys, tempfile, threading
+import functools, html, http.server, importlib.util, json, math, os, re, shutil, socketserver, subprocess, sys, tempfile, threading
 from pathlib import Path
 
 import pytest
@@ -76,7 +76,7 @@ def test_place_index_matches_sources():
 def test_grid_hooks_and_inject_order():
     g = _code(GRID)
     assert 'P.lines3d.classify(kind, pr, fi, fs.length, release)' in g and 'L3.strokeKind(' in g and 'cardNote(' in g
-    assert 'c: S.cls[s], u: S.unk[s], la: S.lat[s], lo: S.lon[s]' in g
+    assert 'c: S.cls[s], u: S.unk[s], seen: S.seen[s], la: S.lat[s], lo: S.lon[s]' in g
     # the release flag tests the PATH (REL), never a host name, so the index still applies when the data comes from the
     # new GridAtlas host, the pinned raw.githubusercontent copy or the old host (pilot.js fetchGA keeps the path)
     assert "var release = base().indexOf(REL) >= 0 && !/[?&]ga=/.test(location.search);" in g
@@ -274,7 +274,7 @@ def test_placement_tags_and_card_wording(served, browser):
         # fixture via ?ga=: never the release, so PLACE-INDEX is not applied; own tags only (place | source << 2)
         assert notes['400'][0] == 0 and notes['400'][1] == 'Overhead or underground: not recorded.'
         assert notes['275'][0] == CABLE_TAGGED and notes['275'][1].startswith('Underground or subsea cable (as tagged in OpenStreetMap). Drawn as its route; nothing is animated.')
-        assert notes['132'][0] == LINE_TAGGED and notes['132'][1].startswith("Overhead line (as tagged in OpenStreetMap). Tower markers at the line's mapped points.")
+        assert notes['132'][0] == LINE_TAGGED and html.unescape(notes['132'][1]).startswith("Overhead line (as tagged in OpenStreetMap). Tower markers at the line's mapped points.")
         assert notes['66'][0] == CABLE_TAGGED and 'tagged in this file' in notes['66'][1]
         assert not errs, errs
     finally:
@@ -373,7 +373,7 @@ def test_release_files_get_cables_from_index(served, browser):
     try:
         assert hits and set(hits) == {'raw'}, hits
         got = pg.evaluate("""Object.fromEntries(['66', '132', '275', '400'].map(k => { const L = PILOT.layer('grid')._api.lines(k), c = [0, 0, 0];
-            L.place.forEach(x => { c[x & 3]++; if ((x >> 2) !== 2) c[0] += 1000000; }); return [k, c]; }))""")
+            L.place.forEach(x => { c[x & 3]++; if (((x >> 2) & 3) !== 2) c[0] += 1000000; }); return [k, c]; }))""")
         for k, n in CABLES.items():
             assert got[k][2] == n and got[k][0] == 0, (k, got[k])   # cables as indexed, none unknown, all from PLACE-INDEX
         # PILOT.seen over the release (order WP15B): counts match SEEN-INDEX as generated (see seen-report.json)

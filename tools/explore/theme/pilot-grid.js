@@ -123,6 +123,7 @@
     var place = new Uint8Array(lines.length); lines.forEach(function (L, li) { place[li] = L.pl; });
     LN[kind] = { lines: lines, ll: ll, ok: segOK, owner: owner, cowner: cowner, place: place, fine: fine,
                  cll: new Float32Array(cll), cok: cOK, coarse: coarse, stamp: new Uint32Array(at), cstamp: new Uint32Array(cll.length / 2) };
+    attachLines();
     return lines.length;
   }
 
@@ -540,7 +541,8 @@
     });
     return out;
   }
-  if (P.lines3d && P.lines3d.attachLines) P.lines3d.attachLines({ seenPoints: seenPoints, on: function (k) { return !!on[k]; } });
+  // pilot-lines3d.js loads after this module, so attach once data is packed (packLines calls this)
+  function attachLines() { if (P.lines3d && P.lines3d.attachLines) P.lines3d.attachLines({ seenPoints: seenPoints, on: function (k) { return !!on[k]; } }); }
 
   // ---- wire up
   P.addLayer(lineLayer); P.addLayer(subLayer);
