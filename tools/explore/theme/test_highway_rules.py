@@ -110,6 +110,10 @@ V2 = importlib.util.module_from_spec(_spec); _spec.loader.exec_module(V2)
 # them skip even where Playwright is installed, so a run that is meant to use no browser cannot start one.
 NO_BROWSER = os.environ.get('RULES_NO_BROWSER') == '1' or os.environ.get('PILOT_GATE') == '1'
 BROWSER_MISSING = sync_playwright is None or Image is None
+# Every test that takes the `sc` fixture carries this mark (it rides on the fixture's params), so a browser rule is
+# skipped before any fixture of its runs.
+browser_rule = pytest.mark.skipif(sync_playwright is None or Image is None or NO_BROWSER,
+                                  reason='browser rule: Playwright or PIL is missing, or this run must not start a browser (RULES_NO_BROWSER=1, PILOT_GATE=1)')
 
 if os.environ.get('COSMIC') or not (HERE / 'inject.py').exists():
     COSMIC = Path(os.environ.get('COSMIC', '/home/claude/cosmic')); THEME = COSMIC / 'tools/explore/theme'
@@ -1394,10 +1398,9 @@ def scenario(browser, url, w, h):
     return out
 
 
-@pytest.fixture(params=SIZES, ids=IDS)
+@pytest.fixture(params=[pytest.param(s, marks=browser_rule) for s in SIZES], ids=IDS)
 def sc(request):
-    if NO_BROWSER: pytest.skip('browser rule: not run in a no-browser run (RULES_NO_BROWSER=1 or PILOT_GATE=1)')
-    if BROWSER_MISSING: pytest.skip('browser rule: Playwright or PIL is not installed')
+    if NO_BROWSER or BROWSER_MISSING: pytest.skip('browser rule: no browser in this run')    # second guard, should the mark ever be lost
     browser, base_url = request.getfixturevalue('browser'), request.getfixturevalue('base_url')   # only now: no browser starts for a skipped rule
     w, h = request.param
     s = scenario(browser, base_url, w, h)
