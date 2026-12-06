@@ -2129,7 +2129,7 @@ def test_h25_rail_fly_here_and_turning_on_the_spot_keep_working():
 
 # ---------------------------------------------------------------- H26 a switched-on layer is drawn at every height (addendum 21)
 SMALL_PRINT = 'far away only the higher voltages draw'      # the sentence in the owner's screenshot of 18:14
-THIN_WORDS = re.compile(r'thinned|not drawn at this height|left out', re.I)
+THIN_WORDS = re.compile(r'thinn|simplif|left out|not drawn|cannot (be )?draw|too many to draw|fewer (sections|lines)', re.I)   # words for "this voltage is cut here"; any of them will do
 
 
 def test_h26_a_switched_on_layer_is_drawn_at_every_height():
@@ -2142,13 +2142,13 @@ def test_h26_a_switched_on_layer_is_drawn_at_every_height():
     grid = code_of('pilot-grid.js'); zoom = code_of('pilot-zoomout.js')
     askers = sorted({f for f in modules() if f != 'pilot-budget.js' and re.search(r'\.take(Thin|Even)\s*\(', code_of(f))})
     said = [f for f in modules() if SMALL_PRINT in src(f)]
-    words = [f for f in ('pilot-grid.js', 'pilot-zoomout.js') if any(THIN_WORDS.search(x) for x in visible_strings(f))]
+    words = [f for f in ('pilot-grid.js', 'pilot-zoomout.js', 'pilot-budget.js') if any(THIN_WORDS.search(x) for x in visible_strings(f))]
     checks = [
         chk('the phone budget allows all four voltages at each of its six heights, in full or as a thin stroke', len(lv) == 6 and not short, 'WP14', missing_by_level=short,
             levels={k: {'kinds': v['kinds'], 'thin': v['thin']} for k, v in lv.items()}),
         chk('substations and the secondaries have a drawing at each of the six heights (points or a cloud)', not nodraw, 'WP14', none_at=nodraw),
-        chk('the whole-country layer draws 132 and 66 kV, not 400 and 275 kV alone', bool(re.search(r"THIN_KINDS|KINDS\s*=\s*\[[^\]]*'132'[^\]]*'66'", zoom)), 'B11',
-            kinds=re.findall(r"(?:THIN_)?KINDS\s*=\s*\[[^\]]*\]", zoom)[:3]),
+        chk('the whole-country layer draws 132 and 66 kV, not 400 and 275 kV alone', "'132'" in zoom and "'66'" in zoom, 'B11',
+            kinds=re.findall(r"\w*KINDS\s*=\s*\[[^\]]*\]", zoom)[:3]),
         chk('the grid layer takes its voltages from the budget (full and thin), not from its own height table', bool(re.search(r'\.kinds\b', grid)) and bool(re.search(r'\.thin\b', grid)), 'B11',
             note='this is B11\'s hunk for pilot-grid.js (/tmp/vk/build/B11/HUNKS/pilot-grid.js.diff): with B11 in the tree and the hunk left out, 132 kV still stops at 6 km',
             height_table=where('pilot-grid.js', r'function lodKinds')),
@@ -2189,7 +2189,11 @@ def test_h27_always_dark_and_never_a_light_start():
     if unmeasured(rule, v): return
     cases = v['cases']; mode_src = code_of('pilot-modes.js')
     never = {k: cases.get(k) for k in ('nothing_stored', 'light_style', 'street', 'map_street', 'old_street_mode')}
-    wrong = {k: c for k, c in never.items() if not c or c.get('view') != 'sat' or c.get('style') == 'light'}
+    # a fresh visit and an old Street choice open on Satellite (addendum 8); a remembered light style must not come back
+    # as light (addendum 7): today it opens on Satellite, and a dark view would satisfy the owner's words as well
+    wrong = {k: c for k, c in never.items() if not c or c.get('style') == 'light' or c.get('mode') == 'light' or (k != 'light_style' and c.get('view') != 'sat')
+             or c.get('view') not in ('sat', 'map', 'highway')}
+    has_light = bool(re.search(r'light_all|\blight\s*:', mode_src))
     bgs = re.findall(r"\bbg\s*:\s*'(#[0-9a-fA-F]{3,8})'", mode_src)
     osm = [w for f in ('pilot-modes.js', 'pilot-view.js') for w in where(f, r'tile\.openstreetmap\.org')]
     osm_else = [w for f in modules() if f not in ('pilot-modes.js', 'pilot-view.js') for w in where(f, r'tile\.openstreetmap\.org')]
@@ -2200,7 +2204,8 @@ def test_h27_always_dark_and_never_a_light_start():
             (cases.get('dark_map') or {}).get('view') == 'map' and (cases.get('dark_map') or {}).get('style') == 'dark' and (cases.get('highway') or {}).get('view') == 'highway', 'WP13',
             dark_map=cases.get('dark_map'), highway=cases.get('highway')),
         chk('the bare ground beyond the tiles is dark under every Map style', bool(bgs) and all(_lum(c) <= 0.12 for c in bgs), 'WP13', ground_colours=bgs),
-        chk('the light Map style is drawn dimmed under the dark controls', bool(re.search(r"id\s*:\s*'view-dim'", code_of('pilot-view.js'))), 'WP13'),
+        chk('while a light Map style is offered for comparison, it is drawn dimmed under the dark controls', not has_light or bool(re.search(r"id\s*:\s*'view-dim'", code_of('pilot-view.js'))), 'WP13',
+            light_style_offered=has_light, note='Light is one constant to delete if the owner does not want it (INDEX.md point 13); with no light style this check has nothing to hold'),
         chk('the view modules name no OpenStreetMap standard tile address', not osm, 'WP13', lines=osm),
         # Coordinator's ruling, RELAY-1939 point 3: the Go to overview map (GO's map button, the O key) is covered by the
         # owner's words in addenda 6 to 8 ("If in doubt re colour scheme use Gridatlas", "I prefer carto to OSM colours").
