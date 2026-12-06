@@ -625,7 +625,7 @@ def test_arrival_at_294_m_towers_stand_up_nearest_first(served, browser):
         ck(wired and wired[0]['standing'] >= 2 and steps[-1]['spans'] >= 8, f'{T}: wires wait for two standing towers: {DIAG["clock"]}')
         pg.wait_for_function(f"PILOT.pylons.stats().frame.standing === {N}", timeout=10000)   # back on the page's own clock
         # closer in, a tower is a lattice
-        pg.evaluate(f"PILOT.flyTo({N400[4][0]}, {N400[4][1]}, {{ alt: 45, dist: 110, duration: 3, source: 'test' }})")   # 1.5 km in 3 s: a hop, not a jump
+        pg.evaluate(f"PILOT.flyTo({N400[4][0]}, {N400[4][1]}, {{ alt: 45, dist: 110, duration: 4, source: 'test' }})")   # 1.5 km in 4 s (peak about 700 m/s): a hop, not a jump, and below the speed that hides towers
         _settle(pg, 900)
         near = pg.evaluate(STATS)['frame']
         DIAG['near'] = near
@@ -633,7 +633,7 @@ def test_arrival_at_294_m_towers_stand_up_nearest_first(served, browser):
         ck(near['why'] == '' and near['lattice'] + near['exact'] >= 1 and near['standing'] == N, f'{T}: close in, a lattice, and nothing rises again after a short hop: {near}')
         pg.screenshot(path=str(SHOTS / 'lattice-near-390x844.png'))
         # flying on past it: the wires to the tower now behind the viewer are still drawn
-        pg.evaluate(f"PILOT.flyTo({N400[4][0] + 0.0012}, {N400[4][1]}, {{ alt: 45, dist: 0, hdg: 0, pitch: -0.1, duration: 0.5, source: 'test' }})")
+        pg.evaluate(f"PILOT.flyTo({N400[4][0] + 0.0012}, {N400[4][1]}, {{ alt: 45, dist: 0, hdg: 0, pitch: -0.1, duration: 1, source: 'test' }})")
         _settle(pg, 700)
         past = pg.evaluate(STATS)['frame']
         DIAG['past'] = past
