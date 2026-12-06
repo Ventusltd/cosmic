@@ -43,11 +43,14 @@ PANELS = {'goto': 'goto', 'grid': 'grid', 'lightning': 'lightning', 'credits': '
 # features that must stay reachable (visible at rest, or after opening one bar menu, or the sheet): label -> selector
 FEATURES = {   # SPEC.md section 11 edits (owner addenda 2, 3, 5); stick ids from pilot-stick.js (SPEC section 13)
     'back to Explore Code': '#b-back',
-    'MAP view': '[data-p-mode="map"]', 'SAT view': '[data-p-mode="sat"]', 'STREET view': '[data-p-mode="street"]',
+    # one view control after the view fold (WP13, owner addenda 6-8): Satellite | Grid Highway | Map; Street is gone
+    'MAP view': '[data-p-view="map"], [data-p-mode="map"]', 'SAT view': '[data-p-view="sat"], [data-p-mode="sat"]',
+    'Grid Highway view': '[data-p-view="highway"]',
     'relief shading': '[data-p-relief]', 'credits': '[data-p-credits], #p-tab-credits, [data-p-panel="credits"]',
-    'DARK GRID': '.p-dark-btn', 'FAST': '#p-fast, #p-stick-fast',
-    'overview map': '.p-goto-mapbtn', 'find substations': '#p-tab-subfind, [data-p-panel="subfind"]',
-    'UKPN secondaries': '[data-p-panel="subfind"], #p-tab-subfind',
+    'DARK GRID': '.p-dark-btn, [data-p-view="highway"]', 'FAST': '#p-fast, #p-stick-fast',
+    # SUBS opens Find substations itself (B02): its search field counts as the panel being reached
+    'overview map': '.p-goto-mapbtn', 'find substations': '#p-tab-subfind, [data-p-panel="subfind"], #p-subfind-q',
+    'UKPN secondaries': '[data-p-panel="subfind"], #p-tab-subfind, [data-p-sheet-ukpn]',
     'places in the code': '[data-p-places]',
     'flight stick': '#joy, #p-stick-pad', 'climb rail': '#joy-rail, #p-stick-rail',
 }
@@ -607,6 +610,8 @@ def test_every_feature_still_reachable(served, browser):
     orphan = [n for n, m in PANELS.items() if m in mods and n not in panels and n != 'nav']
     feats = dict(FEATURES)
     feats.update({f'panel {n}': f'#p-tab-{n}, [data-p-panel="{n}"]' for n in panels if n not in NESTED_PANELS})
+    if 'panel subfind' in feats:
+        feats['panel subfind'] += ', #p-subfind-q'   # SUBS opens the panel itself (B02)
     vis = lambda sel: pg.evaluate('s => [...document.querySelectorAll(s)].some(__acc.vis)', sel)  # noqa: E731
     where = {k: 'rest' for k, s in feats.items() if vis(s)}
     for t in _triggers(pg):
