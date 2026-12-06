@@ -284,11 +284,11 @@ POST = [
     # Kuiper intelligence modes (K3): identity, VEDIC words, element and Faraday pulse need identity/, periodic/ and
     # laws/ from this same build, so they are added to kuiper/ here, after those extras ran.
     {'slug': 'kuiper-overlays', 'title': 'Kuiper overlay modes from identity, periodic and laws (repokuiper/kuiper_overlays.py)',
-     'when': 'pre', 'files': ['repokuiper/kuiper_overlays.py'], 'args': {'--graph': '{graph}', '--site': '{site}', '--src': '?{src}'}},
+     'when': 'pre', 'files': ['repokuiper/kuiper_overlays.py'], 'args': {'--graph': '{graph}', '--site': '{site}', '--out': '{site}/kuiper', '--src': '?{src}'}},
     # K5 agent API again, after the overlays above, so community, Clarity and VEDIC columns reach kuiper/api/; it also
     # adds the Kuiper block to llms.txt (idempotent).
     {'slug': 'kuiper-api', 'title': 'Kuiper agent API from the refreshed overlays (repokuiper/kuiper_api.py)',
-     'when': 'pre', 'files': ['repokuiper/kuiper_api.py'], 'args': {'--graph': '{graph}', '--site': '{site}', '--base': '{base}'}},
+     'when': 'pre', 'files': ['repokuiper/kuiper_api.py'], 'args': {'--graph': '{graph}', '--site': '{site}', '--out': '{site}/kuiper', '--base': '{base}'}},
     {'slug': 'theme', 'title': 'Play layer again, for the hub and Stories (theme/inject.py, idempotent)', 'when': 'post',
      'files': ['theme/inject.py'], 'args': {'--site': '{site}', '--quiet': None}},
 ]

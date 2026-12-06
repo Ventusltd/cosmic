@@ -476,7 +476,7 @@ def main(argv=None):
             per_repo[meta['repo']] = d
     build({'graph': g, 'per_repo': per_repo, 'index': _load(os.path.join(out, 'index.json')), 'out': out,
            'slug': lambda r: r.lower()})
-    if not a.out and add_to_llms(a.site, a.base):
+    if os.path.abspath(out) == os.path.abspath(os.path.join(a.site, 'kuiper')) and add_to_llms(a.site, a.base):
         print('kuiper_api: added the Kuiper block to llms.txt')
 
 
