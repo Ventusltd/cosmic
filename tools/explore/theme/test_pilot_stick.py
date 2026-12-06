@@ -14,7 +14,7 @@ Most checks run on 'integrated' only (the machine is shared); 'dropin' gets a sm
 Every external host is aborted and the page runs with ?offline=1. Phones 390x844 and 375x667 (touch), desktop 1366x768.
 Covers: see-through look (no fills, thin ring, faint knob, brighter only while touched, pixels behind the stick barely
 change), 44 px targets, no overlap, bl zone budget, turn / speed / climb through the core, analogue control, forward and
-back hold buttons (and switching them off), two-thumb input, FAST toggle and levels, flight cancel, the one-time hint,
+back hold buttons (and switching them off), two-thumb input, FAST held to boost (never a toggle), flight cancel, the one-time hint,
 reduced-motion safety, keyboard unchanged, focus ring, no vibration, and the theme's static suite on the integrated copy.
 Skips without Playwright/Chromium.
 Where it runs from: next to pilot-stick.js in theme/ (after integration), or from the lane folder with the theme at
@@ -385,7 +385,8 @@ def test_speed_up_analogue_and_release_settles_to_a_hover(scratch, browser, vari
         _hold(pg, DISC, 0, -0.98, 1000)
         _hold(pg, DISC, 0, 0.98, 1500); v_slow = _cam(pg)['speed']
         assert v_slow < 1, v_slow
-        assert v_full <= 140 + 1, 'normal mode never passes the level 0 top speed'
+        top = pg.evaluate('PILOT.law.cap(PILOT.camLL().agl, false)')
+        assert v_full <= top + 1, 'the stick never passes the top speed for this height (PILOT.law, lane N1)'
         assert not errs, errs
     finally:
         ctx.close()
@@ -509,41 +510,63 @@ def test_stick_takes_over_from_a_flight(scratch, browser, variant):
 
 
 # ------------------------------------------------------------------ FAST
-FAST_ST = "(() => { const b = document.getElementById('p-fast'); return [PILOT.fast(), b.getAttribute('data-label'), b.getAttribute('aria-pressed'), b.textContent]; })()"
+FAST_ST = "(() => { const b = document.getElementById('p-fast'); return [PILOT.fast(), PILOT.boost(), b.getAttribute('data-label'), b.getAttribute('aria-pressed'), b.textContent]; })()"
+NOTE_JS = "(() => { const n = document.getElementById('note'); return n.hidden ? '' : n.textContent; })()"
 
 
 @pytest.mark.parametrize('variant', INT)
-def test_fast_toggle_and_keyboard_stay_in_step(scratch, browser, variant):
+def test_fast_is_held_never_switched_on(scratch, browser, variant):
+    """Owner addendum 19 (lane N1): FAST is hold to boost. A tap latches nothing and flies nothing; F holds too."""
     ctx, pg, errs = _open(browser, scratch[variant]['url'])
     try:
         st = lambda: pg.evaluate(FAST_ST)
-        assert st() == [0, 'FAST', 'false', '']
-        pg.click(FAST); assert st() == [1, 'F1', 'true', '']
-        pg.click(FAST); assert st() == [0, 'FAST', 'false', ''], 'a tap is off <-> on, not the core 0-1-2-3 cycle'
-        pg.keyboard.press('f'); pg.keyboard.press('f'); assert st() == [2, 'F2', 'true', ''], 'F still steps levels'
-        pg.click(FAST); assert st() == [0, 'FAST', 'false', ''], 'tap when on = off'
-        pg.keyboard.press('f'); pg.keyboard.press('Shift+F'); assert st()[0] == 0, 'Shift+F off'
+        rest = [0, False, 'FAST', 'false', '']
+        assert st() == rest
+        pg.click(FAST); pg.wait_for_timeout(60)
+        assert st() == rest, 'a tap latches nothing: no level, no boost'
+        assert 'FAST is held' in pg.evaluate(NOTE_JS), 'a press that moved nothing gets one line of help'
+        cx, cy, _ = _centre(pg, FAST)
+        pg.mouse.move(cx, cy); pg.mouse.down(); pg.wait_for_timeout(700)
+        assert st() == [0, True, 'FAST', 'true', ''], 'held: boost on, lit, still no level'
+        assert pg.evaluate('PILOT.cam.speed') == 0, 'FAST alone flies nothing'
+        pg.mouse.up(); pg.wait_for_timeout(60)
+        assert st() == rest, 'let go: off'
+        pg.keyboard.down('f'); pg.wait_for_timeout(80)
+        assert st() == [0, True, 'FAST', 'true', ''], 'the F key holds too'
+        pg.keyboard.up('f'); pg.wait_for_timeout(60)
+        assert st() == rest
+        pg.keyboard.press('f'); pg.keyboard.press('f'); pg.wait_for_timeout(60)
+        assert st() == rest, 'F never steps a level'
+        assert pg.evaluate('PILOT.cam.speed') == 0
         assert not errs, errs
     finally:
         ctx.close()
 
 
 @pytest.mark.parametrize('variant', INT)
-def test_fast_levels_follow_the_stick(scratch, browser, variant):
+def test_fast_held_boosts_the_stick_and_lets_go(scratch, browser, variant):
+    """The stick held fully forward flies at the top speed for this height; with FAST held (here the F key, so the
+    mouse can keep the disc) it is faster, never over the law's FAST speed; FAST let go, the plain speed again; the
+    stick let go, a hover. No level, and the height never moves by itself."""
     ctx, pg, errs = _open(browser, scratch[variant]['url'])
     try:
-        pg.click(FAST); pg.evaluate('PILOT._timeScale = 8')
+        z0 = pg.evaluate('PILOT.cam.z')
+        plain, fast = pg.evaluate('[PILOT.law.cap(PILOT.camLL().agl, false), PILOT.law.cap(PILOT.camLL().agl, true)]')
+        assert fast > plain * 1.3, (plain, fast)
         cx, cy, b = _centre(pg, DISC)
         pg.mouse.move(cx, cy); pg.mouse.down(); pg.mouse.move(cx, cy - b['height'] * 0.49, steps=4)
-        pg.wait_for_function('PILOT.fast() >= 2', timeout=15000)   # held fully up at the level's top speed
-        pg.mouse.move(cx, cy + b['height'] * 0.49, steps=4)
-        pg.wait_for_function('PILOT.fast() === 1 && PILOT.camLL().speed < 380', timeout=15000)
-        pg.wait_for_timeout(600)
-        down = pg.evaluate('[PILOT.fast(), PILOT.camLL().speed]')
-        pg.mouse.up(); pg.evaluate('PILOT._timeScale = 1')
-        assert down[0] == 1, ('slowing never switches FAST off by itself', down)
-        pg.wait_for_timeout(1600)
-        assert pg.evaluate('PILOT.cam.speed') < 1, 'let go with FAST on: a hover too, no latched speed (owner 17:56)'
+        pg.wait_for_timeout(1600); v1 = pg.evaluate('PILOT.cam.speed')
+        assert abs(v1 - plain) <= 0.03 * plain, (v1, plain)
+        pg.keyboard.down('f'); pg.wait_for_timeout(1600); v2 = pg.evaluate('PILOT.cam.speed')
+        assert plain * 1.3 < v2 <= fast + 1, (v2, plain, fast)
+        assert pg.evaluate(FAST_ST)[:2] == [0, True]
+        pg.keyboard.up('f'); pg.wait_for_timeout(1300); v3 = pg.evaluate('PILOT.cam.speed')
+        assert abs(v3 - plain) <= 0.03 * plain, 'FAST let go: the plain top speed again'
+        pg.mouse.up(); pg.wait_for_timeout(1600)
+        assert pg.evaluate('PILOT.cam.speed') < 1, 'the stick let go: a hover'
+        assert pg.evaluate(FAST_ST)[:2] == [0, False]
+        assert abs(pg.evaluate('PILOT.cam.z') - z0) <= 1.0, 'the height never moved by itself'
+        assert 'FAST is held' not in pg.evaluate(NOTE_JS), 'no help line when FAST did its job'
         assert not errs, errs
     finally:
         ctx.close()
@@ -590,13 +613,13 @@ def test_reduced_motion_is_safe(scratch, browser):
         assert pg.evaluate('PILOT.stick.reduced') is True
         ax = _hold(pg, RAIL, 0, -0.98, 300)
         assert 0.5 < ax['lift'] <= 0.6 + 1e-9, f'climb and descend capped under reduced motion: {ax}'
-        pg.click(FAST); pg.evaluate('PILOT._timeScale = 8')
         cx, cy, b = _centre(pg, DISC)
+        pg.keyboard.down('f')
         pg.mouse.move(cx, cy); pg.mouse.down(); pg.mouse.move(cx, cy - b['height'] * 0.49, steps=4)
-        pg.wait_for_timeout(2500)
-        lv = pg.evaluate('[PILOT.fast(), PILOT.camLL().speed]')
-        pg.mouse.up(); pg.evaluate('PILOT._timeScale = 1')
-        assert lv[0] == 1, f'no automatic FAST level steps under reduced motion: {lv}'
+        pg.wait_for_timeout(1600)
+        lv = pg.evaluate('[PILOT.fast(), PILOT.cam.speed, PILOT.law.cap(PILOT.camLL().agl, false), PILOT.law.REDUCED_K]')
+        pg.mouse.up(); pg.keyboard.up('f')
+        assert lv[0] == 0 and abs(lv[1] - lv[2] * lv[3]) <= 0.03 * lv[2], f'reduced motion: six tenths of the top speed, FAST adds nothing: {lv}'
         run = pg.evaluate("document.getAnimations().filter(a => a.playState === 'running' && a.effect && a.effect.target && a.effect.target.closest && a.effect.target.closest('#p-bl')).length")
         assert run == 0
         assert not errs, errs
@@ -614,7 +637,8 @@ def test_desktop_keyboard_unchanged_and_layout(scratch, browser, variant):
         assert c1['speed'] > 10 and _dh(c0['hdg'], c1['hdg']) > 10, (c0, c1)
         pg.keyboard.down('e'); pg.wait_for_timeout(500); pg.keyboard.up('e')
         assert _cam(pg)['alt'] > c1['alt'] + 20
-        pg.keyboard.press('f'); assert pg.get_attribute(FAST, 'data-label') == 'F1'
+        pg.keyboard.down('f'); assert pg.get_attribute(FAST, 'aria-pressed') == 'true', 'F holds FAST'
+        pg.keyboard.up('f'); assert pg.get_attribute(FAST, 'aria-pressed') == 'false' and pg.get_attribute(FAST, 'data-label') == 'FAST'
         boxes = pg.evaluate('''(() => { const b = s => { const e = document.querySelector(s); if (!e || !e.getClientRects().length) return null; const r = e.getBoundingClientRect(); return {x: r.x, y: r.y, width: r.width, height: r.height}; };
           return {bl: b('#p-bl'), joy: b('#joy'), card: b('#card'), keys: b('#keys'), credit: b('#credit'), pad: b('#pad')}; })()''')
         s = boxes['bl']
@@ -728,7 +752,7 @@ def test_release_settles_to_a_hover_in_stated_time_height_held(scratch, browser)
         t0 = next(r['t'] for r in rec if r['thr'] == 0)
         th, v0, after = _hover_after(rec, t0)
         bound = pg.evaluate(f'PILOT.feel.COAST_S + PILOT.feel.settleSeconds({v0})')
-        assert 77 <= v0 <= 100, v0
+        assert 77 <= v0 <= pg.evaluate('PILOT.law.cap(PILOT.camLL().agl, false)') + 1, v0
         assert th is not None and th <= bound + 0.12, f'under 1 m/s after {th} s (stated {bound:.2f} s from {v0:.0f} m/s)'
         assert bound <= 1.3, bound
         v02 = next(r['v'] for r in after if r['t'] >= t0 + 180)
@@ -746,26 +770,29 @@ def test_release_settles_to_a_hover_in_stated_time_height_held(scratch, browser)
         ctx.close()
 
 
-def test_fast_off_settles_to_a_hover(scratch, browser):
-    """Flight test F01: FAST off left 216 km/h. FAST on is the transit cruise; FAST off settles like a release."""
+def test_two_thumbs_fast_and_stick_let_go_together_hover(scratch, browser):
+    """Flight test F01: FAST off left 216 km/h. Now FAST is held with the right thumb while the left pushes the disc;
+    both let go at once: a hover within the stated time, FAST off, and the height held throughout (lane N1: no speed
+    the stick or FAST can reach lifts the aircraft)."""
     ctx, pg, errs = _open(browser, scratch['integrated']['url'])
     try:
-        pg.click(FAST)
-        pg.wait_for_function('PILOT.cam.speed > 100', timeout=15000)
-        pg.wait_for_timeout(300)
-        assert pg.evaluate('PILOT.cam.speed') > 100, 'FAST on holds its cruise with the stick at rest'
+        px, py, pb = _centre(pg, DISC); fx, fy, _ = _centre(pg, FAST)
+        plain = pg.evaluate('PILOT.law.cap(PILOT.camLL().agl, false)')
+        cdp = ctx.new_cdp_session(pg)
         pg.evaluate(REC_JS)
+        cdp.send('Input.dispatchTouchEvent', {'type': 'touchStart', 'touchPoints': [{'x': px, 'y': py, 'id': 1}, {'x': fx, 'y': fy, 'id': 2}]})
+        cdp.send('Input.dispatchTouchEvent', {'type': 'touchMove', 'touchPoints': [{'x': px, 'y': py - pb['height'] * 0.45, 'id': 1}, {'x': fx, 'y': fy, 'id': 2}]})
+        pg.wait_for_timeout(1800)
+        held = pg.evaluate('[PILOT.fast(), PILOT.boost(), PILOT.cam.speed]')
+        assert held[0] == 0 and held[1] is True and held[2] > plain * 1.3, ('FAST held with the stick: faster than the plain top speed, no level', held, plain)
         t0 = pg.evaluate('performance.now()')
-        pg.click(FAST)
-        pg.wait_for_timeout(3700)
-        th, v0, after = _hover_after(_rec(pg), t0)
-        assert th is not None and th <= 1.3 + 0.15, f'FAST off: under 1 m/s after {th} s from {v0:.0f} m/s'
-        # above 160 m/s the core's FAST floor (pilot.js: height >= 2.5 s of travel) may still lift the view; below it the
-        # height holds. It never drops.
-        z0 = after[0]['z']
-        assert min(r['z'] for r in after) >= z0 - 1.0, 'no drop'
-        slow = [r for r in after if r['v'] < 160]
-        assert max(r['z'] for r in slow) - min(r['z'] for r in slow) <= 1.0, 'height held once below the FAST floor speed'
+        cdp.send('Input.dispatchTouchEvent', {'type': 'touchEnd', 'touchPoints': []})
+        pg.wait_for_timeout(2400)
+        rec = _rec(pg)
+        th, v0, after = _hover_after(rec, t0)
+        assert th is not None and th <= 1.3 + 0.15, f'both let go: under 1 m/s after {th} s from {v0:.0f} m/s'
+        assert pg.evaluate('[PILOT.fast(), PILOT.boost()]') == [0, False]
+        assert max(r['z'] for r in rec) - min(r['z'] for r in rec) <= 1.0, 'height held from the push to the hover'
         assert not errs, errs
     finally:
         ctx.close()
