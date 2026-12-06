@@ -279,6 +279,17 @@
     if (steerFn) { steerFn = null; PILOT.emit('steer:cancel', { reason: 'flyTo' }); }   // one camera owner: a flight ends a follow (SatNav) instead of it steering away on arrival
     var c = camLL(), dkm = PILOT.dist(c.lat, c.lon, lat, lon) / 1000;
     var sd = o.dist == null ? 800 : Math.max(0, +o.dist || 0), agl = clamp(o.alt == null ? 230 : +o.alt || 0, 15, MAXALT);
+    // Fly here (WP28, flight reports F01/F03/F04: every hop stopped halfway and tipped the view to -62 then -78 degrees):
+    // a user's Fly here arrives in a hover beside the tapped point, keeping the pilot's own pitch; the point ends on the
+    // crosshair (the nose). Stand-off HOVER_STANDOFF_M (never more than half the way, so never behind the start); the
+    // height is what puts the point on the nose at that pitch, at least HOVER_MIN_AGL_M.
+    var HOVER_STANDOFF_M = 150, HOVER_MIN_AGL_M = 40, keep = o.keepPitch != null ? !!o.keepPitch : /^(card|goto|tap)$/.test(String(o.source || ''));
+    if (keep && o.pitch == null && o.alt == null && o.hdg == null && !o._swoop) {
+      var kp = clamp(cam.pitch, -0.9, -0.12);
+      sd = Math.min(HOVER_STANDOFF_M, Math.max(0, dkm * 500));
+      agl = clamp(sd * Math.tan(-kp), HOVER_MIN_AGL_M, MAXALT);
+      o = Object.assign({}, o, { pitch: sd > 0 ? -Math.atan2(agl, sd) : kp });
+    }
     var hdg = o.hdg != null ? +o.hdg : (dkm > 0.05 ? PILOT.bearing(c.lat, c.lon, lat, lon) : c.hdg);
     // facing the target from here: stand off at most half the way, so "Fly here" on a near point never ends behind the camera (flying backwards, away from it)
     if (o.hdg == null && !o._swoop && dkm > 0.05) sd = Math.min(sd, dkm * 500);
@@ -1022,7 +1033,10 @@
         if (Math.abs(dv) < 80 * dt) dv = clamp(df, -80 * dt, 80 * dt);
         cam.speed += clamp(dv, -amax * 1.5, amax); }
       cam.x += Math.sin(cam.yaw) * cam.speed * dt; cam.y += Math.cos(cam.yaw) * cam.speed * dt;
-      cam.z += input.lift * dt * (80 + Math.max(0, agl0) * 0.6);
+      // climb rate (FLIGHT-2 / WP28): soft near the ground for fine height work, ZOOMOUT's reach kept above 600 m
+      // (continuous at 600 m: 220 m/s both sides; the agl term is not capped so the rail still reaches 1000 km)
+      var CLIMB_LOW = 40, CLIMB_LOW_K = 0.3, CLIMB_KNEE = 600, CLIMB_HIGH_K = 0.6, aglc = Math.max(0, agl0);
+      cam.z += input.lift * dt * (aglc < CLIMB_KNEE ? CLIMB_LOW + aglc * CLIMB_LOW_K : CLIMB_LOW + CLIMB_KNEE * CLIMB_LOW_K + (aglc - CLIMB_KNEE) * CLIMB_HIGH_K);
       if (input.lift) { settle = false; zoomT = null; }
       if (zoomT != null) {   // ZOOMOUT: ease the height above ground to zoomT on a log scale
         var za = Math.max(15, agl0), zn = Math.exp(Math.log(za) + (Math.log(zoomT) - Math.log(za)) * Math.min(1, dt * 3.2));
