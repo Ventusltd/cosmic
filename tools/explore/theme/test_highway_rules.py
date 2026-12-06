@@ -1434,7 +1434,8 @@ MARKS = {
     'WP30': ('../../../docs/testers/GO-NO-GO.md', r'.'),  # the go or no-go checklist
 }
 WAITING = {'WP26', 'WP27', 'WP36',                        # honesty line one tap away; SatNav provenance; offline pack
-           'N2', 'N3', 'N5', 'A4', 'A6', 'A10'}           # height; arrival; labels and the hand; map hand; ground to the horizon; synthesis
+           'N2', 'N3', 'N5', 'A4', 'A6', 'A10',           # height; arrival; labels and the hand; map hand; ground to the horizon; synthesis
+           'D3'}                                          # the Go to overview map on CARTO dark (RELAY-1939)
 _HIST = None
 
 
@@ -2165,11 +2166,14 @@ def _lum(hexcol):
 
 
 def light_surfaces_css():
-    """information: near-white surfaces in the theme's stylesheets (accent colours are a selected state, INDEX.md decision 2)"""
+    """near-white surfaces in the theme's stylesheets. Not counted: an accent colour (a selected state, INDEX.md decision 2),
+    and a glyph, which is a pseudo-element or a box declared under 24 px each way (a knob, an arrowhead): not a surface."""
     out = []
     for f in sorted(THEME.glob('pilot*.css')):
         css = re.sub(r'/\*.*?\*/', lambda m: re.sub(r'[^\n]', ' ', m.group(0)), f.read_text(errors='ignore'), flags=re.S)
         for m in re.finditer(r'([^{}]+)\{([^{}]*)\}', css):
+            wh = [float(x) for x in re.findall(r'(?<![-\w])(?:width|height)\s*:\s*([\d.]+)px', m.group(2))]
+            if re.search(r'::?(before|after)\b', m.group(1)) or (len(wh) >= 2 and max(wh) < 24): continue
             for d in re.finditer(r'(?<![-\w])background(?:-color)?\s*:\s*([^;]+)', m.group(2)):
                 for c in re.finditer(r'#[0-9a-fA-F]{3,8}\b', d.group(1)):
                     h = c.group(0).lstrip('#'); h = ''.join(x * 2 for x in h) if len(h) in (3, 4) else h
@@ -2180,7 +2184,7 @@ def light_surfaces_css():
 
 
 def test_h27_always_dark_and_never_a_light_start():
-    rule = 'H27 the app is always dark and never opens on a light view'
+    rule = 'H27 the app is always dark, never opens on a light view, and no screen draws OpenStreetMap standard tiles'
     v = page('view_start')
     if unmeasured(rule, v): return
     cases = v['cases']; mode_src = code_of('pilot-modes.js')
@@ -2188,6 +2192,8 @@ def test_h27_always_dark_and_never_a_light_start():
     wrong = {k: c for k, c in never.items() if not c or c.get('view') != 'sat' or c.get('style') == 'light'}
     bgs = re.findall(r"\bbg\s*:\s*'(#[0-9a-fA-F]{3,8})'", mode_src)
     osm = [w for f in ('pilot-modes.js', 'pilot-view.js') for w in where(f, r'tile\.openstreetmap\.org')]
+    osm_else = [w for f in modules() if f not in ('pilot-modes.js', 'pilot-view.js') for w in where(f, r'tile\.openstreetmap\.org')]
+    white = light_surfaces_css()
     checks = [
         chk('a fresh visit, a remembered light Map and a remembered Street choice all open on Satellite, never on a light view', not wrong, 'WP13', wrong=wrong, cases=never),
         chk('a remembered dark Map or Grid Highway is still restored (only light and Street are refused)',
@@ -2196,10 +2202,15 @@ def test_h27_always_dark_and_never_a_light_start():
         chk('the bare ground beyond the tiles is dark under every Map style', bool(bgs) and all(_lum(c) <= 0.12 for c in bgs), 'WP13', ground_colours=bgs),
         chk('the light Map style is drawn dimmed under the dark controls', bool(re.search(r"id\s*:\s*'view-dim'", code_of('pilot-view.js'))), 'WP13'),
         chk('the view modules name no OpenStreetMap standard tile address', not osm, 'WP13', lines=osm),
+        # Coordinator's ruling, RELAY-1939 point 3: the Go to overview map (GO's map button, the O key) is covered by the
+        # owner's words in addenda 6 to 8 ("If in doubt re colour scheme use Gridatlas", "I prefer carto to OSM colours").
+        # It is to use the Map view's CARTO dark tiles and credit, with dark chrome and a dark attribution bar (D3).
+        chk('no other screen draws OpenStreetMap standard tiles: the Go to overview map is CARTO dark, as the Map view is', not osm_else, 'D3', lines=osm_else),
+        chk('no stylesheet gives any surface a near-white background (the overview map\'s attribution bar is dark too)', not white, 'D3', surfaces=white),
     ]
     verdict(rule, NB, checks, {'not seen without a browser': 'the colours on screen in every view: test_pilot_v2_guard.py G10 and test_pilot_view.py (H19 points at them)',
-                               'information only, for a ruling': {'near-white surfaces in the stylesheets': light_surfaces_css(),
-                                                                  'OpenStreetMap standard tiles elsewhere in the theme': [w for f in modules() if f not in ('pilot-modes.js', 'pilot-view.js') for w in where(f, r'tile\.openstreetmap\.org')]},
+                               'ruling': 'the two checks that name D3 are the coordinator\'s ruling in RELAY-1939, from the owner\'s words in addenda 6 to 8; '
+                                         'an accent colour on a pressed control is a selected state, not a light surface (INDEX.md decision 2)',
                                'modules': v.get('modules')})
 
 
@@ -2441,7 +2452,7 @@ RULES = [
     ('H24', 'test_h24_fly_here_from_the_whole_country_view_arrives_with_the_picture_moving', 'no browser', 'Fly here from the whole-country view arrives in seconds with the picture moving the whole way.', 'addenda 22, 10', 'WP12B'),
     ('H25', 'test_h25_rail_fly_here_and_turning_on_the_spot_keep_working', 'no browser', 'The rail alone goes from a hover to the whole country and back at speed 0; tap, card, Fly here ends in a hover on the point; a full turn on the spot.', 'RELAY-1812; addendum 20', 'regression for N1, N2, N3, WP28, A4'),
     ('H26', 'test_h26_a_switched_on_layer_is_drawn_at_every_height', 'no browser', 'A layer he has switched on is drawn at every height: thinned if need be, never dropped without words.', 'addendum 21', 'B11, A7'),
-    ('H27', 'test_h27_always_dark_and_never_a_light_start', 'no browser', 'The app is always dark and never opens on a light view.', 'addenda 7, 8', 'WP13'),
+    ('H27', 'test_h27_always_dark_and_never_a_light_start', 'no browser', 'The app is always dark and never opens on a light view; no screen draws OpenStreetMap standard tiles.', 'addenda 6, 7, 8; RELAY-1939', 'WP13; D3 for the Go to overview map'),
     ('H28', 'test_h28_towers_only_on_sections_mapped_overhead_and_cables_never_animated', 'no browser', 'Towers stand only on sections mapped as overhead; a cable is a still marker; one function answers "can this be seen?".', 'addenda 5, 16, 17', 'WP15B, N4'),
     ('H29', 'test_h29_an_identifier_is_never_used_as_a_label', 'no browser', 'Names where there are names, nothing where there are not: an identifier is never a label.', 'RELAY-1812; addenda 20, 22', 'N5'),
     ('H30', 'test_h30_touching_the_stick_cancels_a_flight_into_a_hover', 'no browser', 'Touching the stick cancels a flight at any moment and leaves a hover.', 'addendum 10', 'WP12B'),
