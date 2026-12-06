@@ -365,6 +365,23 @@ S.view_start = async () => {
   return out;
 };
 
+// Owner addendum 10: over 50 miles a flight is supersonic and "takes only seconds". The place tour's Next is a flight
+// he starts too: from the first tour place to the first one more than 50 miles away.
+S.tour = async () => {
+  const h = await open(['gridnav-core.js', 'pilot-hyperjump.js'], 233);
+  const P = h.P, places = typeof P.places === 'function' ? P.places() : [];
+  if (!places.length || typeof P.flyToPlace !== 'function') return { error: 'no place tour in the stand-in page' };
+  P.flyToPlace(0, { instant: true }); h.pg.run(0.3);
+  const from = P.camLL(); let i = -1;
+  for (let k = 1; k < places.length && i < 0; k++) { const d = metres({ lat: places[0].lat, lon: places[0].lon }, places[k]) / 1000; if (d > 81 && d < 400) i = k; }
+  if (i < 0) return { error: 'no tour place between 81 and 400 km from the first one' };
+  const t0 = h.pg.now; let arrived = null; P.on('arrive', () => { if (arrived == null) arrived = (h.pg.now - t0) / 1000; });
+  P.flyToPlace(i); h.pg.run(40, () => arrived == null); await sleep(5); h.pg.run(1);
+  const a = h.rec.filter(r => r.t > t0), end = h.rec.at(-1);
+  return { from: places[0].name, to: places[i].name, leg_km: r1(metres({ lat: places[0].lat, lon: places[0].lon }, places[i]) / 1000, 0), arrived: arrived != null, seconds: r1(arrived, 2),
+    top_speed_kmh: r1(Math.max(0, ...a.map(r => r.v)) * 3.6, 0), end: { speed_kmh: r1(end.v * 3.6, 1), height_m: r1(end.agl, 0) }, modules: { loaded: h.loaded, missing: h.missing, broke: h.broke } };
+};
+
 // ---------------------------------------------------------------- run
 const result = {};
 for (const name of wanted) {

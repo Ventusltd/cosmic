@@ -1428,6 +1428,7 @@ MARKS = {
     'A7': ('pilot-budget.js', r'takeEven'),               # the level-of-detail law
     'WP15B': ('pilot-lines3d.js', r'\bP\.seen\s*='),      # PILOT.seen; tower markers only where seen
     'N4': ('pilot-pylons.js', r'.'),                      # pylons that rise
+    'B01': ('pilot-hyperjump.js', r'ESTIMATE_NOTE'),      # Next and Previous on substations; its hops say "straight-line estimate, not a route"
     'WP22': ('pilot-fuse.js', r'.'), 'A5': ('pilot-fuse.js', r'.'),   # hand-off both ways with GridAtlas
     'A9': ('test_gridnav_parity.py', r'(?im)^def test_(?:\w*_)?g1(?:_\w*)?\('),   # journey G1 side by side
     'WP30': ('../../../docs/testers/GO-NO-GO.md', r'.'),  # the go or no-go checklist
@@ -2291,8 +2292,9 @@ def test_h33_a_straight_line_estimate_says_it_is_an_estimate():
     rule = 'H33 where no route is mapped, a straight line between two assets is labelled "straight-line estimate, not a route"'
     drawers = sorted({f for f in modules() if re.search(r'(?i)estimate', ' '.join(visible_strings(f))) and re.search(r'(?i)straight', ' '.join(visible_strings(f)))})
     said = sorted({f for f in modules() if any(ESTIMATE_WORDS in x.lower() for x in visible_strings(f))})
-    checks = [chk(f'a module that draws such a line carries the words "{ESTIMATE_WORDS}"', bool(said), 'A10', says_it=said, speaks_of_straight_estimates=drawers,
-                  note='no build package draws these estimates yet: the design lanes K04, K06, K07 and K09 decide which pairs of assets get one, and A10 turns that into packages')]
+    checks = [chk(f'a module that draws such a line carries the words "{ESTIMATE_WORDS}"', bool(said), 'B01, A10', says_it=said, speaks_of_straight_estimates=drawers,
+                  note='B01 (READY, not merged) says it for the hops of Next and Previous. No package draws estimates between other assets yet: the design lanes K04, K06, K07 and K09 '
+                       'decide which pairs get one, and A10 turns that into packages')]
     verdict(rule, NB, checks, {'not seen without a browser': 'that the line carries no towers and nothing on it moves'})
 
 
@@ -2394,6 +2396,20 @@ def test_h37_the_go_no_go_checklist_names_real_tests():
     verdict(rule, NB, checks, {'named': len(names), 'not in the tree': len(missing)})
 
 
+# ---------------------------------------------------------------- H38 every long flight he starts takes only seconds (addendum 10)
+def test_h38_the_place_tour_takes_the_same_fast_flight():
+    rule = 'H38 every flight he starts over 50 miles takes only seconds: the place tour\'s Next as well'
+    t = page('tour')
+    if unmeasured(rule, t): return
+    checks = [chk(f'Next place in the tour, {t.get("leg_km")} km away (over 50 miles): arrives within {HYPER_MAX_S:g} s', bool(t.get('arrived')) and t['seconds'] <= HYPER_MAX_S, 'WP12B',
+                  **slim(t, 'from', 'to', 'leg_km', 'seconds', 'top_speed_kmh'),
+                  note='the place tour (N and P, the card bar, PILOT.tour) calls the core flight at pilot.js flyToPlace, not PILOT.flyTo, so the one clock does not reach it'),
+              chk('and ends in a hover', bool(t.get('arrived')) and (t.get('end') or {}).get('speed_kmh') == 0, 'WP12B', built=True, end=t.get('end'))]
+    verdict(rule, NB, checks, {'basis': 'owner addendum 10 ("supersonic speeds to navigate long distances ... more than 50 miles away", "even the longest GB leg takes only seconds"); '
+                                        'order WP12B: "one clock and one profile for every flight the user starts". Whether the place tour is such a flight is the coordinator\'s to confirm',
+                               'modules': t.get('modules')})
+
+
 # ---------------------------------------------------------------- the register of rules
 # kind: 'browser' takes the one browser slot (run through brun.sh); 'no browser' needs node and nothing else.
 RULES = [
@@ -2430,11 +2446,12 @@ RULES = [
     ('H30', 'test_h30_touching_the_stick_cancels_a_flight_into_a_hover', 'no browser', 'Touching the stick cancels a flight at any moment and leaves a hover.', 'addendum 10', 'WP12B'),
     ('H31', 'test_h31_first_person_feel_is_off_under_reduced_motion', 'no browser', 'The first-person feel scales down or off under reduced motion.', 'addendum 11', 'WP28'),
     ('H32', 'test_h32_the_way_out_to_gridatlas_and_the_way_back', 'no browser', 'Drone View and GridAtlas are joined both ways at the same place.', 'addendum 20', 'WP22 (A5)'),
-    ('H33', 'test_h33_a_straight_line_estimate_says_it_is_an_estimate', 'no browser', 'Where no route is mapped, a straight line between assets says "straight-line estimate, not a route".', 'addendum 18', 'A10 (no build package yet)'),
+    ('H33', 'test_h33_a_straight_line_estimate_says_it_is_an_estimate', 'no browser', 'Where no route is mapped, a straight line between assets says "straight-line estimate, not a route".', 'addendum 18', 'B01 for Next hops; A10 for the rest (no build package yet)'),
     ('H34', 'test_h34_the_same_journey_is_tested_in_gridatlas_side_by_side', 'no browser', 'When in doubt, the same test in GridAtlas: journey G1 is tested side by side.', 'addendum 23', 'A9'),
     ('H35', 'test_h35_no_ranking_by_harm_no_blame_no_operational_detail', 'no browser', 'The product ranks nothing by harm, blames no one and shows no protection or access detail.', 'addendum 14 (coordinator\'s working rules)', 'every package'),
     ('H36', 'test_h36_a_flight_is_not_hidden_and_the_arrival_is_not_cryptic', 'no browser', 'A sheet folds away when its flight begins; the arrival chip says something a newcomer understands or stays silent.', 'addendum 19; RELAY-1812', 'N3'),
     ('H37', 'test_h37_the_go_no_go_checklist_names_real_tests', 'no browser', 'Every automated test the go or no-go checklist names is in the tree.', 'WP30\'s checklist', 'WP30'),
+    ('H38', 'test_h38_the_place_tour_takes_the_same_fast_flight', 'no browser', 'Every flight he starts over 50 miles takes only seconds: the place tour\'s Next as well.', 'addendum 10', 'WP12B'),
 ]
 # Rulings with no rule here, and why (so nobody reads the gap as an oversight).
 NO_RULE = [
