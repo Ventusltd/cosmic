@@ -26,7 +26,27 @@
    WIREFRAME: Ventusltd/graphics-engines-open-source@79e0bd8ee33844835e553fc84d552b6aa1521152
      web/versions/202609262227-site-world/world/layers/ground-grid.mjs (file sha256
      eff6bebb995cd463b493bef05e458ab70b34ae511c4b398b21e89fde51201b22): DETAIL (line 20), grid() (lines 58-94) and
-     finite (line 144) VERBATIM, only the leading `export ` keyword removed; test_pilot_dark.py checks the bytes. */
+     finite (line 144) VERBATIM, only the leading `export ` keyword removed; test_pilot_dark.py checks the bytes.
+   MIT notice for the WIREFRAME block (graphics-engines-open-source LICENSE, reproduced as required):
+   Copyright (c) 2026 VENTUS LTD
+   Permission is hereby granted, free of charge, to any person obtaining a copy
+   of this software and associated documentation files (the "Software"), to deal
+   in the Software without restriction, including without limitation the rights
+   to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+   copies of the Software, and to permit persons to whom the Software is
+   furnished to do so, subject to the following conditions:
+
+   The above copyright notice and this permission notice shall be included in
+   all copies or substantial portions of the Software.
+
+   THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+   IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+   FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+   AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+   LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+   OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+   THE SOFTWARE.
+*/
 (function () {
   'use strict';
   if (!window.PILOT) return;
@@ -326,15 +346,16 @@ const finite = h => (Number.isFinite(h) ? h : 0);
     return best;
   }
   var HDG = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
-  function fmtD(m) { return m < 1000 ? Math.round(m) + ' m' : (m / 1000).toFixed(m < 10000 ? 1 : 0) + ' km'; }
+  function fmtD(m) { if (m == null || !isFinite(m)) return 'unknown'; return m < 1000 ? Math.round(m) + ' m' : (m / 1000).toFixed(m < 10000 ? 1 : 0) + ' km'; }   // unknown, never zero
   function refreshNear() {
     var c = P.camLL ? P.camLL() : null; if (!c) return;
     var cands = [], pending = 0, G = geo();
-    function dist(lat, lon) { return P.dist ? P.dist(c.lat, c.lon, lat, lon) : 0; }
+    function dist(lat, lon) { return P.dist ? P.dist(c.lat, c.lon, lat, lon) : null; }   // no geodesy: unknown, not 0 m
     function finish() {
       if (pending > 0) return;
       var ln = nearestLine(c.lat, c.lon, S.R);
       if (ln) cands.push({ name: ln.kv + ' kV line', kind: 'line', kv: ln.kv, d: ln.km * 1000, lat: ln.lat, lon: ln.lon });
+      cands = cands.filter(function (x) { return x.d != null && isFinite(x.d); });
       cands.sort(function (a, b) { return a.d - b.d; });
       S.near = cands[0] || null; renderStatus();
     }

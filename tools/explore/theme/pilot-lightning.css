@@ -15,6 +15,7 @@
 .p-lightning-near{margin:6px 0}
 .p-lightning-fresh{font-size:12px;margin:4px 0}
 .p-lightning-stale{color:#ffb38a;font-weight:700}
+.p-lightning-archive{color:var(--dim,#a6adbb);font-style:italic}
 .p-lightning-err{color:#ffb38a;font-size:13px}
 .p-lightning-legend{height:10px;border-radius:5px;margin:4px 0 8px;background:linear-gradient(90deg,#5a5590,#6f68a8,#8d7fd0,#a066ff,#c23cff,#e01cff)}
 .p-lightning-rules{font-size:12px;margin:10px 0}

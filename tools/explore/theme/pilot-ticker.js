@@ -11,6 +11,9 @@
    - Market item: the Elexon system sell price, daily historical, from data-gb-electricity
      derived/price-daily-browser @ cf48c8d6fdd9ab686c4af7261149d81a0129f7fc. This is the source the edition's
      automation/price_daily_ui/78d5360.../model.mjs pins. It is not a live quote.
+   Licence: Apache-2.0 for this file. The ported rules are originally CERN-OHL-S-2.0 (Ventusltd/globalgrid2050@27fe29a7b4e07352ec7fff2a648ffa1a7ae9600b
+   uk_renewables_pipeline/202611280922/scripts/...). Ventus Ltd additionally licenses this material under Apache-2.0 to the
+   extent it holds the rights, effective 2026-12-05. Third-party material is excluded. See theme/LICENSE-MANIFEST.md.
    Rules ported from that edition:
    - Strict publication dates: scripts/layers/model.mjs publicationStamp().
    - Publisher date first, then "First collected" (first_seen), and per-item filtering: latestHeadlines().

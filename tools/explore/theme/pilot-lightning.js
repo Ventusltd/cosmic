@@ -1,14 +1,14 @@
-/* pilot-lightning.js - W08 (FLASHOVER-31).
-   Lightning proximity: distance to nearest substations (risk screening, not a surge study).
-   A port of GridAtlas's lightning layer and its Ventus Grid Engine readout into Pilot:
+/* pilot-lightning.js - W08 (FLASHOVER-31); integrated and maintained by W10 (CAPSTAN-41).
+   Lightning context: optical flashes and the nearest substations, geographical context only (not a risk assessment,
+   not a surge study). Released as an ARCHIVE (owner, 2026-12-06): the collector last ran 2026-11-01; not live.
    - 12-month (and 6M/3M/30D) optical-flash density from the same published monthly files
      (Ventusltd/lightning data/history), the same day checks, the same REPD-30 km cell mask,
      colours and circle sizes as GridAtlas atlas/modules/202610291043-uk-lightning-overlay.js;
-   - tap a cell or flash: straight-line distance and bearing to the 5 nearest mapped substations
-     (>= 33 kV, 40 km), computed with the engine's own functions, copied verbatim by repo@commit
-     in the generated block below (see /tmp/vk/pilot200/w08/gen/gen_engine_block.py).
-   Optical flashes are not confirmed ground strikes. These are engine-computed straight-line
-   distances, not recorded fault data, and never a current path or surge-protection study. */
+   - tap a flash: the Ventus Grid Engine lightning context GridAtlas's lab uses (ventus-grid-engine@69b4e88
+     createLightningContextEngine, vendored verbatim in pilot-estate.js): six nearest substations at the chosen minimum
+     voltage, no distance cut-off; REPD solar within 20 km. Engine geodesy and deep links come from PILOT.estate.
+   Optical flashes are not confirmed ground strikes. Distances are straight-line, not recorded fault data, and never a
+   current path or surge-protection study. */
 (function () {
   'use strict';
   if (!window.PILOT) return;
@@ -16,144 +16,12 @@
   P.module('lightning', { version: '2', owner: 'W08' });
 
   /* ==== BEGIN GENERATED ENGINE BLOCK (gen_engine_block.py; do not edit by hand) ==== */
-/* from ventus-grid-engine@ad566356a44e engine/v9-geodesy.js (file sha256 af9b5a8796b51a1e): EARTH_RADIUS_KM, distanceKm, representativePoint, voltagesKv, initialBearingDeg; comments stripped, `export` dropped */
-const EARTH_RADIUS_KM = 6378.137;
-const DEG = Math.PI / 180;
-function distanceKm(lon1, lat1, lon2, lat2) {
-  const dLat = (lat2 - lat1) * DEG;
-  const dLon = (lon2 - lon1) * DEG;
-  const a = Math.sin(dLat / 2) ** 2
-    + Math.cos(lat1 * DEG) * Math.cos(lat2 * DEG) * Math.sin(dLon / 2) ** 2;
-  
-  return EARTH_RADIUS_KM * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-}
-function representativePoint(geometry) {
-  if (!geometry) return null;
-  const { type, coordinates } = geometry;
-  if (type === 'Point') {
-    return Array.isArray(coordinates) && coordinates.length >= 2
-      ? [coordinates[0], coordinates[1]] : null;
-  }
-  const ring = type === 'Polygon' ? coordinates && coordinates[0]
-    : type === 'MultiPolygon' ? coordinates && coordinates[0] && coordinates[0][0]
-      : null;
-  if (!Array.isArray(ring) || !ring.length) return null;
-  let sumLon = 0;
-  let sumLat = 0;
-  for (const point of ring) {
-    sumLon += point[0];
-    sumLat += point[1];
-  }
-  return [sumLon / ring.length, sumLat / ring.length];
-}
-function voltagesKv(properties) {
-  if (!properties) return [];
-  const out = [];
-  const explicit = properties.kv ?? properties.KV;
-  if (explicit != null && String(explicit).trim() !== '') {
-    for (const token of String(explicit).match(/\d+(?:\.\d+)?/g) || []) {
-      const value = Number(token);
-      if (Number.isFinite(value) && value > 0) out.push(value);
-    }
-  }
-  const volts = properties.voltage ?? properties.VOLTAGE;
-  if (volts != null) {
-    for (const token of String(volts).match(/\d+(?:\.\d+)?/g) || []) {
-      const value = Number(token);
-      if (Number.isFinite(value) && value > 0) out.push(value / 1000);
-    }
-  }
-  return [...new Set(out)].sort((a, b) => b - a);
-}
-function initialBearingDeg(lon1, lat1, lon2, lat2) {
-  const p1 = lat1 * DEG; const p2 = lat2 * DEG;
-  const dl = (lon2 - lon1) * DEG;
-  const y = Math.sin(dl) * Math.cos(p2);
-  const x = Math.cos(p1) * Math.sin(p2) - Math.sin(p1) * Math.cos(p2) * Math.cos(dl);
-  return (Math.atan2(y, x) / DEG + 360) % 360;
-}
-/* from ventus-grid-engine@ad566356a44e deeplink/contract.js (file sha256 ed436968f622c865): IDENTITY_PARAM, PARAMS, CANONICAL_RECEIVER, RETIRED_RECEIVERS, isRetiredReceiver, buildDeepLink, parseDeepLink minus layer lookup */
-const IDENTITY_PARAM = 'repd_ref';
-const PARAMS = Object.freeze({
-    repd_ref:   { type: 'string', required: true,  note: 'REPD reference; the project identity' },
-    technology: { type: 'string', required: true,  note: 'a bucket from BUCKETS, not a layer id' },
-    latitude:   { type: 'number', required: false, units: 'degrees north' },
-    longitude:  { type: 'number', required: false, units: 'degrees east' },
-    zoom:       { type: 'number', required: false, note: 'MapLibre zoom level' }
-});
-const CANONICAL_RECEIVER = 'https://ventusltd.github.io/gridatlas/atlas/';
-const RETIRED_RECEIVERS = Object.freeze([
-    'https://globalgrid2050.com/repd_grid_atlasv8/'
-]);
-function isRetiredReceiver(base) {
-    if (!base) return false;
-    const strip = (value) => String(value).split('?')[0].split('#')[0].replace(/\/+$/, '');
-    const target = strip(base);
-    return RETIRED_RECEIVERS.some((route) => strip(route) === target);
-}
-function buildDeepLink(base, project) {
-    if (project === undefined && base && typeof base === 'object') {
-        project = base;
-        base = CANONICAL_RECEIVER;
-    }
-    if (!project || project[IDENTITY_PARAM] == null || project[IDENTITY_PARAM] === '') {
-        throw new Error('buildDeepLink: ' + IDENTITY_PARAM + ' is required and is the project identity');
-    }
-    if (isRetiredReceiver(base)) {
-        throw new Error(
-            'buildDeepLink: ' + base + ' is a retired receiver and carries no engine; '
-            + 'a link built against it cannot compute anything. Use the canonical receiver '
-            + CANONICAL_RECEIVER + ' (call buildDeepLink(project) and the contract supplies it).'
-        );
-    }
-    const url = new URL(base);
-    for (const key of Object.keys(PARAMS)) {
-        const value = project[key];
-        if (value === undefined || value === null || value === '') continue;
-        url.searchParams.set(key, String(value));
-    }
-    return url.toString();
-}
-/* from gridatlas@f944f8dcbc09 atlas/modules/202611222130-sld-without-layout.js (file sha256 6870cfb365c18b90): MIN_KV, LINK_COUNT, MAX_LINK_KM, the loadSubstations qualifying loop and nearestSubstations; transform: globalThis.VentusGridCompute.distanceKm -> distanceKm (that bundle is the engine distanceKm above) */
-const MIN_KV = 33;
-const LINK_COUNT = 5;
-const MAX_LINK_KM = 40;
-function gaQualifySubstations(features) {
-      const out = [];
-      for (const feature of features) {
-        const kv = voltagesKv(feature.properties);
-        if (!kv.length || Math.max(...kv) < MIN_KV - 0.5) continue;
-        const at = representativePoint(feature.geometry);
-        if (!at) continue;
-        out.push({
-          at,
-          kv: kv.filter(v => v >= MIN_KV - 0.5).sort((a, b) => b - a),
-          name: feature.properties?.name || '',
-          operator: feature.properties?.operator
-            || feature.properties?.['operator:short'] || ''
-        });
-      }
-      return out;
-}
-  function nearestSubstations(lon, lat, subs) {
-    const scored = [];
-    
-    let beyond = null;
-    for (const sub of subs) {
-      const km = distanceKm(lon, lat, sub.at[0], sub.at[1]);
-      if (km > MAX_LINK_KM) {
-        if (!beyond || km < beyond.km) beyond = { ...sub, km };
-        continue;
-      }
-      scored.push({ ...sub, km });
-    }
-    scored.sort((a, b) => a.km - b.km);
-    const result = scored.slice(0, LINK_COUNT);
-    // Carried on the array so no caller has to change shape to read it.
-    result.beyondRadiusNearest = result.length ? null : beyond;
-    result.radiusKm = MAX_LINK_KM;
-    return result;
-  }
+/* Engine geodesy, voltages and the MAP deep-link contract come from PILOT.estate (pilot-estate.js: ventus-grid-engine
+   engine/v9-geodesy.js and deeplink/contract.js vendored verbatim, sha256-pinned, the same code as before), so nothing
+   here duplicates the estate. The earlier 5-within-40-km substation rule (gridatlas sld-without-layout) is retired:
+   substations now come from the engine's lightning context, as the GridAtlas lab. */
+const { EARTH_RADIUS_KM, distanceKm, representativePoint, voltagesKv, initialBearingDeg } = P.estate.engine;
+const { IDENTITY_PARAM, PARAMS, CANONICAL_RECEIVER, RETIRED_RECEIVERS, isRetiredReceiver, buildDeepLink } = P.estate.deeplink;
 /* from gridatlas@f944f8dcbc09 atlas/modules/202610291043-uk-lightning-overlay.js (file sha256 15ff1e37890770ef): mm (calendar-month window) and LM (cells within 30 km of a REPD site); transform: MN -> Math.min */
 const mm=(t,k)=>{let d=new Date(t),day=d.getUTCDate();d.setUTCDate(1);d.setUTCMonth(d.getUTCMonth()-k);d.setUTCDate(Math.min(day,new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth()+1,0)).getUTCDate()));return d.getTime()};
 const LM=()=>{if(!LM.a){let a=LM.a=new Uint8Array(16800);let p=0,v=1;for(const c of'M3bCjeCie83C7rC6sC6r4583Bmr1a28BmAg26BaAqB7AsB6AsB5AtB3AuB4AtB4AsB5AsAw81AqAvB0AvAzAxB0AwB1AvB3AuB3AuB8ArB6AtB4AvB0AwAzAuAyAwAzAxAyAyAxB0AvB0AuB1AmBaAmBbAkBe82A7Bh47A5BrA4Av4e5aA3Am71b7a6A3Alo4b4A4Ajr3c2A5Agv3c1A5Agw3AfAhz3AbAkA0161A3AnB9AoB5AsB1AxAyAzAwB1l2A8B2AtB9AnBbAkBdAiBdAjBcAjBdAiBfAgBiAdBnA6Bh44A5Bh81A6BgAgBgAhBgAhBiAgBjAdBib1A3B872AgB692AfB6ArB5AsB6ArBcAkBdAjB973AcB9b1A9BaA793BeA6BrA7BoAaBmf1vBnd5rBp9dlBs2hmCcmCghChfCghCfhCgfCidCl9Cr2L07ChhCdkCckCdjCehCkdCkdCkcClbClaCp4Tj'.match(/[A-Z]?./g))a.fill(v^=1,p,p+=c[1]?(c.charCodeAt(0)-64)*36+parseInt(c[1],36):parseInt(c,36))}return LM.a};
@@ -346,17 +214,7 @@ function describeOpticalFeedEvidence(e){
 return { parseOpticalFeed, describeOpticalFeedEvidence };
 })();
 /* from grid-distance-maths@8e91b07d8312 src/geodesy.mjs (file sha256 69234c6996c54755): STRAIGHT_LINE_CAVEAT verbatim */
-const STRAIGHT_LINE_CAVEAT = Object.freeze({
-  distance: "Straight-line distance to mapped geometry. Not a cable route, not a "
-    + "connection length, and no wayleave, crossing, terrain or consent content.",
-  substation: "A mapped substation point does not confirm capacity, voltage "
-    + "suitability, connection rights, queue position or acceptance by any network party.",
-  coverage: "Absence from a mapped layer is not absence on the ground.",
-  headroom: "Fault level and thermal headroom cannot be inferred from distance. "
-    + "They depend on DNO network data such as source impedance, fault infeed and "
-    + "existing committed connections, and are established by a connection study, "
-    + "not by geometry.",
-});
+const STRAIGHT_LINE_CAVEAT = P.geo.STRAIGHT_LINE_CAVEAT;   // grid-distance-maths, via PILOT.estate
 /* ==== END GENERATED ENGINE BLOCK ==== */
 
   /* ---------- provenance: every engine function used, tied to the estate's tools ---------- */
@@ -534,8 +392,8 @@ const STRAIGHT_LINE_CAVEAT = Object.freeze({
     var r = { stale: true, days: null, text: '' }; // display text only; the stale verdict is the lab contract's 6 h rule
     if (isFinite(pub)) {
       var age = now - pub; r.days = Math.floor(age / DAY); r.stale = age > 6 * 3600e3;
-      r.text = (r.stale ? 'STALE: feed last published ' : 'Feed published ') + T(pub) + ' (' + (r.days >= 1 ? r.days + ' day' + (r.days === 1 ? '' : 's') : Math.round(age / 3600e3) + ' h') + ' ago)';
-    } else r.text = 'STALE: feed publication time unknown';
+      r.text = (r.stale ? 'Archive data — last collector run ' + ymd(pub) + '; not live. Feed published ' : 'Feed published ') + T(pub) + ' (' + (r.days >= 1 ? r.days + ' day' + (r.days === 1 ? '' : 's') : Math.round(age / 3600e3) + ' h') + ' ago)';
+    } else r.text = 'Archive data — feed publication time unknown; not live';
     r.text += n > 0 ? (isFinite(last) ? ' · newest flash ' + T(last) : '') : ' · no flashes recorded in the searched window (unsearched time is unknown)';
     return r;
   }
@@ -880,7 +738,7 @@ const STRAIGHT_LINE_CAVEAT = Object.freeze({
       var r = FEED_CONTRACT.parseOpticalFeed(fc, { staleAfterHours: 6 });
       S.F = packFlashes({ type: 'FeatureCollection', metadata: fc.metadata, features: r.observations }); S.Fsrc = 'feed';
       S.fresh = freshness(S.F.meta, S.F.n); S.fresh.stale = r.evidence.query_freshness !== 'RECENT_QUERY';
-      S.fresh.text = (S.fresh.stale ? 'STALE (no collector query in the last 6 h, as the GridAtlas lab rule): ' : '') + S.fresh.text + ' · ' + FEED_CONTRACT.describeOpticalFeedEvidence(r.evidence);
+      S.fresh.text = S.fresh.text + ' · ' + FEED_CONTRACT.describeOpticalFeedEvidence(r.evidence);
     }).catch(function () { S.err = 'Live lightning feed not loaded (offline?).'; }).then(render);
   }
   function loadLines() {
@@ -944,7 +802,8 @@ const STRAIGHT_LINE_CAVEAT = Object.freeze({
     if (S.progress) h += '<p class="p-lightning-progress" role="status">' + esc(S.progress) + '</p>';
     if (S.index) {
       var gen = Date.parse(S.index.generated_utc), ageD = Math.floor((Date.now() - gen) / DAY);
-      h += '<p class="p-lightning-fresh' + (ageD >= 1 ? ' p-lightning-stale' : '') + '">' + (ageD >= 1 ? 'STALE: archive last generated ' : 'Archive generated ') + esc(T(gen)) + ' (' + ageD + ' days ago); later days are not yet searched (unknown, not zero).</p>';
+      // Owner decision 2026-12-06 01:34: lightning is released as an ARCHIVE, not live; age is a label, not an error.
+      h += '<p class="p-lightning-fresh p-lightning-archive">' + (ageD >= 1 ? 'Archive data — last collector run ' + esc(ymd(gen)) + '; not live.' : 'Archive generated ' + esc(T(gen)) + '.') + ' Later days are not searched (unknown, not zero).</p>';
     }
     if (S.G && S.w) {
       h += '<p class="p-lightning-dim">Window ' + ymd(S.w.s) + ' to ' + ymd(Math.max(S.w.s, S.w.e - 1)) + ' UTC · ' + fmt(S.G.n) + ' optical flashes on checked days; map limited to ≤30 km of REPD sites, not a national density map: ' +
@@ -953,7 +812,7 @@ const STRAIGHT_LINE_CAVEAT = Object.freeze({
     }
     h += '<div class="p-lightning-chips"><button type="button" class="p-lightning-chip" data-p-lightning="feed" aria-pressed="' + (S.ctx === 'feed') + '">7-day live feed (context)</button>' +
       '<button type="button" class="p-lightning-chip" data-p-lightning="here">Measure at view centre</button></div>';
-    if (S.ctx === 'feed' && S.fresh) h += '<p class="p-lightning-fresh' + (S.fresh.stale ? ' p-lightning-stale' : '') + '">' + esc(S.fresh.text) + '</p>';
+    if (S.ctx === 'feed' && S.fresh) h += '<p class="p-lightning-fresh p-lightning-archive">' + esc(S.fresh.text) + '</p>';
     h += '<form class="p-lightning-form" data-p-lightning-form><label for="p-lightning-link">GridAtlas link or lat,lon</label><input id="p-lightning-link" class="p-lightning-input" placeholder="51.35, 0.95 or a GridAtlas project link" autocomplete="off"><button type="submit" class="p-lightning-btn">Measure</button></form>';
     if (S.sel) h += '<h4 class="p-lightning-h">Last readout (' + S.sel.lat.toFixed(4) + ', ' + S.sel.lon.toFixed(4) + ')</h4><ol class="p-lightning-subs">' +
       S.sel.rows.map(function (a) { return '<li>' + esc(gaLine(a)) + ' · ' + esc(bearingText(a.bearing)) + '</li>'; }).join('') + '</ol>';
@@ -1015,7 +874,7 @@ const STRAIGHT_LINE_CAVEAT = Object.freeze({
     readout: readout, cellOf: cellOf, gaLine: gaLine, bearingText: bearingText, compass: compass, words: words, nearbySolar: nearbySolar, pointFromLink: pointFromLink,
     packFlashes: packFlashes, FEED_CONTRACT: FEED_CONTRACT, loadFeed: loadFeed, freshness: freshness, indexLines: indexLines, nearestLine: nearestLine, rampRGB: rampRGB, coreRadius: coreRadius, glowRadius: glowRadius,
     setOn: setOn, setPeriod: setPeriod, loadPeriod: loadPeriod, loadSubs: loadSubs, loadSolar: loadSolar, loadLines: loadLines, measureAt: measureAt, choose: choose, safeBase: safeBase,
-    engine: { distanceKm: distanceKm, initialBearingDeg: initialBearingDeg, representativePoint: representativePoint, voltagesKv: voltagesKv, nearestSubstations: nearestSubstations, gaQualifySubstations: gaQualifySubstations, buildDeepLink: buildDeepLink, buildAtlasV9DeepLink: buildAtlasV9DeepLink, STRAIGHT_LINE_CAVEAT: STRAIGHT_LINE_CAVEAT, solarProject: solarProject, mm: mm, LM: LM },
+    engine: { distanceKm: distanceKm, initialBearingDeg: initialBearingDeg, representativePoint: representativePoint, voltagesKv: voltagesKv, buildDeepLink: buildDeepLink, buildAtlasV9DeepLink: buildAtlasV9DeepLink, STRAIGHT_LINE_CAVEAT: STRAIGHT_LINE_CAVEAT, solarProject: solarProject, mm: mm, LM: LM },
     TEXT: { TITLE: TITLE, SCOPE: SCOPE, OBS: OBS, CREDIT: CREDIT }
   };
 })();

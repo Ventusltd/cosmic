@@ -240,3 +240,17 @@ def test_places_cache_declares_exception():
     d = _j.loads((HERE / 'pilot-places.json').read_text())
     ce = d.get('cache_exception') or {}
     assert 'derived cache' in ce.get('kind', '') and ce.get('source_release', '').startswith('atlas/releases/')
+
+
+def test_licence_manifest_rows_and_notices():
+    md = (HERE / 'LICENSE-MANIFEST.md').read_text()
+    rows = [r.split('|')[1:-1] for r in md.splitlines() if r.startswith('| Ventusltd/')]
+    assert len(rows) >= 25
+    for repo, commit, path, blob, dst, grant in [[c.strip() for c in r] for r in rows]:
+        assert re.fullmatch(r'[0-9a-f]{40}', commit) and re.fullmatch(r'[0-9a-f]{40}', blob), (repo, path)
+        f = dst.split(' ')[0].rstrip(';')
+        assert (HERE / f).exists(), f
+        if grant.startswith('MIT'):
+            assert 'Permission is hereby granted' in (HERE / f).read_text(), f'{f}: MIT notice missing'
+        if 'CERN' in grant:
+            assert 'Ventus Ltd additionally licenses this material under Apache-2.0' in (HERE / f).read_text(), f
