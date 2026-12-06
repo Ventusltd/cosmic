@@ -101,7 +101,7 @@ def test_bodies_clusters_and_active_count(phone):
     active = sum(r['status'] == 'active' for r in IX['runs'])
     assert page.locator('#bars-rows li button').count() == active
     assert page.locator('#bars-sum b').first.inner_text() == str(active)
-    assert 'ledger written 17:39:38Z' in page.inner_text('#bars-sum')
+    assert 'ledger written %sZ' % IX['generated'][11:19] in page.inner_text('#bars-sum')
     assert 'can lag by a few minutes' in page.inner_text('#bars-note')
     # elapsed ticks each second
     first = page.locator('#bars-rows .el').first
