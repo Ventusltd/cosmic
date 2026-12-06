@@ -552,8 +552,11 @@ def test_g8_after_a_jump_only_listed_exceptions(browser, served, w, h):
         record('G8 after a jump only the listed short-lived exceptions', f'{w}x{h}', False, {'could_not_jump': j['err']})
     vw, vh = after['vw'], after['vh']; desk = vw >= 900
     new = [c for c in after['controls'] if c['qa'] not in rest_q]
-    not_listed = [breach('control', c) for c in new if not c['transient'] and _outside_zones(c, after, desk)]
-    not_listed += [breach('box', b) for b in after['boxes'] if not b['transient'] and _outside_zones(b, after, desk)]
+    # the HUD's own top read-out line (core .p-hud-top) is part of the HUD strip: after a jump it names the target, its kV
+    # and distance (owner relay 16:40, WP12) and clears when the pilot flies off
+    hud_line = lambda c: str(c.get('sel', '')).startswith(('#p-hud-top', '.p-hud-top'))
+    not_listed = [breach('control', c) for c in new if not c['transient'] and not hud_line(c) and _outside_zones(c, after, desk)]
+    not_listed += [breach('box', b) for b in after['boxes'] if not b['transient'] and not hud_line(b) and _outside_zones(b, after, desk)]
     prev = [c['sel'] for c in after['controls'] if STEP_NAME.search(label(c)) and re.search(r'prev|‹', label(c), re.I)]
     nxt = [c['sel'] for c in after['controls'] if STEP_NAME.search(label(c)) and re.search(r'next|›', label(c), re.I)]
     middle = [breach('middle', c) for c in after['controls'] + after['boxes'] if in_middle(c, vw, vh) and not c['middleOk']
