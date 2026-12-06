@@ -161,7 +161,7 @@ def browser():
 
 REL_PATH = 'atlas/releases/202608300453-atlas-v9/data/'
 GA_PIN = '98b5004c5eda9f2ed915fb6fca4b9bbcaa426ca5'   # gridatlas commit the PLACE-INDEX was built from (release files are immutable)
-REL_HOSTS = {'new': 'https://gridatlas.globalgrid2050.com/', 'raw': 'https://raw.githubusercontent.com/Ventusltd/gridatlas/main/',
+REL_HOSTS = {'new': 'https://gridatlas.globalgrid2050.com/', 'raw': 'https://raw.githubusercontent.com/Ventusltd/gridatlas/98b5004c5eda9f2ed915fb6fca4b9bbcaa426ca5/',
              'old': 'https://ventusltd.github.io/gridatlas/'}
 
 
