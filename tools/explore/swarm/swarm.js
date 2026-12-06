@@ -13,7 +13,7 @@ const FOLDER = S.swarmFolder(location.search);
 const URL_IX = S.indexUrl(FOLDER);
 const TAU = Math.PI * 2;
 
-const st = { ix: null, D: null, byId: {}, drawnSig: '', readAt: null, ready: false, phase: 0, K: null, pulseOn: false };
+const st = { hold: false, ix: null, D: null, byId: {}, drawnSig: '', readAt: null, ready: false, phase: 0, K: null, pulseOn: false };
 window.__swarm = st;
 
 const hm = (t) => { const d = t ? new Date(t) : null; return d && !isNaN(d) ? d.toISOString().slice(11, 19) + 'Z' : 'unknown'; };
@@ -91,11 +91,11 @@ function mod(K) {
   // status marks (never colour alone): drawn over the bodies, at least 3 px so they read at any zoom
   K.addOverlay('swarm-status', { z: 'over', keep: true, draw(g) {
     const vis = K.visibleBodies(), now = performance.now();
-    st.phase = RM ? 0 : (Math.sin(now / 900) + 1) / 2;     // a slow pulse, ~5.6 s a cycle; none with reduced motion
+    if (!st.hold) st.phase = RM ? 0 : (Math.sin(now / 900) + 1) / 2;   // a slow pulse, ~5.6 s a cycle; none with reduced motion
     st.pulseOn = !RM;
     g.lineWidth = 1.4;
     for (const i of vis) {
-      const r = run(i), s = r.status, x = A.bsx[i], y = A.bsy[i], R = Math.max(3, A.bsr[i]), col = A.dcol[i];
+      const r = run(i), s = r.status, x = A.bsx[i], y = A.bsy[i], R = Math.max(3, A.bsr[i]), col = K.arr.dcol[i];
       if (s === 'active') {
         g.globalAlpha = RM ? 0.7 : 0.35 + 0.5 * st.phase; g.strokeStyle = col;
         g.beginPath(); g.arc(x, y, R + 3 + (RM ? 1.5 : 3 * st.phase), 0, TAU); g.stroke();
