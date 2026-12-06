@@ -9,6 +9,14 @@ name: explore-code
 #   gh api -X PUT repos/Ventusltd/cosmic/pages -f build_type=workflow
 # Because Pages then serves this workflow's output, it also runs on every push, so the existing
 # cosmic site keeps deploying exactly as before.
+#
+# Fast Drone View release (IG6, tools/explore/ci/drone_fast.py): a push whose changes since the last FULL build are all
+# Drone View files (tools/explore/theme/pilot*, test_pilot_*, and inject.py's Drone View part) takes the last full
+# build's site artifact and replaces only explore-code/pilot/ and the root copy of this repository (a few minutes, not
+# about 17). Both identities are stamped into pilot/build.json and the page: the Drone View release, and the estate
+# index (explore-code/estate-build.json, the full build that made every other page). The full rebuild stays the
+# authority: any other change, the nightly schedule and a manual run (mode: full) are full builds, and a fast run that
+# fails falls back to a full build in the same run. Roll back: revert the commit that added this.
 
 on:
   push:
@@ -16,11 +24,18 @@ on:
   schedule:
     - cron: '41 3 * * *'
   workflow_dispatch:
+    inputs:
+      mode:
+        description: 'full (rebuild everything) or auto (fast when only Drone View changed since the last full build)'
+        type: choice
+        options: [full, auto]
+        default: full
 
 permissions:
   contents: read
   pages: write
   id-token: write
+  actions: read
 
 concurrency:
   group: pages
@@ -30,7 +45,114 @@ env:
   EXPLORE_BASE: ${{ vars.EXPLORE_BASE || 'https://code.globalgrid2050.com/explore-code/' }}
 
 jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      mode: ${{ steps.classify.outputs.mode }}
+      base_run: ${{ steps.base.outputs.run }}
+      base_sha: ${{ steps.base.outputs.sha }}
+      prev_run: ${{ steps.base.outputs.prev }}
+    steps:
+      - uses: actions/checkout@v4
+        if: github.event_name == 'push' || inputs.mode == 'auto'
+        with:
+          path: cosmic
+          fetch-depth: 0
+          filter: blob:none
+      # base = the last FULL build whose site is still kept (fast runs start from it);
+      # prev = the last deployed site of any kind (every run carries its Drone View generations forward from it).
+      - name: Last full build and last deployed site with their artifacts still kept
+        id: base
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set +e
+          gh api "repos/$GITHUB_REPOSITORY/actions/workflows/explore-code.yml/runs?branch=main&status=success&per_page=30" \
+            --jq '.workflow_runs[] | "\(.id) \(.head_sha)"' > runs.txt
+          prev=""
+          while read -r id sha; do
+            arts=" $(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id/artifacts" --jq '[.artifacts[] | select(.expired == false) | .name] | join(" ")') "
+            case "$arts" in *" github-pages "*) ;; *) continue;; esac
+            if [ -z "$prev" ]; then prev=$id; echo "prev=$id" >> "$GITHUB_OUTPUT"; echo "last deployed site: run $id"; fi
+            case "$arts" in *" estate-identity "*)
+              echo "run=$id" >> "$GITHUB_OUTPUT"; echo "sha=$sha" >> "$GITHUB_OUTPUT"
+              echo "last full build: run $id at $sha"; exit 0;; esac
+          done < runs.txt
+          echo "no full build with a kept site artifact: this run is a full build"
+          exit 0
+      - name: Fast or full
+        id: classify
+        run: |
+          if [ "${{ github.event_name }}" != push ] && [ "${{ inputs.mode }}" != auto ]; then
+            echo "mode=full" >> "$GITHUB_OUTPUT"; echo "drone_fast classify: full: ${{ github.event_name }} run"; exit 0
+          fi
+          python3 cosmic/tools/explore/ci/drone_fast.py classify --repo cosmic \
+            --base "${{ steps.base.outputs.sha }}" --head "$GITHUB_SHA" || echo "mode=full" >> "$GITHUB_OUTPUT"
+
+  fast:
+    needs: plan
+    if: needs.plan.outputs.mode == 'fast'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: cosmic
+          fetch-depth: 0
+          filter: blob:none
+      - name: Last full build's site
+        uses: actions/download-artifact@v4
+        with:
+          name: github-pages
+          run-id: ${{ needs.plan.outputs.base_run }}
+          github-token: ${{ github.token }}
+          path: _base
+      - name: Drone View onto the last full build (both identities stamped)
+        run: |
+          set -e
+          mkdir _site && tar -C _site -xf _base/artifact.tar && rm -rf _base
+          EST=$(python3 -c "import json;print(json.load(open('_site/explore-code/estate-build.json'))['sha'])")
+          [ "$EST" = "${{ needs.plan.outputs.base_sha }}" ] || { echo "::error::estate-build.json says $EST, plan said ${{ needs.plan.outputs.base_sha }}"; exit 1; }
+          python3 cosmic/tools/explore/ci/drone_fast.py classify --repo cosmic --base "$EST" --head "$GITHUB_SHA" --changed-out changed.txt \
+            | tee classify.txt
+          grep -q '^drone_fast classify: fast:' classify.txt || { echo "::error::not a Drone View-only change after all"; exit 1; }
+          PILOT_BUILT_UTC=$(date -u +%Y-%m-%dT%H:%M:%SZ); export PILOT_BUILT_UTC
+          echo "PILOT_BUILT_UTC=$PILOT_BUILT_UTC" >> "$GITHUB_ENV"
+          python3 cosmic/tools/explore/ci/drone_fast.py assemble --site _site --cosmic cosmic
+          python3 cosmic/tools/explore/ci/drone_fast.py stamp --site _site/explore-code --mode drone-view-fast \
+            --sha "$GITHUB_SHA" --built "$PILOT_BUILT_UTC" --run "$GITHUB_RUN_ID" --changed changed.txt
+          du -sh _site
+      - name: Last deployed site (for the Drone View generations)
+        if: needs.plan.outputs.prev_run != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: github-pages
+          run-id: ${{ needs.plan.outputs.prev_run }}
+          github-token: ${{ github.token }}
+          path: _prevart
+      - name: Drone View generation (immutable; carried generations checked; pointer decides live)
+        run: |
+          set -e
+          mkdir -p _prev
+          if [ -f _prevart/artifact.tar ]; then
+            tar -C _prev -xf _prevart/artifact.tar --wildcards './explore-code/pilot-*' 2>/dev/null || echo "no generations in the last deployed site yet"
+            rm -rf _prevart
+          else
+            echo "::warning::no last deployed site to carry Drone View generations from; the generation list starts again"
+          fi
+          python3 cosmic/tools/explore/ci/drone_fast.py publish --site _site/explore-code --prev _prev/explore-code \
+            --pointer cosmic/tools/explore/theme/pilot-live.json --sha "$GITHUB_SHA" --built "$PILOT_BUILT_UTC"
+          rm -rf _prev
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+          retention-days: 7
+
   build:
+    needs: [plan, fast]
+    # Full build: whenever the plan is not 'fast' (also when the plan itself failed), and as the fallback of a failed fast run.
+    if: always() && !cancelled() && (needs.plan.outputs.mode != 'fast' || needs.fast.result == 'failure')
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -90,6 +212,8 @@ jobs:
 
       - name: Assemble the site
         run: |
+          export PILOT_BUILT_UTC=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          echo "PILOT_BUILT_UTC=$PILOT_BUILT_UTC" >> "$GITHUB_ENV"
           mkdir _site
           tar --exclude=./.git --exclude=./.github -C cosmic -cf - . | tar -C _site -xf -
           DUCK=""
@@ -132,12 +256,52 @@ jobs:
           du -sh _site _site/explore-code
           ls _site/explore-code/s | wc -l
 
+      - name: Estate identity (the base for fast Drone View releases)
+        run: |
+          python3 cosmic/tools/explore/ci/drone_fast.py estate --site _site/explore-code --sha "$GITHUB_SHA" \
+            --built "$PILOT_BUILT_UTC" --run "$GITHUB_RUN_ID" --out estate-identity.json
+          if [ -f _site/explore-code/pilot/index.html ]; then
+            python3 cosmic/tools/explore/ci/drone_fast.py stamp --site _site/explore-code --mode full \
+              --sha "$GITHUB_SHA" --built "$PILOT_BUILT_UTC" --run "$GITHUB_RUN_ID"
+          fi
+
+      - name: Last deployed site (for the Drone View generations)
+        if: needs.plan.outputs.prev_run != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: github-pages
+          run-id: ${{ needs.plan.outputs.prev_run }}
+          github-token: ${{ github.token }}
+          path: _prevart
+      - name: Drone View generation (immutable; carried generations checked; pointer decides live)
+        if: hashFiles('_site/explore-code/pilot/index.html') != ''
+        run: |
+          set -e
+          mkdir -p _prev
+          if [ -f _prevart/artifact.tar ]; then
+            tar -C _prev -xf _prevart/artifact.tar --wildcards './explore-code/pilot-*' 2>/dev/null || echo "no generations in the last deployed site yet"
+            rm -rf _prevart
+          else
+            echo "::warning::no last deployed site to carry Drone View generations from; the generation list starts again"
+          fi
+          python3 cosmic/tools/explore/ci/drone_fast.py publish --site _site/explore-code --prev _prev/explore-code \
+            --pointer cosmic/tools/explore/theme/pilot-live.json --sha "$GITHUB_SHA" --built "$PILOT_BUILT_UTC"
+          rm -rf _prev
+
       - uses: actions/upload-pages-artifact@v3
         with:
           path: _site
+          retention-days: 7
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: estate-identity
+          path: estate-identity.json
+          retention-days: 7
 
   deploy:
-    needs: build
+    needs: [fast, build]
+    if: always() && !cancelled() && (needs.fast.result == 'success' || needs.build.result == 'success')
     runs-on: ubuntu-latest
     environment:
       name: github-pages
