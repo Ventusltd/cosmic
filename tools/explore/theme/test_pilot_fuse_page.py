@@ -151,8 +151,12 @@ def test_way_out_row_card_link_and_back(browser, served):
     assert pg.evaluate("document.querySelectorAll('#p-sheet-dock .p-sheet-cat').length") == 5
     cam = pg.evaluate("PILOT.camLL()")
     aim = pg.evaluate("PILOT.handoff.aim()")
-    assert aim['by'] == 'target' and abs(aim['lat'] - TM[0]) < 1e-9 and abs(aim['lon'] - TM[1]) < 1e-9, aim
+    # The place at the crosshair is the place the camera was sent to. It is named by that flight's target when this
+    # module was in the page before the first arrival, and by where the nose ray meets the ground otherwise (in a
+    # browser a page's scripts can arrive after its first flight). Either way it is the same place within a metre.
+    assert aim['by'] in ('target', 'crosshair') and _metres((aim['lat'], aim['lon']), TM) < 1.0, aim
     assert abs(aim['rangeM'] - math.hypot(cam['agl'], 800)) < 5, (aim, cam)
+    _measured('place_at_rest', {'by': aim['by'], 'metres_from_the_target': _metres((aim['lat'], aim['lon']), TM), 'range_m': aim['rangeM']})
 
     # ---- GO: one row, 44 px, in the sheet, naming the place the camera looks at
     pg.locator('#p-cat-go').tap(); pg.wait_for_timeout(400)

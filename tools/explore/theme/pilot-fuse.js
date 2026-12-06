@@ -1,47 +1,16 @@
-/* Drone View module "fuse" (lane A5; the hand-off part of scope package WP22, which is package 1 of the design S1:
-   land by link, Back to the map). Drone View's half of the join with GridAtlas, both ways at the same place.
-   Nothing is copied between the two repositories; every number that both sides rely on is cited where it is used.
-
-   OUT, to GridAtlas (no new button, nothing at rest):
-     1. GO sheet, section "Go to": one row, "Open this place in GridAtlas (2D map)".
-     2. The place card (a tapped point, a substation, a search result), beside "Fly here": "Open in GridAtlas (2D map)".
-     Why there: GO is where travel lives, and the card is the one surface that already names a place and its coordinates.
-   IN, from GridAtlas: an address in GridAtlas's own form lands here in a hover, with no flight, the place on the
-     crosshair. The core reads the place (pilot.js handoffParam, B04) and asks PILOT.fuse.flyOpts() for the camera.
-   BACK: this module adds no history entry and no unload listener, so the phone's Back leaves for the map at once and
-     the browser can hand the map back as it was.
-
-   The same place. The map's centre and this screen's centre are the same ground: going out, the ground at the
-   crosshair, or the card's own coordinates (under the aircraft when the nose is less than 3 degrees below the horizon,
-   where the crosshair is on the sky); coming in, the camera looks straight at the linked point.
-   The same ground. The ground across the screen at that place is the ground across the map: range x screen width /
-   focal length, focal length = 0.62 x the longer side (pilot.js resize()).
-
-   The address, both ways, is GridAtlas's own deep-link form (gridatlas@98b5004c
-   atlas/modules/202611222130-sld-without-layout.js; the navigate contract's section 4 uses the same names):
-     latitude, longitude  out: 5 decimals, about 1 m (GridAtlas reads them at :6694-6695 and flies there at :6960-6961).
-     zoom                 3 to 18 (:6719-6722). Out: two decimals, and GridAtlas frames it for a 393 px wide screen
-                          (:6730-6731), so it names a width of ground. In: the map's own zoom, so on the same screen
-                          the ground across is the same. Left out when the range is unknown: GridAtlas then opens at 12.
-     repd_ref             the public REPD reference, only when it came in on the link and the visitor is still looking
-                          at that place. Never looked up, never guessed. In: node=repd:<reference>, or repd_ref when
-                          the link names no other node.
-     project              out only: one fixed label for the card GridAtlas raises at a point with no reference (:6701);
-                          without it that card is titled "Deep-linked project". Never anything the visitor typed.
-     source_app           out: pilot, last, as the navigate contract's section 4 writes a hand-off link, so the map can
-                          tell where the visitor came from (production GridAtlas does not read it today). In: the
-                          core takes it as one of the signs of a hand-off (pilot.js handoffParam).
-     alt                  in only: a camera height that Drone View itself wrote (contract section 4). It wins over zoom.
-   Nothing else is sent: no heading, layers or mode (production GridAtlas reads none of them) and nothing about the
-   visitor or the device. An unknown value is left out, never written as zero.
-
-   Limits. GridAtlas takes zoom 3 to 18: closer than about 73 m of ground across (at 51.5 N) the map opens at 18.
-   Above 100 km Drone View widens its own lens by up to 28 percent (pilot.js hiK), so up there the map shows that much
-   less across. Both apps draw an illustrative model from public data; neither is live.
-
-   API: PILOT.handoff (always). PILOT.fuse = { flyOpts, link } only on a core that reads the hand-off address (B04: the
-   core that has PILOT.pose). pilot-hyperjump.js treats PILOT.fuse as "the reader of the shared address exists" and from
-   then on writes that address after every jump, so it must not exist a moment before the reader does.
+/* Drone View module "fuse" (lane A5; WP22's hand-off, package 1 of design S1): Drone View and GridAtlas joined both
+   ways at the same place. Nothing is copied between the repositories; numbers both sides rely on are cited where used.
+   OUT (no new button): a row in GO, "Open this place in GridAtlas (2D map)", and a link on a place card. The address is
+     GridAtlas's own deep-link form (gridatlas@98b5004c atlas/modules/202611222130-sld-without-layout.js :6694-6731):
+     latitude, longitude (5 dp), zoom 3..18 for the same ground across a 393 px map, repd_ref only while looking at the
+     linked site, else one fixed project label (never anything typed), source_app=pilot. Unknown is left out, never 0.
+   IN: a link in that form, or the contract's (node, alt), lands in a hover with the place on the crosshair: the core
+     (pilot.js handoffParam, B04) asks PILOT.fuse.flyOpts() for the camera. A link naming a substation with its voltage
+     (node=sub:<slug>-<kv>) lands again through PILOT.flyTo as the page comes up, so N3's arrival frames it.
+   BACK: no history entry, no unload listener: the phone's Back leaves at once. Both apps draw an illustrative model
+     from public data; neither is live. Full statement: NAVIGATE-CONTRACT.md section 6.1.
+   API: PILOT.handoff (always); PILOT.fuse = { flyOpts, link, gridatlasURL } only on a core that reads the hand-off
+   address (B04, PILOT.pose): pilot-hyperjump.js writes that address once PILOT.fuse exists.
    Licence: Apache-2.0 (Ventus Ltd). */
 (function () {
   'use strict';
@@ -51,45 +20,45 @@
 
   // ---------------------------------------------------------------- numbers, each with its source
   var RAD = Math.PI / 180;
-  var R_M = 6378137;          // the sphere of the Web Mercator map and of pilot.js's local metres (111320 m per degree)
-  var TILE_PX = 512;          // MapLibre GL JS draws the world 512 CSS px wide at zoom 0 (GridAtlas loads maplibre-gl 3.6.2)
-  var GA_FRAME_PX = 393;      // GridAtlas frames a link's zoom for a screen this wide
+  var R_M = 6378137;          // Web Mercator's sphere; pilot.js uses 111320 m per degree on it
+  var TILE_PX = 512;          // MapLibre: the world is 512 CSS px wide at zoom 0
+  var GA_FRAME_PX = 393;      // GridAtlas frames a link's zoom for this width
   var GA_ZMIN = 3, GA_ZMAX = 18;
-  var LENS = 0.62;            // pilot.js resize(): focal length in px = 0.62 x the longer side of the canvas
-  var NOSE_DOWN = 3 * RAD;    // less than this below the horizon: the crosshair is on the sky or the far distance
-  var SNAP_M = 15, SNAP_K = 0.02;   // the last flight's target counts as the crosshair place within 15 m or 2 percent of range
-  var LOOK = Math.atan2(230, 800);  // a landing looks down at the angle of every other arrival: 230 m up, 800 m back (pilot.js flyTo())
-  var LOOK_HIGH = 1.25;             // above TILT_FREE_M the core tips the camera down by itself, to 1.25 rad at most (pilot.js step());
-  var TILT_FREE_M = 60000;          // a landing up there starts at that angle, so the place stays on the crosshair
+  var LENS = 0.62;            // pilot.js resize(): focal px = 0.62 x the longer side
+  var NOSE_DOWN = 3 * RAD;    // above this the crosshair is on the sky
+  var SNAP_M = 15, SNAP_K = 0.02;   // the last target is the crosshair place within 15 m or 2 % of range
+  var LOOK = Math.atan2(230, 800);  // every arrival's look: 230 m up, 800 m back (pilot.js flyTo())
+  var LOOK_HIGH = 1.25, TILT_FREE_M = 60000;   // up there the core tips down to 1.25 rad itself (pilot.js step())
   var RE_REPD = /^[A-Za-z0-9-]{1,40}$/;   // GridAtlas's own test of a REPD reference
+  var RE_NODE = /^[a-z]{2,8}:[^\s&#]{1,100}$/;   // a contract node id: sub:<slug>-<kv>, repd:<ref>
+  var ASSET_FAR_M = 8000;           // a link naming an asset lands no farther off by zoom (N3)
   var GA_HOME = 'https://gridatlas.globalgrid2050.com/';
   var GA_LABEL = 'Place from Drone View';
-  var SOURCE_APP = 'pilot';   // the navigate contract's name for Drone View in a hand-off link (NAVIGATE-CONTRACT.md section 4)
+  var SOURCE_APP = 'pilot';   // NAVIGATE-CONTRACT.md section 4
   var TXT = { row: 'Open this place in GridAtlas (2D map)', sub: 'The 2D map of the place at your crosshair',
     card: 'Open in GridAtlas (2D map)', none: 'Place unknown just now; try again when the view has settled' };
 
   function fin(v) { return typeof v === 'number' && isFinite(v); }
-  function num(v) { return v === null || v === undefined || v === '' ? NaN : +v; }   // +null is 0: a missing value stays missing
-  function okPlace(lat, lon) {   // (0, 0) is where the camera sits before its first flight and a point GridAtlas refuses
+  function num(v) { return v === null || v === undefined || v === '' ? NaN : +v; }
+  function okPlace(lat, lon) {   // (0, 0): the camera before its first flight
     return fin(lat) && fin(lon) && Math.abs(lat) <= 85 && Math.abs(lon) <= 180 && !(Math.abs(lat) < 1e-6 && Math.abs(lon) < 1e-6);
   }
 
-  // ---------------------------------------------------------------- the same ground (pure arithmetic)
-  // metres of ground across the screen at a point rangeM from the camera, at the centre of a w x h canvas
+  // ground across a w x h screen at a point rangeM away
   function acrossM(rangeM, w, h) { return rangeM * w / (LENS * Math.max(w, h)); }
-  // the GridAtlas link zoom that shows that ground across the same screen; { zoom: null } when anything is unknown
+  // the map zoom showing that ground; null when unknown
   function zoomFor(rangeM, lat, w, h) {
     if (!(fin(rangeM) && rangeM > 0 && fin(lat) && Math.abs(lat) <= 85 && w > 0 && h > 0)) return { zoom: null, limit: null };
     var z = Math.log(GA_FRAME_PX * 2 * Math.PI * R_M * Math.cos(lat * RAD) / (TILE_PX * acrossM(rangeM, w, h))) / Math.LN2;
     var limit = z > GA_ZMAX ? 'closest' : z < GA_ZMIN ? 'widest' : null;
     return { zoom: Math.round(Math.min(GA_ZMAX, Math.max(GA_ZMIN, z)) * 100) / 100, limit: limit };
   }
-  // coming in: the range at which this screen shows, across, the ground a map of the same width shows at that zoom
+  // coming in: the range showing the map's ground at that zoom
   function rangeForZoom(zoom, lat, w, h) {
     if (!(fin(zoom) && fin(lat) && Math.abs(lat) <= 85 && w > 0 && h > 0)) return null;
     return 2 * Math.PI * R_M * Math.cos(lat * RAD) / (TILE_PX * Math.pow(2, zoom)) * LENS * Math.max(w, h);
   }
-  // where the camera stands to see a place from that range: { alt, dist } for the core's flyTo, which then looks straight at it
+  // { alt, dist } for the core's flyTo, which looks straight at the place
   function lookFrom(rangeM) {
     if (!(fin(rangeM) && rangeM > 0)) return null;
     var a = rangeM * Math.sin(LOOK) > TILT_FREE_M ? LOOK_HIGH : LOOK;
@@ -101,22 +70,20 @@
     return w > 0 && h > 0 ? { w: w, h: h } : null;
   }
 
-  // ---------------------------------------------------------------- the same place
-  var lastTarget = null;   // where the last flight was aimed: the camera stops looking straight at it
+  var lastTarget = null;   // where the last flight was aimed
   function cam() { var c = P.camLL ? P.camLL() : null; return c && okPlace(c.lat, c.lon) && fin(c.alt) && fin(c.agl) ? c : null; }
   function groundAt(lat, lon) { var g = P.ground ? P.ground(lat, lon) : 0; return fin(g) ? g : 0; }
-  // straight-line distance from the camera to a place on the ground (metres), or null
   function rangeTo(lat, lon) {
     var c = cam(); if (!c || !okPlace(lat, lon) || !P.dist) return null;
     var r = Math.sqrt(Math.pow(P.dist(c.lat, c.lon, lat, lon), 2) + Math.pow(c.alt - groundAt(lat, lon), 2));
     return fin(r) && r > 0 ? r : null;
   }
-  // the place at the centre of the screen now: { lat, lon, rangeM, by: 'crosshair' | 'target' | 'under' }, or null
+  // the place at the screen centre: { lat, lon, rangeM, by: crosshair | target | under }
   function aim() {
     var c = cam(); if (!c) return null;
     var under = { lat: c.lat, lon: c.lon, rangeM: c.agl > 0 ? c.agl : null, by: 'under' };
     if (!(fin(c.pitch) && c.pitch <= -NOSE_DOWN) || !fin(c.hdg) || !P.fromLatLon || !P.toLatLon) return under;
-    // the nose ray met with the ground, in the core's own flat frame, stepped four times against the terrain model
+    // the nose ray met with the ground, four steps against the terrain
     var q = P.fromLatLon(c.lat, c.lon), sy = Math.sin(c.hdg * RAD), cy = Math.cos(c.hdg * RAD), t = Math.tan(-c.pitch);
     var d = Math.max(0, c.agl) / t, ll = [c.lat, c.lon], g = c.alt - c.agl;
     for (var i = 0; i < 4; i++) {
@@ -133,8 +100,12 @@
     return { lat: ll[0], lon: ll[1], rangeM: r > 0 ? r : null, by: 'crosshair' };
   }
 
-  // ---------------------------------------------------------------- the way in: land by link
-  // What the address this page was opened with names. Anything unusable is left out, never guessed.
+  // ---- IN. sub:thorpe-marsh-400 -> "Thorpe Marsh 400 kV"
+  function subName(id) {
+    var m = /^sub:(.+)-(\d{2,3})$/.exec(id); if (!m) return '';
+    return m[1].split('-').map(function (w) { return w.charAt(0).toUpperCase() + w.slice(1); }).join(' ') + ' ' + m[2] + ' kV';
+  }
+  // what this page's address names; anything unusable is left out
   function link(href) {
     var q = {}, s = String(href == null ? (P.startURL || W.location.href) : href), i = s.indexOf('?');
     if (i < 0) return null;
@@ -146,15 +117,15 @@
     });
     var lat = num(q.latitude), lon = num(q.longitude);
     if (!okPlace(lat, lon)) return null;
-    var zoom = num(q.zoom), alt = num(q.alt), m = /^repd:(.+)$/.exec(q.node || '');
-    // The reference is the node's when the node is a REPD one, and repd_ref's only when no node names another thing: after
-    // a jump the page's own address keeps repd_ref beside a new place and a new node (pilot-hyperjump.js writeUrl).
+    var zoom = num(q.zoom), alt = num(q.alt), node = RE_NODE.test(q.node || '') ? q.node : null, m = /^repd:(.+)$/.exec(node || '');
+    var kv = /^sub:.+-(\d{2,3})$/.exec(node || ''), name = String(q.project || '').replace(/\s+/g, ' ').trim().slice(0, 80);
+    // a REPD node's reference, or repd_ref when no node names another thing (after a jump the address keeps repd_ref)
     var repd = m ? (RE_REPD.test(m[1]) ? m[1] : null) : q.node ? null : RE_REPD.test(q.repd_ref || '') ? q.repd_ref : null;
     return { lat: lat, lon: lon, zoom: zoom >= GA_ZMIN && zoom <= GA_ZMAX ? zoom : null, alt: alt > 0 && alt <= 1000000 ? alt : null,
-      repd: repd, label: repd ? 'REPD ' + repd + ' (from the link)' : '' };
+      repd: repd, label: repd ? (name && !m ? name + ' (REPD ' + repd + ')' : 'REPD ' + repd + ' (from the link)') : kv ? subName(node) : '',
+      node: m ? null : node, kv: kv ? +kv[1] : null };
   }
-  // The camera for a hand-off start; the core calls this with its own start options (pilot.js begin(), B04) and flies
-  // to the linked point with what it gets back. No flight: the page opens in the hover, looking north as the map is drawn.
+  // the camera for a hand-off start (pilot.js begin(), B04): a hover, no flight, looking north as the map is drawn
   var landed = null, settles = 0;
   function flyOpts(base) {
     var o = {}, k, L = link();
@@ -162,14 +133,23 @@
     if (!L) return o;
     delete o._swoop; o.instant = true; o.source = 'handoff'; o.hdg = 0;
     if (L.label) o.label = L.label;
-    var s = screenSize(), v = L.alt == null && L.zoom != null && s ? lookFrom(rangeForZoom(L.zoom, L.lat, s.w, s.h)) : null;
-    if (L.alt != null) o.alt = L.alt;                 // a height Drone View wrote itself: the usual look, from that height
-    else if (v) { o.alt = v.alt; o.dist = v.dist; }   // a map's zoom: the same ground across the screen
+    if (L.node || L.repd) o.id = L.node || L.repd;
+    var s = screenSize(), r = L.alt == null && L.zoom != null && s ? rangeForZoom(L.zoom, L.lat, s.w, s.h) : null;
+    var v = lookFrom(o.id && r > ASSET_FAR_M ? null : r);
+    if (L.alt != null) o.alt = L.alt;
+    else if (v) { o.alt = v.alt; o.dist = v.dist; }
     landed = { lat: L.lat, lon: L.lon, repd: L.repd, opts: o };
+    // a substation with its voltage: land again through PILOT.flyTo, no heading, so N3 frames it; from 2 km back, as
+    // the core stands off at most half the way (pilot.js flyTo), so N3's pose is kept exactly
+    if (L.kv && L.node && P.inspect && L.alt == null) { v = lookFrom(2000 / Math.cos(LOOK)); o.alt = v.alt; o.dist = v.dist; }
+    if (L.kv && L.node) P.ready(function () {
+      if (!landed || !P.inspect || !P.flyTo) return;
+      var f = { instant: true, source: 'handoff', label: L.label, id: L.node, kv: L.kv };
+      landed.opts = f; P.flyTo(L.lat, L.lon, f);
+    });
     return o;
   }
-  // A link lands before the terrain file has arrived, so the first landing stands on sea level. When the ground at the
-  // place becomes known, land once more on it, unless the visitor has moved in the meantime.
+  // the first landing stands on sea level; when the terrain arrives, land on it unless the visitor has moved
   function standOnTerrain() {
     var L = landed, c0 = cam(); if (!L || !c0 || !P.flyTo || settles >= 2) return;
     var g0 = groundAt(L.lat, L.lon), n = 0;
@@ -184,24 +164,31 @@
   // ---------------------------------------------------------------- the address
   function home() { var b = P.data && P.data.GA; return typeof b === 'string' && /^https:\/\/[a-z0-9.-]+\/$/.test(b) ? b : GA_HOME; }
   function deg5(v) { var s = (+v).toFixed(5); return /^-0\.0+$/.test(s) ? s.slice(1) : s; }
-  // gridatlasURL()                             the place at the centre of the screen
-  // gridatlasURL({ lat, lon, rangeM, w, h })   a given place; rangeM, w and h are optional (unknown is left out)
-  // Returns '' when there is no place to name.
+  // gridatlasURL([{ lat, lon, rangeM, w, h, alt, node, label }]): the screen centre by default; '' when no place
   function gridatlasURL(o) {
     o = o || aim() || {};
     var lat = num(o.lat), lon = num(o.lon);
     if (!okPlace(lat, lon)) return '';
     var s = o.w > 0 && o.h > 0 ? { w: +o.w, h: +o.h } : screenSize();
     var z = s ? zoomFor(num(o.rangeM), lat, s.w, s.h) : { zoom: null };
-    // the reference that came in on the link goes back out only while the visitor is still looking at that same place
     var ref = landed && landed.repd && deg5(landed.lat) === deg5(lat) && deg5(landed.lon) === deg5(lon) ? landed.repd : null;
+    var nd = RE_NODE.test(o.node || '') ? String(o.node) : null, nr = /^repd:(.+)$/.exec(nd || '');
+    if (nr) { ref = RE_REPD.test(nr[1]) ? nr[1] : null; nd = null; }
+    var name = typeof o.label === 'string' ? o.label.replace(/\s+/g, ' ').trim().slice(0, 80) : '';
+    var alt = fin(o.alt) && o.alt > 0 && o.alt <= 1000000 ? Math.round(o.alt) : 0;   // the contract's eye distance, when given
     return home() + '?latitude=' + deg5(lat) + '&longitude=' + deg5(lon) + (z.zoom == null ? '' : '&zoom=' + z.zoom) +
-      (ref ? '&repd_ref=' + encodeURIComponent(ref) : '&project=' + encodeURIComponent(GA_LABEL)) + '&source_app=' + SOURCE_APP;
+      (alt ? '&alt=' + alt : '') + (nd ? '&node=' + encodeURIComponent(nd) : '') +
+      (ref ? '&repd_ref=' + encodeURIComponent(ref) : '&project=' + encodeURIComponent(name || GA_LABEL)) + '&source_app=' + SOURCE_APP;
+  }
+  // N3's "Map": { lat, lon, alt: metres to the asset, node }; named only by a substation's name from the data
+  function fuseURL(st) {
+    st = st || {};
+    var t = P.inspect && P.inspect.state ? (P.inspect.state() || {}).target : null;
+    var named = t && t.kind === 'substation' && t.label && deg5(t.lat) === deg5(st.lat) && deg5(t.lon) === deg5(st.lon) ? String(t.label) : '';
+    return gridatlasURL({ lat: st.lat, lon: st.lon, rangeM: st.alt, alt: st.alt, node: st.node, label: named });
   }
 
-  // ---------------------------------------------------------------- the two places it lives
-  // The address is worked out when the link is about to be used, so it is never stale; it opens in this tab, so the
-  // browser's Back returns here.
+  // ---- OUT. Worked out as the link is used; same tab, so Back returns here
   function arm(a, make) {
     var set = function () {
       var u = make();
@@ -256,5 +243,5 @@
     NUMBERS: { lens: LENS, tilePx: TILE_PX, frameWidthPx: GA_FRAME_PX, zoomMin: GA_ZMIN, zoomMax: GA_ZMAX, sphereM: R_M, noseDownDeg: 3,
       lookRad: LOOK, lookHighRad: LOOK_HIGH, tiltFreeM: TILT_FREE_M } };
   // The switch for the hyperjump address writer: only where the core reads that address on load (B04).
-  if (P.pose && !P.fuse) P.fuse = { version: '1', flyOpts: flyOpts, link: link };
+  if (P.pose && !P.fuse) P.fuse = { version: '1', flyOpts: flyOpts, link: link, gridatlasURL: fuseURL };
 })();

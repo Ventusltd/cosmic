@@ -171,7 +171,8 @@ const win = { PILOT: P, document: doc, location: { href: 'http://127.0.0.1/pilot
 Object.defineProperty(win, 'innerWidth', { get: () => size.w }); Object.defineProperty(win, 'innerHeight', { get: () => size.h });
 const dump = el => el ? { tag: el.tag, text: el.textContent, attrs: Object.assign({}, el.attrs), style: Object.assign({}, el.style), kids: el.kids.filter(k => k.nodeType === 1).map(dump) } : null;
 for (const s of steps) {
-  if (s.load) { if (s.load.noGo) hasGo = false; if (s.load.reader) P.pose = { write() {}, format() {} }; if (s.load.url) P.startURL = s.load.url;
+  if (s.load) { if (s.load.noGo) hasGo = false; if (s.load.reader) P.pose = { write() {}, format() {} };
+    if (s.load.inspect) P.inspect = { state: () => ({ target: s.load.inspect.target || null }) }; if (s.load.url) P.startURL = s.load.url;
     vm.runInNewContext(src, { window: win, Math, isFinite, encodeURIComponent, decodeURIComponent, Object, String }); continue; }
   if (s.ready) { isReady = true; readyFns.splice(0).forEach(f => f(P)); continue; }
   if (s.size) { size = s.size; continue; }
@@ -191,7 +192,7 @@ for (const s of steps) {
   if (s.fire) { const el = s.fire.on === 'row' ? go.kids[0] : cx.querySelector('[data-p-fuse="card"]'); if (el) el.fire(s.fire.type); continue; }
   if (s.call) { const f = P.handoff[s.call]; out.push(f.apply(null, s.args || [])); continue; }
   if (s.get === 'api') { out.push({ keys: Object.keys(P.handoff).sort(), text: P.handoff.TEXT, numbers: P.handoff.NUMBERS, label: P.handoff.GA_LABEL, home: P.handoff.GA_HOME,
-    fuse: P.fuse ? Object.keys(P.fuse).sort() : null, sameFlyOpts: !!P.fuse && P.fuse.flyOpts === P.handoff.flyOpts, listened }); continue; }
+    fuse: P.fuse ? Object.keys(P.fuse).sort() : null, fuseURL: P.fuse && P.fuse.gridatlasURL ? P.fuse.gridatlasURL(s.st || {}) : null, sameFlyOpts: !!P.fuse && P.fuse.flyOpts === P.handoff.flyOpts, listened }); continue; }
   if (s.get === 'row') { out.push(dump(go.kids[0] || null)); continue; }
   if (s.get === 'rows') { out.push(go.kids.length); continue; }
   if (s.get === 'card') { out.push(dump(cx)); continue; }
@@ -369,15 +370,17 @@ def test_link_reads_gridatlas_own_fields_and_leaves_out_what_it_cannot_use():
              DV_HOME + '?repd_ref=7856&latitude=51.338767&longitude=0.913885&zoom=13&node=repd%3A6502',
              DV_HOME + '?repd_ref=6502&latitude=51.338767&longitude=0.913885&zoom=13&node=']
     got = run([{'load': {}}] + [{'call': 'link', 'args': [c]} for c in cases])
-    assert got[0] == {'lat': 51.338767, 'lon': 0.913885, 'zoom': 13, 'alt': None, 'repd': '6502', 'label': 'REPD 6502 (from the link)'}
-    assert got[1] == {'lat': 51.338767, 'lon': 0.913885, 'zoom': 13.37, 'alt': None, 'repd': '6502', 'label': 'REPD 6502 (from the link)'}
-    assert got[2] == {'lat': 51.338767, 'lon': 0.913885, 'zoom': None, 'alt': None, 'repd': None, 'label': ''}
-    assert got[3] == {'lat': 51.338767, 'lon': 0.913885, 'zoom': None, 'alt': None, 'repd': None, 'label': ''}     # an empty zoom is not zoom 0
-    assert got[4] == {'lat': 51.338767, 'lon': 0.913885, 'zoom': 11.5, 'alt': 1500, 'repd': None, 'label': ''}     # another kind of node: no reference claimed
+    assert got[0] == {'lat': 51.338767, 'lon': 0.913885, 'zoom': 13, 'alt': None, 'repd': '6502', 'label': 'Cleve Hill Solar Project (REPD 6502)', 'node': None, 'kv': None}
+    assert got[1] == {'lat': 51.338767, 'lon': 0.913885, 'zoom': 13.37, 'alt': None, 'repd': '6502', 'label': 'REPD 6502 (from the link)', 'node': None, 'kv': None}
+    assert got[2] == {'lat': 51.338767, 'lon': 0.913885, 'zoom': None, 'alt': None, 'repd': None, 'label': '', 'node': None, 'kv': None}
+    assert got[3] == {'lat': 51.338767, 'lon': 0.913885, 'zoom': None, 'alt': None, 'repd': None, 'label': '', 'node': None, 'kv': None}     # an empty zoom is not zoom 0
+    # another kind of node: no reference claimed; a substation node names itself and its voltage (for N3's framing)
+    assert got[4] == {'lat': 51.338767, 'lon': 0.913885, 'zoom': 11.5, 'alt': 1500, 'repd': None, 'label': 'Iron Acton 400 kV', 'node': 'sub:iron-acton-400', 'kv': 400}
     assert got[5:10] == [None, None, None, None, None]                                                             # no usable place: no hand-off
     assert got[10]['lat'] == 51.338767 and got[10]['zoom'] == 13 and got[10]['repd'] == '6502'                    # the first value wins; the fragment is not read
-    assert got[11] == {'lat': 53.575544, 'lon': -1.089426, 'zoom': 14.2, 'alt': 640, 'repd': None, 'label': ''}    # a reference left beside another node is not claimed there
-    assert got[12]['repd'] is None and got[12]['label'] == ''                                                      # nor beside a bare point
+    # a reference (and a project name) left beside another node is not claimed there: the node names itself
+    assert got[11] == {'lat': 53.575544, 'lon': -1.089426, 'zoom': 14.2, 'alt': 640, 'repd': None, 'label': 'Thorpe Marsh 400 kV', 'node': 'sub:thorpe-marsh-400', 'kv': 400}
+    assert got[12]['repd'] is None and got[12]['label'] == '' and got[12]['kv'] is None                            # nor beside a bare point
     assert got[13]['repd'] == '6502'                                                                               # the node is the contract's field: it wins
     assert got[14]['repd'] == '6502'                                                                               # an empty node names nothing
 
@@ -458,13 +461,20 @@ def test_round_trip_from_gridatlas_returns_the_place_and_the_zoom(w, h):
     steps = [{'load': {'reader': True}}, {'size': {'w': w, 'h': h}}]
     for z in zooms:
         steps += [{'land': ga_3d_link(*CLEVE_HILL, z, node='repd:6502')}, {'call': 'gridatlasURL'}]
+        steps += [{'land': ga_3d_link(*CLEVE_HILL, z)}, {'call': 'gridatlasURL'}]
     got = run(steps)
     exact = 0
     for i, z in enumerate(zooms):
-        url = got[2 * i + 1]
+        url, bare = got[4 * i + 1], got[4 * i + 3]
         m = ga_receive(url, w)                                   # GridAtlas opens here on the way back
         assert metres_between((m['lat'], m['lon']), CLEVE_HILL) < 1.0, (z, url)       # S1: a round trip within 1 m
         assert m['repd_ref'] == '6502'
+        # a link that names an asset lands no farther off than 8 km by its zoom (N3, TO-A5.md 2.4): from a map zoomed out
+        # further the visitor arrives in the ordinary hover beside the site, and the map comes back at that hover's ground
+        if metres_per_px(z, CLEVE_HILL[0]) * LENS * max(w, h) > 8000:
+            assert abs(m['across'] / dv_across(STANDARD_RANGE_M, w, h) - 1) < 0.02, (z, url)
+            m = ga_receive(bare, w)                              # a bare place keeps the map's zoom at every zoom
+            assert metres_between((m['lat'], m['lon']), CLEVE_HILL) < 1.0 and m['repd_ref'] is None
         if z + math.log2(GA_FRAME_PX / w) <= GA_ZMAX:
             assert abs(m['zoom'] - z) < 0.02, (z, m['zoom'], url)    # 0.02 of a zoom level is 1.4 percent of scale
             exact += 1
@@ -539,11 +549,57 @@ def test_no_go_section_means_no_row_and_no_error():
 def test_pilot_fuse_exists_only_where_the_core_reads_the_address_and_back_is_left_alone():
     without, with_reader = run([{'load': {}}, {'get': 'api'}])[0], run([{'load': {'reader': True}}, {'get': 'api'}])[0]
     assert without['fuse'] is None                               # no reader in the core: the hyperjump writer stays off
-    assert with_reader['fuse'] == ['flyOpts', 'link', 'version'] and with_reader['sameFlyOpts'] is True
+    assert with_reader['fuse'] == ['flyOpts', 'gridatlasURL', 'link', 'version'] and with_reader['sameFlyOpts'] is True
     assert without['listened'] == [] and with_reader['listened'] == []     # no window listener at all: nothing can hold the page on Back
     src = re.sub(r'/\*.*?\*/', '', MODULE.read_text(), flags=re.S)
     for banned in ('unload', 'pushState', 'replaceState', 'history.', 'location.assign', 'location.replace', 'window.open', 'target='):
         assert banned not in src, banned
+
+
+def test_a_substation_link_lands_again_through_pilot_flyto_so_the_arrival_frames_it():
+    """N3 (TO-A5.md): a link that names an asset lands through PILOT.flyTo, source handoff, with its name, id and voltage
+    and no heading or pitch (either makes the arrival leave the pose alone). A REPD or bare link is not flown twice."""
+    sub = DV_HOME + '?latitude=53.575544&longitude=-1.089426&zoom=9&node=sub%3Athorpe-marsh-400&source_app=gridatlas'
+    got = run([{'load': {'reader': True, 'inspect': {}}}, {'land': sub}, {'get': 'flights'}, {'ready': True}, {'get': 'flights'}])
+    first, before, after = got
+    assert len(before) == 1 and len(after) == 2
+    o = after[1]['o']
+    assert (after[1]['lat'], after[1]['lon']) == (53.575544, -1.089426)
+    assert o == {'instant': True, 'source': 'handoff', 'label': 'Thorpe Marsh 400 kV', 'id': 'sub:thorpe-marsh-400', 'kv': 400}
+    # the first landing names the asset too, and a map left at zoom 9 does not put it 100 km off: 2 km back, so the core,
+    # which stands off at most half the way, keeps N3's framing pose exactly (or the ordinary arrival, without N3)
+    assert first['opts']['id'] == 'sub:thorpe-marsh-400' and abs(first['opts']['dist'] - 2000) < 1e-6
+    alone = run([{'load': {'reader': True}}, {'land': sub}])[0]['opts']
+    assert 'alt' not in alone and 'dist' not in alone
+    # no arrival module in the page, a REPD link, a bare place: one landing only
+    for steps in ([{'load': {'reader': True}}, {'land': sub}], [{'load': {'reader': True, 'inspect': {}}}, {'land': REPD_LINK}],
+                  [{'load': {'reader': True, 'inspect': {}}}, {'land': ga_3d_link(*THORPE_MARSH, 15)}]):
+        assert len(run(steps + [{'ready': True}, {'get': 'flights'}])[-1]) == 1, steps[1]
+    # a REPD link names its reference for the arrival, and keeps the map's zoom (the site's extent is not known here)
+    r = run([{'load': {'reader': True}}, {'land': REPD_LINK}])[0]['opts']
+    assert r['id'] == '6502' and r['label'] == 'Cleve Hill Solar Project (REPD 6502)' and r['alt'] > 0 and r['dist'] > 0
+
+
+def test_n3_map_link_is_this_module_address_with_the_node_and_a_substation_name():
+    tm = {'lat': THORPE_MARSH[0], 'lon': THORPE_MARSH[1], 'alt': 600.0, 'node': 'sub:thorpe-marsh-400'}
+    target = {'kind': 'substation', 'label': 'Thorpe Marsh Substation', 'lat': THORPE_MARSH[0], 'lon': THORPE_MARSH[1]}
+    named = run([{'load': {'reader': True, 'inspect': {'target': target}}}, {'get': 'api', 'st': tm}])[0]['fuseURL']
+    q = parse_qsl(urlsplit(named).query)
+    assert [k for k, _ in q] == ['latitude', 'longitude', 'zoom', 'alt', 'node', 'project', 'source_app'], q
+    d = dict(q)
+    assert d['alt'] == '600' and d['node'] == 'sub:thorpe-marsh-400' and d['project'] == 'Thorpe Marsh Substation' and d['source_app'] == 'pilot'
+    m = ga_receive(named, 390)
+    assert metres_between((m['lat'], m['lon']), THORPE_MARSH) < 1.0
+    assert abs(m['across'] / dv_across(600.0, 390, 844) - 1) < 0.02                      # the same ground as the hover
+    # a typed or unnamed place: the fixed label; a REPD node goes out as GridAtlas's repd_ref
+    typed = dict(target, kind='point', label='what somebody typed')
+    plain = run([{'load': {'reader': True, 'inspect': {'target': typed}}}, {'get': 'api', 'st': tm}])[0]['fuseURL']
+    assert dict(parse_qsl(urlsplit(plain).query))['project'] == GA_LABEL and 'typed' not in plain
+    repd = run([{'load': {'reader': True}}, {'get': 'api', 'st': dict(lat=CLEVE_HILL[0], lon=CLEVE_HILL[1], alt=900.0, node='repd:6502')}])[0]['fuseURL']
+    rq = dict(parse_qsl(urlsplit(repd).query))
+    assert rq['repd_ref'] == '6502' and 'node' not in rq and 'project' not in rq
+    # nothing usable: no address (N3 then falls back to its own encoder)
+    assert run([{'load': {'reader': True}}, {'get': 'api', 'st': {'lat': None, 'lon': 1}}])[0]['fuseURL'] == ''
 
 
 # ================================================================ the lines this arithmetic stands on are still there
@@ -638,4 +694,38 @@ def test_real_core_lands_by_link_in_a_hover_within_24_px(tmp_path, name, url, zo
     m = ga_receive(o['url'], 390)
     assert metres_between((m['lat'], m['lon']), CLEVE_HILL) < 1.0 and abs(m['zoom'] - zoom) < 0.02 and m['repd_ref'] == '6502'   # the round trip
     assert o['panel'] in (None, '') and o['navigations'] == []                             # no SatNav route opened, nothing navigated
+    assert not o['problems'], o['problems']
+
+
+SUB_MJS = r"""
+import { openPage } from %(harness)s;
+const page = openPage({ url: %(url)s, width: 390, height: 844 });
+page.until(() => window.PILOT && PILOT.debug().ready && PILOT.handoff && PILOT.handoff.landed(), { frames: 600, what: 'landed by link' });
+page.frames(60);
+const out = { cam: page.cam(), site: page.project(53.575544, -1.089426), st: page.eval(() => PILOT.inspect ? PILOT.inspect.state() : null),
+  map: page.eval(() => PILOT.inspect ? PILOT.inspect.mapLink() : null), flight: page.debug().flight, problems: (await page.done()).map(p => p.message) };
+console.log(JSON.stringify(out));
+"""
+
+
+@pytest.mark.skipif(not HARNESS or not HAS_READER or not (THEME / 'pilot-inspect.js').is_file(), reason='needs the harness, B04\'s reader and N3\'s arrival (train 4)')
+def test_real_core_frames_a_substation_named_by_link_and_its_map_link_comes_back(tmp_path):
+    """N3's TO-A5.md: a GridAtlas link that names a substation lands through PILOT.flyTo, framed by its voltage class,
+    from a map left at zoom 9; its "Map" is this module's address, with the node and the substation's name."""
+    url = '?latitude=53.575544&longitude=-1.089426&zoom=9&node=sub%3Athorpe-marsh-400&source_app=gridatlas'
+    script = tmp_path / 'sub.mjs'
+    script.write_text(SUB_MJS % {'harness': json.dumps(str(HARNESS)), 'url': json.dumps(url)})
+    r = subprocess.run([NODE, str(script)], capture_output=True, text=True, timeout=180, env=dict(os.environ, PILOT_THEME=str(THEME)))
+    assert r.returncode == 0, (r.stdout[-1500:], r.stderr[-2500:])
+    o = json.loads(r.stdout.strip().splitlines()[-1])
+    t = o['st']['target']
+    assert o['st']['on'] and t['framed'] and t['source'] == 'handoff' and t['kv'] == 400 and t['label'] == 'Thorpe Marsh 400 kV', o['st']
+    pose = o['st']['plan']['pose']
+    assert abs(o['st']['distance'] - pose['dist']) < 1 and abs(o['cam']['agl'] - pose['alt']) < 1, (o['st'], o['cam'])   # N3's pose, exactly
+    assert o['cam']['speed'] == 0 and o['flight'] is None and o['cam']['agl'] < 2000                                     # a hover, not 100 km up
+    assert math.hypot(o['site']['x'] - 195, o['site']['y'] - 422) <= 24, o['site']
+    d = dict(parse_qsl(urlsplit(o['map']).query))
+    assert d['node'] == 'sub:thorpe-marsh-400' and d['project'] == 'Thorpe Marsh 400 kV' and d['source_app'] == 'pilot'
+    m = ga_receive(o['map'], 390)
+    assert metres_between((m['lat'], m['lon']), THORPE_MARSH) < 1.0
     assert not o['problems'], o['problems']
