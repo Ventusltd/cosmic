@@ -131,7 +131,8 @@ def test_tap_opens_card_with_links_and_edges_draw(phone):
     assert card.locator('a[data-read][data-kind="report"]').get_attribute('href') == RAW + r['report']
     # edges: draw the same frame (paused, same camera, card open) with and without the selected run's arcs; the
     # pixels that differ and are blue (#66ccff / #00ffff over black) are the arcs
-    assert page.evaluate('KUIPER.arr.bout[%d].length' % i) == len([u for u in r['uses'] if u in {x['id'] for x in IX['runs']}])
+    out = set(page.evaluate('KUIPER.arr.bout[%d].map(j => KUIPER.D.files[j][0])' % i))
+    assert out and out >= {u for u in r['uses'] if u in {x['id'] for x in IX['runs']}} - {r['id']}
     snap = """() => { const c = document.getElementById('sky'); return c.getContext('2d').getImageData(0, 0, c.width, c.height).data; }"""
     page.evaluate("""(i) => { const A = KUIPER.arr; window.__keep = [A.bout[i].splice(0), A.bin[i].splice(0)]; KUIPER.redraw(); }""", i)
     page.wait_for_timeout(300)
