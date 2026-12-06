@@ -755,7 +755,7 @@ def test_b01_first_next_needs_only_the_graph(scratch, browser):
     t = pg.evaluate('window._t')
     assert t['start'] - t['graph'] < 1000, t
     assert pg.evaluate('window._s') == 'substation'
-    assert pg.evaluate('PILOT.graph.status.all') == 'loading'   # the full list is still pending: it was not waited for
+    assert pg.evaluate('PILOT.graph.status.all') in ('off', 'loading')   # the full list was not needed: never joined, never waited for
     assert not errs, errs
     ctx.close()
 
