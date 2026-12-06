@@ -19,7 +19,7 @@ import pytest
 
 HERE = Path(__file__).resolve().parent
 SHOTS = Path(os.environ.get('PILOT_SHOTS', '/tmp/vk/pilot200/shots'))
-RECEIVER = 'https://ventusltd.github.io/gridatlas/atlas/'
+RECEIVER = 'https://gridatlas.globalgrid2050.com/atlas/'   # GridAtlas on its own domain (DATA-1 link targets)
 # Search point for the mocked postcode: exactly representable, so the two tie fixtures are exactly equidistant.
 PC_LAT, PC_LON = 51.5, -0.125
 

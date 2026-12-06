@@ -249,6 +249,10 @@ const STRAIGHT_LINE_CAVEAT = P.geo.STRAIGHT_LINE_CAVEAT;   // grid-distance-math
   var BOX = { w: -11.0, s: 49.5, e: 3.0, n: 61.5 };
   var DAY = 864e5;
 
+  // GridAtlas on its own domain (DATA-1). Links: the vendored MAP contract above names the old address, so its output is
+  // rewritten here at the call site (PILOT.data.gaLink), never inside the verbatim block.
+  var GA_HOME = 'https://gridatlas.globalgrid2050.com/';
+  function gaLink(url) { if (!url) return url; if (P.data && P.data.gaLink) return P.data.gaLink(url); var o = RECEIVER.base_url.replace(/atlas\/$/, ''); return url.indexOf(o) === 0 ? GA_HOME + url.slice(o.length) : url; }
   function q(name) { try { return new URLSearchParams(location.search).get(name); } catch (e) { return null; } }
   function safeBase(v) {
     if (!v) return null;
@@ -259,7 +263,7 @@ const STRAIGHT_LINE_CAVEAT = P.geo.STRAIGHT_LINE_CAVEAT;   // grid-distance-math
     } catch (e) { return null; }
   }
   var LGB = safeBase(q('lgbase')) || RAW;
-  var GAB = safeBase(q('lgga')) || ((P.data && P.data.GA) || 'https://ventusltd.github.io/gridatlas/') + GA_REL;
+  var GAB = safeBase(q('lgga')) || ((P.data && P.data.GA) || GA_HOME) + GA_REL;
   var PNB = safeBase(q('lgpn')) ? safeBase(q('lgpn')) + '202608261927-atlas-solar-partition-v9-1-' : PN_RAW;
   var src = {
     feed: function () { return LGB + 'uk_lightning.geojson'; },
@@ -437,7 +441,7 @@ const STRAIGHT_LINE_CAVEAT = P.geo.STRAIGHT_LINE_CAVEAT;   // grid-distance-math
       .slice(0, SOLAR_LIMIT)
       .map(function (p) {
         // the Pipeline News MAP link format GridAtlas receives (buildAtlasV9DeepLink; '' when fail-closed)
-        var ga = buildAtlasV9DeepLink({ repd_ref: p.repd_ref, name: p.name, technology: p.technology, capacity_mw: p.capacity_mw, latitude: p.location.lat, longitude: p.location.lon });
+        var ga = gaLink(buildAtlasV9DeepLink({ repd_ref: p.repd_ref, name: p.name, technology: p.technology, capacity_mw: p.capacity_mw, latitude: p.location.lat, longitude: p.location.lon }));
         var pn = new URL(PN_SITE); pn.searchParams.set('technology', 'solar'); pn.searchParams.set('q', p.name);
         return Object.assign({}, p, { gridatlas_project_url: ga, pipelinenews_url: pn.href });
       });
@@ -678,7 +682,7 @@ const STRAIGHT_LINE_CAVEAT = P.geo.STRAIGHT_LINE_CAVEAT;   // grid-distance-math
     if (S.solar) h += solarHtml(R);
     else h += ' <button type="button" class="p-lightning-btn" data-p-lightning="solar">Nearby REPD solar + GridAtlas / Pipeline News links (8 files, 1.3 MB)</button>';
     h += '<p class="p-lightning-dim">' + esc(STRAIGHT_LINE_CAVEAT.distance) + ' ' + esc(STRAIGHT_LINE_CAVEAT.headroom) + '</p>';
-    h += '<p class="p-lightning-dim">Open in GridAtlas: <a href="https://ventusltd.github.io/gridatlas/atlas/" target="_blank" rel="noopener">GridAtlas</a> (switch on Lightning Flashes (Optical), 12M, tap the same cell). GridAtlas and Pipeline News deep links carry a REPD project (repd_ref, technology, latitude, longitude, zoom); neither format has a bearing parameter or a point-only form.</p>';
+    h += '<p class="p-lightning-dim">Open in GridAtlas: <a href="' + esc(gaLink(GA_HOME + 'atlas/')) + '" target="_blank" rel="noopener">GridAtlas</a> (switch on Lightning Flashes (Optical), 12M, tap the same cell). GridAtlas and Pipeline News deep links carry a REPD project (repd_ref, technology, latitude, longitude, zoom); neither format has a bearing parameter or a point-only form.</p>';
     h += provHtml();
     return h;
   }

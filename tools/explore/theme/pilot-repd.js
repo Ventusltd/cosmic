@@ -15,7 +15,7 @@
 
   // ---- S02 source
   var GEN = '202611132345', SCHEMA = 'gridatlas.browser-registry.v1', EXPECT = 11329;
-  var GA = (P.data && P.data.GA) || 'https://ventusltd.github.io/gridatlas/';
+  var GA = (P.data && P.data.GA) || 'https://gridatlas.globalgrid2050.com/';   // GridAtlas on its own domain (DATA-1)
   function safeSrc(search, href) {
     var m = /[?&]repdsrc=([^&#]+)/.exec(search || '');
     if (!m) return null;
@@ -462,4 +462,6 @@
     }, function () {});
     if (TEST) console.log('[repd] module ready; src', SRC);
   });
+  // DATA-1: the core "Grid data could not be loaded" Retry also retries a failed REPD register (same as this panel's Retry)
+  P.on('data:retry', function () { if (state === 'failed' && !P.offline) load().then(function () { ui.results(); ui.nearest(true); }, function () {}); });
 })();

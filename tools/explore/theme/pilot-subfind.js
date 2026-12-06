@@ -28,7 +28,11 @@
   var KV_COL = { 400: '#4080ff', 275: '#ff4d4d', 132: '#33e666', 66: '#ffab2e', 33: '#d9d9d9', u: '#8a93a3', ukpn: '#35e6bb' };
   var RADII = [5, 10, 25];
   var LIMIT = 20, NAMED_MAX = 8, UKPN_N = 200, UKPN_DEFAULT_KM = 10, RKEY = 'p-subfind-recent';
-  var RECEIVER = 'https://ventusltd.github.io/gridatlas/atlas/';
+  // Link receiver: GridAtlas on its own domain. The Pipeline News format names the old address (header); PILOT.data.gaLink
+  // rewrites any old-host link to the new host, and the default below is already the new host.
+  var GA_HOME = 'https://gridatlas.globalgrid2050.com/';
+  var RECEIVER = ((P.data && P.data.GA) || GA_HOME) + 'atlas/';
+  function gaLink(url) { return url && P.data && P.data.gaLink ? P.data.gaLink(url) : url; }
   var REL = 'atlas/releases/202608300453-atlas-v9/data/', SUBS_FILE = 'grid_substations.geojson';
   var SUBS_CREDIT = 'Substations: Data © OpenStreetMap contributors (ODbL), via GridAtlas atlas-v9';
   var LEAD = 'Screening only: straight-line distance, not a road or cable route, not a connection offer, not capacity.';
@@ -71,7 +75,7 @@
     u.searchParams.set('latitude', String(r.lat));
     u.searchParams.set('longitude', String(r.lon));
     u.searchParams.set('zoom', '12');
-    return u.href;
+    return gaLink(u.href);
   }
 
   // ---------------------------------------------------------------- data
@@ -80,7 +84,7 @@
     var m = /[?&]ga=([^&#]+)/.exec(location.search);
     if (m) { try { var u = new URL(decodeURIComponent(m[1]), location.href);
       if (/^https?:$/.test(u.protocol) && (u.origin === location.origin || /^(localhost|127\.0\.0\.1)$/.test(u.hostname))) return u.href.replace(/\/?$/, '/'); } catch (e) {} }
-    return ((P.data && P.data.GA) || 'https://ventusltd.github.io/gridatlas/') + REL;
+    return ((P.data && P.data.GA) || GA_HOME) + REL;
   }
   // Scope as the GridAtlas engine (and PILOTNAV M2 substation-finder.mjs MIN_KV): 33 kV and above. A site whose recorded
   // voltages are all below 32.5 kV is outside that scope and left out; a site with NO recorded voltage stays, as unknown.
@@ -451,6 +455,8 @@
   }
   P.on('subfind:search', function (d) { if (d && d.q) { if (ui.q) ui.q.value = d.q; openFind(); run(d.q); } });
   P.on('subfind:open', openFind);
+  // DATA-1: the core "Grid data could not be loaded" Retry: run the last search again if its substation list failed
+  P.on('data:retry', function () { gridP = null; if (S.gridErr && !S.busy) { if (S.origin) setOrigin(S.origin); else if (S.q) run(S.q); } });
   if (P.key) P.key('b', 'find substations', openFind, { owner: 'subfind', el: '[data-p-panel="subfind"], #p-tab-subfind' });
   if (P.ready) P.ready(start); else start();
 

@@ -163,7 +163,7 @@
   var TEST = /[?&]victest=1/.test(location.search);
 
   // ---- data source for the fallback (photon rule: streamed, lazy, once)
-  var GA = P.data && P.data.GA || 'https://ventusltd.github.io/gridatlas/';
+  var GA = P.data && P.data.GA || 'https://gridatlas.globalgrid2050.com/';   // GridAtlas on its own domain (DATA-1)
   (function () {   // ?ga= override for local tests: same origin or localhost only
     var m = location.search.match(/[?&]ga=([^&]+)/); if (!m) return;
     try { var u = new URL(decodeURIComponent(m[1]), location.href);

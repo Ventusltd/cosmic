@@ -585,6 +585,8 @@
   PILOT.closePanel = closePanel;
 
   // ---- data (W01-S19): memoised, de-duplicated fetches; offline mode never leaves this origin
+  // o.timeout covers the whole read. o.firstByte (optional) is a shorter deadline for the response headers only; once
+  // headers arrive the timer is re-armed with o.timeout for the body, so a slow but healthy link is never cut mid-file.
   var memo = {};
   function fetchAny(url, o, kind) {
     o = o || {}; var key = kind + ' ' + url, host, same;
@@ -592,10 +594,19 @@
     if (o.cache !== false && memo[key]) return memo[key];
     var p = new Promise(function (res, rej) {
       if (NO_NET && !same) { rej(new Error('offline: not fetching ' + host)); return; }
-      var ctl = W.AbortController ? new AbortController() : null;
-      var tm = setTimeout(function () { if (ctl) ctl.abort(); rej(new Error('timeout ' + host)); }, o.timeout || 20000);
-      fetch(url, ctl ? { signal: ctl.signal } : {}).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status + ' ' + host); return kind === 'json' ? r.json() : r.text(); })
-        .then(function (d) { clearTimeout(tm); res(d); }, function (e) { clearTimeout(tm); var m = (e && e.message) || 'fetch failed'; rej(m.indexOf(host) >= 0 ? e : new Error(m + ' ' + host)); });
+      var ctl = W.AbortController ? new AbortController() : null, why = null, total = o.timeout || 20000, fb = o.firstByte && o.firstByte < total ? o.firstByte : 0;
+      function fail(m, stage, status) { var e = new Error(m + ' ' + host); e.stage = stage; e.host = host; if (status) e.status = status; return e; }
+      function arm(ms, stage, text) { return setTimeout(function () { why = fail(text, stage); if (ctl) ctl.abort(); rej(why); }, ms); }
+      var tm = fb ? arm(fb, 'firstbyte', 'no answer in ' + Math.round(fb / 1000) + ' s') : arm(total, 'timeout', 'timeout');
+      fetch(url, ctl ? { signal: ctl.signal } : {}).then(function (r) {
+        if (fb) { clearTimeout(tm); tm = arm(total, 'timeout', 'timeout (body)'); }
+        if (!r.ok) throw fail('HTTP ' + r.status, 'http', r.status);
+        return kind === 'json' ? r.json() : r.text();
+      }).then(function (d) { clearTimeout(tm); res(d); }, function (e) {
+        clearTimeout(tm); if (why) return rej(why);
+        if (e && e.stage) return rej(e);
+        rej(fail((e && e.name === 'SyntaxError' ? 'unreadable data' : (e && e.message) || 'fetch failed'), e && e.name === 'SyntaxError' ? 'parse' : 'network'));
+      });
     });
     if (o.cache !== false) { memo[key] = p; p.catch(function () { if (memo[key] === p) delete memo[key]; }); }
     return p;
@@ -604,21 +615,94 @@
   // cross-origin redirect that browsers can refuse, so read from the new host and fall back to the old once.
   var GA_NEW = 'https://gridatlas.globalgrid2050.com/', GA_OLD = 'https://ventusltd.github.io/gridatlas/';
   function gaFix(url) { return String(url).indexOf(GA_OLD) === 0 ? GA_NEW + String(url).slice(GA_OLD.length) : url; }
-  // Order: new host (short wait), then the same file pinned on GitHub raw (CORS open), then the old host.
-  var GA_RAW = 'https://raw.githubusercontent.com/Ventusltd/gridatlas/main/';
+  // Order: new host, then the same files pinned on GitHub raw (CORS open, text/plain, rate-limited per address), then
+  // the old host. The raw copy is pinned to gridatlas@98b5004c, which holds atlas/releases/202608300453-atlas-v9 and
+  // data/repd_browser_registry_202611132345.json byte-identical to main (releases are immutable).
+  var GA_RAW = 'https://raw.githubusercontent.com/Ventusltd/gridatlas/98b5004c5eda9f2ed915fb6fca4b9bbcaa426ca5/';
+  var GA_HOSTS = [GA_NEW, GA_RAW, GA_OLD];
+  var GA_FIRST_BYTE = 6000, GA_SKIP_MS = 60000;
+  // Session memory (this page only, never stored): a host that failed is skipped for 60 s, so later files go straight to
+  // the host that works; after 60 s the earlier host is asked again, so a recovered primary comes back without a reload.
+  var gaSkip = {}, gaClock = function () { return Date.now(); };
+  function gaOrder() {
+    var now = gaClock(), hs = GA_HOSTS.filter(function (h) { return !(gaSkip[h] > now); });
+    return hs.length ? hs : GA_HOSTS.slice();
+  }
+  function hostName(b) { return b === GA_RAW ? 'raw.githubusercontent.com (pinned copy)' : b === GA_OLD ? 'ventusltd.github.io (old address)' : 'gridatlas.globalgrid2050.com'; }
   function fetchGA(url, o, kind) {
     var u = gaFix(url);
     if (String(u).indexOf(GA_NEW) !== 0) return fetchAny(u, o, kind);
-    var rest = String(u).slice(GA_NEW.length), first = {}, k;
-    for (k in (o || {})) first[k] = o[k];
-    first.timeout = Math.min((o && o.timeout) || 20000, 8000);
-    return fetchAny(u, first, kind)
-      .catch(function () { return fetchAny(GA_RAW + rest, o, kind); })
-      .catch(function () { return fetchAny(GA_OLD + rest, o, kind); });
+    var rest = String(u).slice(GA_NEW.length), opt = {}, k, tried = [], hs = gaOrder();
+    for (k in (o || {})) opt[k] = o[k];
+    opt.firstByte = GA_FIRST_BYTE;                          // headers deadline per host; the body keeps the caller's timeout
+    function via(i) {
+      var base = hs[i];
+      return fetchAny(base + rest, opt, kind).then(function (d) { delete gaSkip[base]; gaServed(base, base + rest); return d; }, function (e) {
+        var why = (e && e.message) || 'failed';
+        tried.push({ host: base, name: hostName(base), why: why, stage: e && e.stage || null });
+        if (!NO_NET && !(e && e.stage === 'http' && e.status === 404) && !(e && e.stage === 'parse')) gaSkip[base] = gaClock() + GA_SKIP_MS;
+        if (NO_NET) throw e;                                  // offline mode: one plain 'offline' answer, no host walk
+        if (i + 1 < hs.length) return via(i + 1);
+        var all = new Error('GridAtlas data unreachable: ' + tried.map(function (t) { return t.why; }).join('; '));
+        all.tried = tried; all.stage = NO_NET ? 'offline' : 'all'; throw all;
+      });
+    }
+    return via(0).catch(function (e) { gaFailed(u, e, tried); throw e; });
   }
-  PILOT.data = { GA: GA_NEW, GA_FALLBACK: GA_OLD,
+  // DATA-1 (WP03): which host served, an honest message when every host failed, and one Retry for all layers.
+  var gaSt = { state: 'idle', host: null, url: null, error: null, tried: [], failures: 0 };
+  var FAIL_TEXT = 'Grid data could not be loaded (host unreachable). Lines and substations are unknown, not absent.';
+  function gaServed(base, url) {
+    var was = gaSt.state === 'ok' ? gaSt.host : null;
+    gaSt.state = 'ok'; gaSt.host = base; gaSt.url = url; gaSt.error = null; failBox(false);
+    if (was !== base) PILOT.emit('data:host', { host: base, name: hostName(base), url: url, hosts: GA_HOSTS.slice() });
+  }
+  function gaFailed(url, e, tried) {
+    if (NO_NET) { gaSt.state = 'offline'; return; }   // offline mode never leaves this origin: not a host failure
+    gaSt.failures++;
+    if (gaSt.state === 'ok') return;                   // another file already came through: per-layer notes cover this one
+    gaSt.state = 'failed'; gaSt.url = url; gaSt.error = (e && e.message) || 'failed'; gaSt.tried = tried.slice();
+    failBox(true);
+    PILOT.emit('data:fail', { url: url, error: gaSt.error, tried: tried.slice(), message: FAIL_TEXT });
+  }
+  // The box sits just under the HUD strip (never over it), at the top, clear of the crosshair.
+  function placeBox(b) {
+    var h = document.getElementById('hud'), r = h && !h.hidden ? h.getBoundingClientRect() : null;
+    b.style.top = Math.max(8, Math.round(r && r.height ? r.bottom + 6 : 8)) + 'px';
+  }
+  function failBox(show) {
+    var b = document.getElementById('p-datafail');
+    if (!show) { if (b) b.hidden = true; return; }
+    if (!b) {
+      b = document.createElement('div'); b.id = 'p-datafail'; b.setAttribute('role', 'alert');
+      b.style.cssText = 'position:fixed;left:8px;right:8px;top:8px;z-index:60;max-width:560px;margin:0 auto;' +
+        'display:flex;gap:8px;align-items:center;padding:6px 8px;border-radius:8px;background:rgba(20,12,8,.92);color:#ffd9a8;' +
+        'border:1px solid #c77a2a;font:600 13px/1.3 system-ui,sans-serif;pointer-events:auto';
+      b.innerHTML = '<span style="flex:1;min-width:0"><span class="p-datafail-text"></span>' +
+        '<small class="p-datafail-why" style="display:block;font-weight:400;font-size:11px;opacity:.85;overflow-wrap:anywhere"></small></span>' +
+        '<button type="button" class="p-datafail-retry" ' +
+        'style="min-width:64px;min-height:44px;border-radius:6px;border:1px solid #c77a2a;background:#2a1a0e;color:#ffd9a8;font:inherit;cursor:pointer">Retry</button>';
+      b.querySelector('.p-datafail-text').textContent = FAIL_TEXT;
+      b.querySelector('.p-datafail-retry').addEventListener('click', function () { PILOT.data.retry(); });
+      document.body.appendChild(b);
+      W.addEventListener('resize', function () { if (!b.hidden) placeBox(b); });
+      var hud = document.getElementById('hud');
+      if (hud && W.ResizeObserver) new ResizeObserver(function () { if (!b.hidden) placeBox(b); }).observe(hud);
+    }
+    b.querySelector('.p-datafail-why').textContent = gaSt.tried.map(function (t) { return t.why; }).join(' · ');
+    b.hidden = false; placeBox(b);
+  }
+  PILOT.data = { GA: GA_NEW, GA_FALLBACK: GA_OLD, GA_RAW: GA_RAW, GA_HOSTS: GA_HOSTS, FAIL_TEXT: FAIL_TEXT,
+    FIRST_BYTE_MS: GA_FIRST_BYTE, SKIP_MS: GA_SKIP_MS,
     fetchJSON: function (url, o) { return fetchGA(url, o, 'json'); },
-    fetchText: function (url, o) { return fetchGA(url, o, 'text'); } };
+    fetchText: function (url, o) { return fetchGA(url, o, 'text'); },
+    // link targets: an old-host GridAtlas address becomes the new host (data reads keep the host order)
+    gaLink: function (url) { return url ? gaFix(url) : url; },
+    status: function () { return { state: gaSt.state, host: gaSt.host, name: gaSt.host ? hostName(gaSt.host) : null, url: gaSt.url, error: gaSt.error,
+      tried: gaSt.tried.slice(), failures: gaSt.failures, hosts: GA_HOSTS.slice(), order: gaOrder(), offline: NO_NET }; },
+    // Retry: forget the failure and the skipped hosts (failed fetches are already out of the memo), ask every layer to load again
+    retry: function () { gaSt.state = 'idle'; gaSt.error = null; gaSt.tried = []; gaSkip = {}; failBox(false); PILOT.emit('data:retry', {}); },
+    _clock: function (fn) { gaClock = typeof fn === 'function' ? fn : function () { return Date.now(); }; } };   // test hook
 
   // ---- URL hash state (keeps every module's keys)
   function hashPairs() { return location.hash.replace(/^#/, '').split('&').filter(Boolean).map(function (kv) { var i = kv.indexOf('='); return i < 0 ? [kv, ''] : [kv.slice(0, i), kv.slice(i + 1)]; }); }
