@@ -462,7 +462,7 @@ def main(argv=None):
     ap.add_argument('--graph', required=True)
     ap.add_argument('--site', required=True, help='explore-code folder')
     ap.add_argument('--out', help='kuiper folder (default <site>/kuiper)')
-    ap.add_argument('--base', default=os.environ.get('EXPLORE_BASE', 'https://ventusltd.github.io/cosmic/explore-code/'),
+    ap.add_argument('--base', default=os.environ.get('EXPLORE_BASE', 'https://code.globalgrid2050.com/explore-code/'),
                     help='explore-code URL for the llms.txt Kuiper block')
     a = ap.parse_args(argv)
     out = a.out or os.path.join(a.site, 'kuiper')

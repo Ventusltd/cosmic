@@ -525,7 +525,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     ap.add_argument('--src', required=True, help='folder with one clone per public repository')
     ap.add_argument('--out', required=True, help='the explore-code output folder, e.g. _site/explore-code')
-    ap.add_argument('--base', default=os.environ.get('EXPLORE_BASE', 'https://ventusltd.github.io/cosmic/explore-code/'))
+    ap.add_argument('--base', default=os.environ.get('EXPLORE_BASE', 'https://code.globalgrid2050.com/explore-code/'))
     ap.add_argument('--kuiper-tools', default='')
     ap.add_argument('--report', default='SHIP-REPORT.md', help='report path (a .json twin is written beside it)')
     ap.add_argument('--artifact', default='', help='folder measured by the size budget (default --out; CI: _site)')

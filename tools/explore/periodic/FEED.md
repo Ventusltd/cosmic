@@ -31,7 +31,7 @@ Standalone (post-build, after `build.py` and the MAPPER/PHYSICIST steps):
     python tools/explore/periodic/furnace/run.py ...                                   # CRUCIBLE-31 (optional)
     python tools/explore/periodic/feed.py --site _site/explore-code \
         --periodic /tmp/periodic/periodic.json --props /tmp/periodic/props.json \
-        [--furnace <dir with gallery index.html>] [--base https://ventusltd.github.io/cosmic/explore-code/]
+        [--furnace <dir with gallery index.html>] [--base https://code.globalgrid2050.com/explore-code/]
 
 As an extra in `extras.py` (slug `periodic`), use your `EXTRAS` format. `--out` is a directory, as your interface expects:
 

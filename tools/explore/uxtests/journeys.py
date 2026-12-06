@@ -28,7 +28,7 @@ from playwright.sync_api import sync_playwright, TimeoutError as PWTimeout
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 LIVE_HOME_ROOT = os.environ.get('LIVE_HOME_ROOT', '/tmp/vk/9/mirror/hp')          # globalgrid2050-homepage @ pinned commit
-LIVE_EXPLORE_ROOT = os.environ.get('LIVE_EXPLORE_ROOT', '/tmp/site7/explore-code')  # stand-in for ventusltd.github.io/cosmic/explore-code
+LIVE_EXPLORE_ROOT = os.environ.get('LIVE_EXPLORE_ROOT', '/tmp/site7/explore-code')  # stand-in for code.globalgrid2050.com/explore-code
 DUCKDB_ESM = '/tmp/vk/9/duckdb/duckdb-esm.mjs'
 DUCKDB_DIST = '/tmp/vk/9/duckdb/node_modules/@duckdb/duckdb-wasm/dist'
 
@@ -81,7 +81,7 @@ def serve(root):
 LIVE_MAP = [
     ('https://globalgrid2050.com/', LIVE_HOME_ROOT),
     ('https://www.globalgrid2050.com/', LIVE_HOME_ROOT),
-    ('https://ventusltd.github.io/cosmic/explore-code/', LIVE_EXPLORE_ROOT),
+    ('https://code.globalgrid2050.com/explore-code/', LIVE_EXPLORE_ROOT),
     ('https://code.globalgrid2050.com/explore-code/', LIVE_EXPLORE_ROOT),
 ]
 
@@ -501,7 +501,7 @@ def run(out, only, vps):
                 t0 = time.time()
                 try:
                     if tname == 'live':
-                        explore_journey(w, 'https://ventusltd.github.io/cosmic/explore-code/', homepage='https://globalgrid2050.com/')
+                        explore_journey(w, 'https://code.globalgrid2050.com/explore-code/', homepage='https://globalgrid2050.com/')
                     elif kind == 'explore':
                         explore_journey(w, start.rsplit('/', 1)[0] + '/')
                     else:

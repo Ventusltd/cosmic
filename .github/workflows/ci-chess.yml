@@ -44,7 +44,7 @@ jobs:
         continue-on-error: true
         run: |
           mkdir -p ci-out
-          curl -fsSL --retry 2 "${EXPLORE_BASE:-https://ventusltd.github.io/cosmic/explore-code/}build_graph.json" -o ci-out/build_graph.json \
+          curl -fsSL --retry 2 "${EXPLORE_BASE:-https://code.globalgrid2050.com/explore-code/}build_graph.json" -o ci-out/build_graph.json \
             || { echo "::warning::deployed build_graph.json not reachable; base falls back to the push's before commit"; rm -f ci-out/build_graph.json; }
 
       - name: New-code hunter (advisory)

@@ -252,7 +252,7 @@ def graph_from_parquet(data_dir):
               [t for t in TOPIC_TITLES if t in tcount] + sorted(t for t in tcount if t not in TOPIC_TITLES)]
     return {
         'schema': 'explore-build-graph-v1', 'cut': secs[0]['cut'] if secs else '',
-        'base': 'https://ventusltd.github.io/cosmic/explore-code/',
+        'base': 'https://code.globalgrid2050.com/explore-code/',
         'topics': topics,
         'repos': [{'repo': r, 'commit': c, 'license': '', 'license_file': None, 'citation': False,
                    'readme_summary': ''} for r, c in sorted(repo_commit.items())],

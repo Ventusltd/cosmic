@@ -218,7 +218,7 @@ const STRAIGHT_LINE_CAVEAT = P.geo.STRAIGHT_LINE_CAVEAT;   // grid-distance-math
 /* ==== END GENERATED ENGINE BLOCK ==== */
 
   /* ---------- provenance: every engine function used, tied to the estate's tools ---------- */
-  var EC = 'https://ventusltd.github.io/cosmic/explore-code/s/';
+  var EC = 'https://code.globalgrid2050.com/explore-code/s/';
   var VGE = 'Ventusltd/ventus-grid-engine@ad566356a44e', GAc = 'Ventusltd/gridatlas@f944f8dcbc09';
   var PROV = [
     { fn: 'distanceKm', what: 'straight-line distance (haversine, R 6378.137 km)', src: VGE + ' engine/v9-geodesy.js L29-47', sec: '0718', vedic: 'MEASURE', gg: 'GG2050-VEDIC-000001', spider: '36ba3e77237b67ee' },

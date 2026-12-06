@@ -8,7 +8,7 @@ both scripts and their tests together. Compact JSON (no indentation), UTF-8.
 {
   "schema": "explore-build-graph-v1",
   "cut": "2026-12-05T01:36:02+00:00",
-  "base": "https://ventusltd.github.io/cosmic/explore-code/",
+  "base": "https://code.globalgrid2050.com/explore-code/",
   "topics":   [{"id": "cables", "title": "Cables and conductors", "sections": 39}],
   "repos":    [{"repo": "gridatlas", "commit": "<40 hex>", "license": "AGPL-3.0" | "MIT" | ... | "none found",
                 "license_file": "LICENSE" | null, "citation": true | false,

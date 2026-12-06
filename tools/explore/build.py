@@ -1556,7 +1556,8 @@ class Resolver:
         for i, f in enumerate(files):
             self.listing[f['repo']].append((f['path'], i))
         self.repos = {r.lower(): r for r in metas}
-        self.hosts = {'globalgrid2050.com': 'globalgrid2050', 'www.globalgrid2050.com': 'globalgrid2050'}
+        # cosmic is served on its own domain (Pages custom domain, set in repo settings; no CNAME file in the repo)
+        self.hosts = {'globalgrid2050.com': 'globalgrid2050', 'www.globalgrid2050.com': 'globalgrid2050', 'code.globalgrid2050.com': 'cosmic'}
         for r, m in metas.items():
             if m.get('cname'):
                 self.hosts[m['cname'].lower()] = r
@@ -3752,7 +3753,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     ap.add_argument('--src', required=True, help='folder with one clone per public repository')
     ap.add_argument('--out', required=True)
-    ap.add_argument('--base', default='https://ventusltd.github.io/cosmic/explore-code/')
+    ap.add_argument('--base', default='https://code.globalgrid2050.com/explore-code/')
     ap.add_argument('--min', type=int, default=350)
     ap.add_argument('--max', type=int, default=700)
     ap.add_argument('--kuiper-tools', default='', help='kuiper-belt/tools, for the non-public digest check')

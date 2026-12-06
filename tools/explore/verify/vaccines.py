@@ -387,7 +387,7 @@ class Output:
                 g = self.json(f)
                 if isinstance(g, dict) and g.get('base'):
                     return g['base']
-        return 'https://ventusltd.github.io/cosmic/explore-code/'
+        return 'https://code.globalgrid2050.com/explore-code/'
 
     def fingerprint(self):
         h = hashlib.sha256()
