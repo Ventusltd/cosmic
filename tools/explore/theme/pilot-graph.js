@@ -15,12 +15,13 @@
                            UNKNOWN (no link inferred: never "not connected"), for an unknown id, or before load.
                            Never [] (CONTRACT: [] would claim "known to have none")
      record(id)            CONTRACT 3.2 node record {id:nid, name, kind, kv, lat, lon, neighbours:[nid]|null, source}
-     byId(nid), byName(q)  CONTRACT 3.1 resolve hooks (records; byName returns up to 10)
+     byId(nid), byName(q)  CONTRACT 3.1 resolve hooks (records; byName returns every equal name, else up to 10)
      nearest(lat, lon, o)  {node, km} (o.n > 1: array); o.graph: only nodes with inferred links; o.kv: minimum class
      path(a, b, o)         shortest route by mapped line length: {ids, nodes, coords:[[lat,lon]...], km, hops, kv:[...]}
                            or null (graph.why says why). a/b: node id, node record or {lat, lon} (snapped to the
                            nearest graph node). o.kv: use only edges of at least this class (e.g. 275).
-     find(q, n)            nodes whose name contains q (case-insensitive), named nodes first; all 5,800 after the join
+     find(q, n)            named nodes matched as typed (apostrophes dropped; each query word starts a word of the name),
+                           ranked equal, equal without a trailing 'substation', prefix, then the rest; all 5,800 after the join
      nidFor(lat, lon, name) contract id of the GridAtlas substation at that point (within 1 m; name breaks ties), or
      nidFor(row)           by row.ix (GridAtlas feature index, as pilot-subfind.js rows carry); null until the full list
                            is joined (status.all 'ready'), and null when no or several substations match (never a guess)
@@ -85,7 +86,7 @@
     return 'sub:' + sl + (r.kv ? '-' + r.kv : '') + (clash[n] ? '~' + n : '');
   }
   function addNode(rec) {
-    var i = G.nodes.length; rec.i = i; rec.nid = nidOf(rec); G.nodes.push(rec);
+    var i = G.nodes.length; rec.i = i; rec.nid = nidOf(rec); rec.key = rec.name ? typedKey(rec.name) : ''; G.nodes.push(rec);
     byId[rec.id] = rec; if (!byId[rec.nid]) byId[rec.nid] = rec;
     adj[i] = adj[i] || []; addIdx(i); return rec;
   }
@@ -227,16 +228,33 @@
              km: dist[B.i], hops: seq.length - 1, kv: kvs };
   };
 
-  G.find = function (q, n) {
-    q = String(q == null ? '' : q).trim().toLowerCase(); if (!q) return [];
-    var hits = G.nodes.filter(function (x) { return x.name && x.name.toLowerCase().indexOf(q) >= 0; });
-    hits.sort(function (a, b) {
-      var la = a.name.toLowerCase(), lb = b.name.toLowerCase();
-      var sa = la === q ? 0 : la.indexOf(q) === 0 ? 1 : 2, sb = lb === q ? 0 : lb.indexOf(q) === 0 ? 1 : 2;
-      return sa - sb || (adj[b.i].length ? 1 : 0) - (adj[a.i].length ? 1 : 0) || (b.kv || 0) - (a.kv || 0) || a.name.length - b.name.length;
+  // Names as people type them on a phone (review R1 item 2): apostrophes dropped (St John's -> st johns), every other
+  // punctuation run is a word break, and each query word must START a word of the name, in any order.
+  // Rank: 0 key equal, 1 equal once a trailing "substation" is dropped (from either side), 2 key starts with the query,
+  // 3 every word matched elsewhere; then connected first, higher class, shorter name (the earlier order).
+  function typedKey(s) { return slug(String(s == null ? '' : s).replace(/['\u2019\u2018`]/g, '')).replace(/-/g, ' '); }
+  function bare(k) { return k.replace(/(^| )substation$/, '').trim(); }
+  function ranked(q) {
+    var k = typedKey(q); if (!k) return [];
+    var words = k.split(' '), kb = bare(k), out = [];
+    G.nodes.forEach(function (x) {
+      if (!x.name) return;
+      var key = x.key || '', kw = key.split(' ');
+      for (var i = 0; i < words.length; i++) {
+        var w = words[i], hit = false;
+        for (var j = 0; j < kw.length; j++) if (kw[j].indexOf(w) === 0) { hit = true; break; }
+        if (!hit) return;
+      }
+      var r = key === k ? 0 : (kb && bare(key) === kb) ? 1 : key.indexOf(k) === 0 ? 2 : 3;
+      out.push({ n: x, r: r });
     });
-    return hits.slice(0, n || 10);
-  };
+    out.sort(function (a, b) {
+      return a.r - b.r || (adj[b.n.i].length ? 1 : 0) - (adj[a.n.i].length ? 1 : 0) || (b.n.kv || 0) - (a.n.kv || 0) || a.n.name.length - b.n.name.length || a.n.i - b.n.i;
+    });
+    return out;
+  }
+  G.typedKey = typedKey;
+  G.find = function (q, n) { return ranked(q).slice(0, n || 10).map(function (h) { return h.n; }); };
 
   G.record = function (id) {
     var n = G.get(id); if (!n) return null;
@@ -278,7 +296,12 @@
     return { substations: subs, connected: conn, unconnected: subs != null && conn != null ? subs - conn : null, all: st };
   };
   G.byId = function (nid) { return G.ready ? G.record(nid) : null; };
-  G.byName = function (q) { return G.find(q, 10).map(function (n) { return G.record(n); }); };
+  // byName: names equal under rank 0 or 1 win outright: one such hit resolves ("Kemsley" -> "Kemsley Substation"),
+  // several stay AMBIGUOUS with all of them (a name shared by several sites is true ambiguity). Otherwise up to 10.
+  G.byName = function (q) {
+    var h = ranked(q), eq = h.filter(function (x) { return x.r <= 1; });
+    return (eq.length ? eq : h.slice(0, 10)).map(function (x) { return G.record(x.n); });
+  };
 
   P.graph = G;
 })();

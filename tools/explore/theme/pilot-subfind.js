@@ -45,7 +45,10 @@
     if (P.estate && P.estate.voltagesKv) return P.estate.voltagesKv({ voltage: raw });
     return [];   // without the engine's parser the voltage is unknown, not guessed
   }
+  // names as people type them (review R1 item 2): an apostrophe is dropped, not turned into a word break, so
+  // "bishops stortford" finds "Bishop's Stortford"; the engine's normaliser (vendored verbatim) does the rest
   function norm(s) {
+    s = String(s == null ? '' : s).replace(/['\u2019\u2018`]/g, '');
     if (P.estate && P.estate.nearest) return P.estate.nearest.normalise(s);
     return String(s || '').toUpperCase().replace(/[^A-Z0-9 ]/g, ' ').split(/\s+/).filter(Boolean).join(' ');
   }
@@ -135,7 +138,7 @@
   }
 
   // ---------------------------------------------------------------- state
-  var S = { q: '', serial: 0, busy: false, origin: null, alts: [], named: null, namedErr: '', grid: null, gridErr: '', ukpn: null,
+  var S = { q: '', near: false, serial: 0, busy: false, origin: null, alts: [], named: null, namedErr: '', grid: null, gridErr: '', ukpn: null,
             kv: {}, ukpnOn: false, rKm: 0, msg: '', msgKind: '', rows: [], hidden: 0 };
   function recent() { try { var a = JSON.parse(localStorage.getItem(RKEY) || '[]'); return Array.isArray(a) ? a.filter(function (r) { return r && typeof r.q === 'string'; }).slice(0, 8) : []; } catch (e) { return []; } }
   function remember(r) {
@@ -198,7 +201,7 @@
     text = String(text == null ? '' : text).trim().replace(/\s+/g, ' ');
     var my = ++S.serial;
     if (P.setLayerVisible) P.setLayerVisible('subfind', false);
-    S.q = text; S.named = null; S.namedFrom = ''; S.namedErr = ''; S.alts = []; S.origin = null; S.grid = null; S.gridErr = ''; S.ukpn = null; S.rows = []; S.total = 0;
+    S.q = text; S.near = false; S.named = null; S.namedFrom = ''; S.namedErr = ''; S.alts = []; S.origin = null; S.grid = null; S.gridErr = ''; S.ukpn = null; S.rows = []; S.total = 0;
     if (text.length < 2) { S.busy = false; setMsg('Type a postcode, town, place or substation name.', 'info'); render(); return Promise.resolve(); }
     S.busy = true; setMsg('Searching for “' + text + '”…', 'busy'); render();
     if (P.hash) try { P.hash('subfind', text); } catch (e) {}
@@ -243,8 +246,24 @@
       render(); publish();
     });
   }
+  // SUBS opens here (review R2 item 1, flight report F03): the nearest list round the current view, with no typed
+  // search behind it: no geocode, no recent entry, no hash write, and nothing put in the search box.
+  function near() {
+    var my = ++S.serial;
+    S.q = ''; S.near = true; S.named = null; S.namedFrom = ''; S.namedErr = ''; S.alts = []; S.origin = null; S.grid = null; S.gridErr = ''; S.ukpn = null; S.rows = []; S.total = 0;
+    if (ui.q) ui.q.value = '';
+    var c = P.camLL ? P.camLL() : null;
+    if (!c || !okLL(+c.lat, +c.lon)) {
+      S.busy = false; if (P.setLayerVisible) P.setLayerVisible('subfind', false);
+      setMsg('Current view: position unknown, so the nearest substations are unknown (not none). Search by name or place below.', 'none');
+      render(); publish(); return Promise.resolve();
+    }
+    setMsg('', '');
+    return setOrigin({ lat: +c.lat, lon: +c.lon, label: 'Current view' }, { serial: my });
+  }
+  function originName() { return S.near ? 'the current view' : S.origin ? S.origin.label : ''; }
   function publish() {
-    P.emit('subfind:results', { q: S.q, origin: S.origin, state: S.msgKind || (S.gridErr ? 'error' : 'ok'), total: S.total || 0,
+    P.emit('subfind:results', { q: S.q, near: S.near, origin: S.origin, state: S.msgKind || (S.gridErr ? 'error' : 'ok'), total: S.total || 0,
       rows: S.rows.map(function (r) { return { kind: r.kind, name: r.name, kv: r.kvs, operator: r.operator, lat: r.lat, lon: r.lon, m: r.m, brg: r.brg, id: r.id }; }) });
   }
 
@@ -272,33 +291,54 @@
     return P.flyTo(o.lat, o.lon, { label: o.label, source: 'subfind', fast: 'auto', dist: 1500, alt: 700 }).catch(function () {});
   }
   function cardHtml(r) {
-    var o = S.origin, rel = o && r.m != null ? fmtD(r.m) + ' ' + compass(r.brg) + ' (' + Math.round(r.brg) + '°) from ' + esc(o.label) : '';
+    var o = S.origin, rel = o && r.m != null ? fmtD(r.m) + ' ' + compass(r.brg) + ' (' + Math.round(r.brg) + '°) from ' + esc(originName()) : '';
     var link = atlasLink(r);
     return '<p class="p-subfind-cmeta">' + esc(r.kind === 'ukpn' ? r.kvLabel : kvText(r.kvs)) + (r.operator ? ' · ' + esc(r.operator) : ' · operator not mapped') + '</p>' +
       (rel ? '<p class="p-subfind-cmeta">' + rel + ' (straight line)</p>' : '') +
       (link ? '<p><a class="p-subfind-link" href="' + esc(link) + '" target="_blank" rel="noopener">Open in GridAtlas</a></p>' : '') +
+      // phones: the one-line result row only flies, so "Route there" lives on this card (review R2 item 1)
+      (phone() && r.id ? '<p><button type="button" class="pbtn" data-p-subfind-route="' + esc(r.id) + '" aria-label="Route there by straight air legs: ' + esc(r.name) + '">Route there</button></p>' : '') +
       '<p class="p-subfind-cav">' + esc(LEAD) + '</p>';
   }
 
   // ---------------------------------------------------------------- UI
   var body = null, ui = {};
+  // Order (flight report F03, review R2 item 1): results first, then the filters, then the search field. On phones the
+  // radius chips and the hint fold behind one "Filter" chip once a list is showing.
   function panelHtml() {
-    return '<form class="p-subfind-form" role="search" autocomplete="off">' +
+    return '<p class="p-subfind-status" role="status" aria-live="polite"></p>' +
+      '<div class="p-subfind-out"></div>' +
+      '<div class="p-subfind-chips" role="group" aria-label="Filter by voltage or network">' +
+      KV.map(function (k, i) { return '<button type="button" class="p-subfind-chip" data-p-subfind-kv="' + k + '" aria-pressed="false" aria-label="' + k + ' kV"><i style="background:' + KV_COL[k] + '"></i>' + k + (i === KV.length - 1 ? ' kV' : '') + '</button>'; }).join('') +
+      '<button type="button" class="p-subfind-chip" data-p-subfind-ukpn aria-pressed="false" aria-label="UKPN secondary substations"><i style="background:' + KV_COL.ukpn + '"></i>UKPN<span class="p-subfind-wide"> secondaries</span></button>' +
+      '<button type="button" class="p-subfind-chip p-subfind-filt" data-p-subfind-act="filters" aria-expanded="false" aria-controls="p-subfind-more" hidden>Filter</button></div>' +
+      '<div class="p-subfind-fold" id="p-subfind-more">' +
+      '<div class="p-subfind-chips" role="group" aria-label="Filter by straight-line distance">' +
+      RADII.map(function (r) { return '<button type="button" class="p-subfind-chip" data-p-subfind-r="' + r + '" aria-pressed="false" aria-label="within ' + r + ' km"><span class="p-subfind-wide">within </span>' + r + ' km</button>'; }).join('') + '</div>' +
+      '<p id="p-subfind-hint" class="p-subfind-dim">e.g. SW1A 1AA · Peterborough · Walpole · TL 2 9</p></div>' +
+      '<div class="p-subfind-extras"></div>' +
+      '<form class="p-subfind-form" role="search" autocomplete="off">' +
       '<label class="p-subfind-sr" for="p-subfind-q">Find substations by postcode, town, place or substation name</label>' +
       '<div class="p-subfind-bar"><input id="p-subfind-q" class="p-subfind-q" type="search" enterkeyhint="search" spellcheck="false" autocapitalize="characters" ' +
       'placeholder="Postcode, town or substation" aria-describedby="p-subfind-hint">' +
-      '<button type="submit" class="pbtn p-subfind-go">Find</button></div>' +
-      '<p id="p-subfind-hint" class="p-subfind-dim">e.g. SW1A 1AA · Peterborough · Walpole · TL 2 9</p></form>' +
-      '<div class="p-subfind-chips" role="group" aria-label="Filter by voltage or network">' +
-      KV.map(function (k, i) { return '<button type="button" class="p-subfind-chip" data-p-subfind-kv="' + k + '" aria-pressed="false" aria-label="' + k + ' kV"><i style="background:' + KV_COL[k] + '"></i>' + k + (i === KV.length - 1 ? ' kV' : '') + '</button>'; }).join('') +
-      '<button type="button" class="p-subfind-chip" data-p-subfind-ukpn aria-pressed="false" aria-label="UKPN secondary substations"><i style="background:' + KV_COL.ukpn + '"></i>UKPN<span class="p-subfind-wide"> secondaries</span></button></div>' +
-      '<div class="p-subfind-chips" role="group" aria-label="Filter by straight-line distance">' +
-      RADII.map(function (r) { return '<button type="button" class="p-subfind-chip" data-p-subfind-r="' + r + '" aria-pressed="false" aria-label="within ' + r + ' km"><span class="p-subfind-wide">within </span>' + r + ' km</button>'; }).join('') + '</div>' +
-      '<p class="p-subfind-status" role="status" aria-live="polite"></p>' +
-      '<div class="p-subfind-out"></div>' +
+      '<button type="submit" class="pbtn p-subfind-go">Find</button></div></form>' +
       '<div class="p-subfind-recent"></div>' +
       '<p class="p-subfind-cav p-subfind-foot"></p>';
   }
+  // phones: one line per result (rank dot, name, top kV or "kV unknown", distance and compass point), 48 px tall, and
+  // the whole row is the Fly button. Route there and Open in GridAtlas are on the card that opens on arrival.
+  function rowHtml1(r, i) {
+    var col = KV_COL[r.lv] || KV_COL.u, unk = r.kind === 'ukpn' ? !r.raw : !r.kvs.length;
+    var kv = unk ? 'kV unknown' : r.kind === 'ukpn' ? r.kvLabel : kvText(r.kvs.slice(0, 1));
+    var d = r.m != null ? fmtD(r.m) : '', b = r.m != null ? compass(r.brg) : '';
+    return '<li class="p-subfind-row p-subfind-row1" data-p-subfind-id="' + esc(r.id) + '">' +
+      '<button type="button" class="p-subfind-rowfly" data-p-subfind-act="fly" aria-label="Fly to ' + esc(r.name) + ', ' + esc(kv) + (d ? ', ' + esc(d) + ' ' + esc(b) + ' (straight line)' : '') + '">' +
+      '<span class="p-subfind-rank" style="border-color:' + col + '">' + (i + 1) + '</span><span class="p-subfind-name">' + esc(r.name) + '</span>' +
+      '<span class="p-subfind-kv' + (unk ? ' p-subfind-unk' : '') + '">' + esc(kv) + '</span>' +
+      (r.tie ? '<span class="p-subfind-tie" title="Same straight-line distance as the next or previous row">tie</span>' : '') +
+      (d ? '<b class="p-subfind-d">' + d + '</b><span class="p-subfind-brg">' + b + '</span>' : '') + '</button></li>';
+  }
+  function rowFor(r, i) { return phone() ? rowHtml1(r, i) : rowHtml(r, i); }
   function rowHtml(r, i) {
     var col = KV_COL[r.lv] || KV_COL.u, link = atlasLink(r);
     var kv = r.kind === 'ukpn' ? r.kvLabel : kvText(r.kvs);
@@ -319,9 +359,11 @@
     var h = '';
     if (S.named && S.named.length) {
       h += '<h3 class="p-subfind-h">Substations named “' + esc(S.q) + '” <small>' + S.named.length + (S.named.length > NAMED_MAX ? ', showing ' + NAMED_MAX : '') + (S.namedFrom && !S.origin ? ' · straight line ' + S.namedFrom : '') + '</small></h3>' +
-        '<ol class="p-subfind-list p-subfind-named">' + S.named.slice(0, NAMED_MAX).map(rowHtml).join('') + '</ol>';
+        '<ol class="p-subfind-list p-subfind-named">' + S.named.slice(0, NAMED_MAX).map(rowFor).join('') + '</ol>';
     }
-    if (S.origin) {
+    if (S.origin && S.near) {
+      h += '<h3 class="p-subfind-h">Nearest to the current view ' + summary() + '</h3>';
+    } else if (S.origin) {
       var o = S.origin;
       h += '<div class="p-subfind-origin"><div><span class="p-subfind-pin" aria-hidden="true"></span><b>' + esc(o.label) + '</b>' +
         (o.sub ? '<small> · ' + esc(o.sub) + '</small>' : '') + '<br><small class="p-subfind-dim">' + o.lat.toFixed(5) + ', ' + o.lon.toFixed(5) +
@@ -330,6 +372,8 @@
       if (S.alts.length > 1) h += '<div class="p-subfind-alts" role="group" aria-label="Other places that match"><small class="p-subfind-dim">Not this place?</small>' +
         S.alts.slice(1).map(function (a, i) { return '<button type="button" class="p-subfind-chip" data-p-subfind-alt="' + (i + 1) + '">' + esc(a.label) + (a.sublabel ? ' <small>' + esc(String(a.sublabel).split(/[,·]/)[0]) + '</small>' : '') + '</button>'; }).join('') + '</div>';
       h += '<h3 class="p-subfind-h">Nearest substations ' + summary() + '</h3>';
+    }
+    if (S.origin) {
       if (S.busy) h += '<p class="p-subfind-dim">Measuring straight-line distances…</p>';
       else {
         var notes = [];
@@ -343,7 +387,7 @@
         }
         if (S.hidden) notes.push('<p class="p-subfind-dim">' + S.hidden + ' substation' + (S.hidden === 1 ? '' : 's') + ' with unknown voltage hidden by the kV filter.</p>');
         h += notes.join('');
-        if (S.rows.length) h += '<ol class="p-subfind-list p-subfind-near">' + S.rows.map(rowHtml).join('') + '</ol>';
+        if (S.rows.length) h += '<ol class="p-subfind-list p-subfind-near">' + S.rows.map(rowFor).join('') + '</ol>';
         else if (!S.gridErr || !wantGrid) {
           var anyData = (wantGrid && S.grid) || (S.ukpnOn && S.ukpn && S.ukpn.state === 'ok');
           if (anyData) h += '<p class="p-subfind-none">No mapped substation matches these filters' + (S.rKm ? ' within ' + S.rKm + ' km' : '') + '. Absence from a mapped layer is not absence on the ground.</p>';
@@ -351,9 +395,9 @@
       }
     }
     out.innerHTML = h;
-    renderChips(); renderRecent();
+    renderChips(); renderRecent(); renderFold();
     ui.foot.textContent = caveat();
-    P.hud('status:subfind', S.origin && S.rows.length && !S.busy ? 'Nearest to ' + esc(S.origin.label) + ': <b>' + esc(S.rows[0].name) + '</b> ' + fmtD(S.rows[0].m) + ' ' + compass(S.rows[0].brg) + ' (straight line)' : '');
+    P.hud('status:subfind', S.origin && S.rows.length && !S.busy ? 'Nearest to ' + esc(originName()) + ': <b>' + esc(S.rows[0].name) + '</b> ' + fmtD(S.rows[0].m) + ' ' + compass(S.rows[0].brg) + ' (straight line)' : '');
   }
   function summary() {
     var parts = [], ks = kvOn();
@@ -367,6 +411,17 @@
     body.querySelectorAll('[data-p-subfind-kv]').forEach(function (b) { b.setAttribute('aria-pressed', S.kv[b.getAttribute('data-p-subfind-kv')] ? 'true' : 'false'); });
     body.querySelectorAll('[data-p-subfind-r]').forEach(function (b) { b.setAttribute('aria-pressed', String(+b.getAttribute('data-p-subfind-r') === S.rKm)); });
     var u = body.querySelector('[data-p-subfind-ukpn]'); if (u) u.setAttribute('aria-pressed', String(S.ukpnOn));
+  }
+  // the "Filter" chip: phones only, once a list is showing; it opens the radius chips and says which radius is on
+  var foldOpen = false;
+  function renderFold() {
+    var f = body.querySelector('[data-p-subfind-act="filters"]'), more = body.querySelector('.p-subfind-fold'); if (!f || !more) return;
+    var fold = phone() && !!(S.rows.length || (S.named && S.named.length));
+    f.hidden = !fold;
+    f.textContent = S.rKm ? 'Filter · ≤ ' + S.rKm + ' km' : 'Filter';
+    f.setAttribute('aria-expanded', String(!fold || foldOpen));
+    f.setAttribute('aria-pressed', String(!!S.rKm));
+    more.hidden = fold && !foldOpen;
   }
   function renderRecent() {
     var a = recent();
@@ -390,12 +445,13 @@
       if ((v = b.getAttribute('data-p-subfind-r'))) { S.rKm = S.rKm === +v ? 0 : +v; refilter(true); return; }
       if ((v = b.getAttribute('data-p-subfind-recent')) != null) {
         var r = recent()[+v]; if (!r) return; ui.q.value = r.q;
-        if (okLL(+r.lat, +r.lon)) { S.q = r.q; S.named = null; S.alts = []; setMsg('', ''); if (P.hash) try { P.hash('subfind', r.q); } catch (x) {} setOrigin({ lat: +r.lat, lon: +r.lon, label: r.label, sublabel: r.sub, provider: 'recent search' }); }
+        if (okLL(+r.lat, +r.lon)) { S.q = r.q; S.near = false; S.named = null; S.alts = []; setMsg('', ''); if (P.hash) try { P.hash('subfind', r.q); } catch (x) {} setOrigin({ lat: +r.lat, lon: +r.lon, label: r.label, sublabel: r.sub, provider: 'recent search' }); }
         else run(r.q);
         return;
       }
       if ((v = b.getAttribute('data-p-subfind-alt'))) { var a = S.alts[+v]; if (a) { S.alts = [a].concat(S.alts.filter(function (x) { return x !== a; })); setOrigin(a); } return; }
       var act = b.getAttribute('data-p-subfind-act');
+      if (act === 'filters') { foldOpen = !foldOpen; renderFold(); return; }
       if (act === 'clear') { try { localStorage.removeItem(RKEY); } catch (x) {} renderRecent(); return; }
       if (act === 'retry') { if (S.origin) setOrigin(S.origin); else run(S.q); return; }
       if (act === 'origin') { flyOrigin(); return; }
@@ -403,6 +459,19 @@
       if (!row) return;
       if (act === 'fly') fly(row); else if (act === 'route') route(row);
     });
+  }
+  D.addEventListener('click', function (e) {
+    var b = e.target.closest && e.target.closest('[data-p-subfind-route]'); if (!b) return;
+    var row = rowById(b.getAttribute('data-p-subfind-route')); if (row) route(row);
+  });
+  var wasPhone = phone();
+  W.addEventListener('resize', function () { if (phone() !== wasPhone) { wasPhone = phone(); render(); } });
+  // SUBS (the category button, an empty GO box, "Nearest to view"): open on the nearest list round the view without
+  // focusing the field, so the phone keyboard stays down. A typed search already showing is kept unless d.force.
+  function openNear(d) {
+    P.openPanel('subfind');
+    if ((d && d.force) || !S.q || S.near) return near();
+    return Promise.resolve();
   }
   function openFind() {
     P.openPanel('subfind');
@@ -430,7 +499,7 @@
         g.fillStyle = '#fff'; g.fillText(String(i + 1), p.x, p.y + 0.5);
         marks.push({ x: p.x, y: p.y, r: r });
       });
-      if (po) {
+      if (po && !S.near) {   // near the view: the aircraft is the search point, so no pin under it
         g.fillStyle = '#00ffff'; g.strokeStyle = '#000'; g.lineWidth = 2;
         g.beginPath(); g.moveTo(po.x, po.y); g.lineTo(po.x - 7, po.y - 14); g.lineTo(po.x + 7, po.y - 14); g.closePath(); g.fill(); g.stroke();
         g.textAlign = 'left'; g.fillStyle = '#fff'; g.strokeStyle = 'rgba(0,0,0,.8)'; g.lineWidth = 3;
@@ -455,11 +524,12 @@
   }
   P.on('subfind:search', function (d) { if (d && d.q) { if (ui.q) ui.q.value = d.q; openFind(); run(d.q); } });
   P.on('subfind:open', openFind);
+  P.on('subfind:near', openNear);
   // DATA-1: the core "Grid data could not be loaded" Retry: run the last search again if its substation list failed
   P.on('data:retry', function () { gridP = null; if (S.gridErr && !S.busy) { if (S.origin) setOrigin(S.origin); else if (S.q) run(S.q); } });
   if (P.key) P.key('b', 'find substations', openFind, { owner: 'subfind', el: '[data-p-panel="subfind"], #p-tab-subfind' });
   if (P.ready) P.ready(start); else start();
 
   // test hooks and a small API (through PILOT only)
-  P.subfind = { version: '1', run: run, open: openFind, state: function () { return S; }, atlasLink: atlasLink, compass: compass, level: level, layer: layer };
+  P.subfind = { version: '1', run: run, open: openFind, near: openNear, state: function () { return S; }, atlasLink: atlasLink, compass: compass, level: level, layer: layer };
 })();
