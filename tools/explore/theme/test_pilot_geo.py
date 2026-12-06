@@ -98,7 +98,8 @@ def test_one_earth_radius_everywhere():
             continue
         if p.name == 'pilot-lightning.js' and 'P.geo' not in s and '6378.137' not in s:
             continue   # pending: pre-rework copy still on 6371 km; W08 FLASHOVER-31's rework moves it to R_ATLAS
-        # 6371.2 km is the geomagnetic reference radius of the field model (pilot-compass.js R_REF), not a distance radius
-        assert not re.search(r'6371(?:\.0088|008\.8|\b)(?!\.2\b)', s), f'{p.name} uses the mean radius'
+        # 6371.2 km is the WMM / IGRF geomagnetic reference radius (pilot-compass.js R_REF, vendored WMM2025), not a
+        # distance radius: allowed. Any other 6371 is the mean Earth radius.
+        assert not re.search(r'6371(?:\.0088|008\.8|(?!\.2\b)\b)', s), f'{p.name} uses the mean radius'
     d = float(_node("const g=require('./pilot-estate.js').geo;console.log(g.distM(51.5072,-0.1276,52.2053,0.1218))"))
     assert abs(d - 79_581.349) < 0.01, d   # London to Cambridge, independent haversine on R 6378.137 km

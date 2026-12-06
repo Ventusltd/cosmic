@@ -1,0 +1,130 @@
+{
+ "schema": "drone-view.shared-pins.v1",
+ "about": "Every file or value Drone View (cosmic) shares with GridAtlas, pinned by hash and source repo@sha (review R7 item 4). Checked by tools/explore/live/check_pins.py: --local hashes the cosmic copies (no network, in the pilot-gate CI job); --remote fetches the GridAtlas copies from raw.githubusercontent.com (called by check_hosts.py after a deploy). A GridAtlas copy that is not published yet reports \"unknown: not published\", never pass. Changing a shared file means changing its pin here in the same commit, and the GridAtlas proof that reads the same value. Illustrative public data, not live.",
+ "gridatlas": {
+  "repo": "Ventusltd/gridatlas",
+  "raw": "https://raw.githubusercontent.com/Ventusltd/gridatlas/",
+  "ref": "main"
+ },
+ "pins": [
+  {
+   "id": "gridnav-core",
+   "kind": "identical",
+   "cosmic": "tools/explore/theme/gridnav-core.js",
+   "gridatlas": "atlas/modules/gridnav-core.js",
+   "sha256": "7d9e1862ec8e914c77dd72813dcb8e7d72ed1509be27b482ef3f84912f68f5d5",
+   "source": "Ventusltd/gridatlas@2544b59417e02645cadc8d209f19b94797928d1a (PR #169, preview 202612061500; not on main yet)",
+   "note": "GRIDNAV 1.0.0, the shared navigate core; byte-identical on both sides (NAVIGATE-CONTRACT.md)."
+  },
+  {
+   "id": "pilot-graph",
+   "kind": "identical",
+   "cosmic": "tools/explore/theme/pilot-graph.json",
+   "gridatlas": "tools/gridnav/pilot-graph.json",
+   "sha256": "c87b8b416280637c71cc72dd0b8108ef1731bc17dd53acae8fe626391c3b5be0",
+   "source": "Ventusltd/gridatlas@2544b59417e02645cadc8d209f19b94797928d1a (PR #169; not on main yet)",
+   "note": "Inferred network graph, frozen (WP11). A rebuild changes this pin and the #169 pin together."
+  },
+  {
+   "id": "carto-dark",
+   "kind": "contains",
+   "cosmic": "tools/explore/theme/pilot-modes.js",
+   "gridatlas": "atlas/labs/lightning-grid/map-view.mjs",
+   "values": [
+    "https://basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png",
+    "© OpenStreetMap contributors · © CARTO"
+   ],
+   "gridatlas_sha256": "dbfa03f92f15db02496f25c57ebb3bd2a2f3db568ccc980f4522880608393d5e",
+   "source": "Ventusltd/gridatlas@98b5004c5eda9f2ed915fb6fca4b9bbcaa426ca5 atlas/labs/lightning-grid/map-view.mjs (source carto-dark)",
+   "note": "Map (CARTO dark, owner addenda 6 to 8): same tile URL and credit as GridAtlas. The file hash is information: a change upstream warns; a missing URL or credit fails."
+  },
+  {
+   "id": "compass-satnav",
+   "kind": "vendored",
+   "cosmic": "tools/explore/theme/pilot-compass.js",
+   "source_ref": "c7c463a22bcebd082f7bb27eec77785c97ca1af2",
+   "source": "Ventusltd/gridatlas@c7c463a22bcebd082f7bb27eec77785c97ca1af2 (PR #168, branch engineering/pilotnav-v9224)",
+   "blobs": [
+    {
+     "path": "tools/satnav/vendor/9698781539e549deaa6ecaa4a2b34610c1f9fd29/nav/compass.mjs",
+     "git_blob": "9813532f1df0ee0a6e99ab6952087d64814586ce"
+    },
+    {
+     "path": "tools/satnav/field-reliability/state.mjs",
+     "git_blob": "65be28ceecca12c214fac0595f1599b935653d9f"
+    },
+    {
+     "path": "tools/satnav/orientation/wmm2025.mjs",
+     "git_blob": "c29e0dd59b9ab47f0d4d3733af66d30a6dfa21ca"
+    },
+    {
+     "path": "tools/satnav/orientation/heading.mjs",
+     "git_blob": "4a72e94ee1fa07dc69650adafa25b6e3f9eddf2e"
+    },
+    {
+     "path": "tools/satnav/orientation/orient17a-v9212-heading.mjs",
+     "git_blob": "265af1405ed7f635c67b2cd8b6b20ac1f4b1536a"
+    },
+    {
+     "path": "tools/satnav/orientation/orient17a-v9221-heading.mjs",
+     "git_blob": "7588489c5fa31e028a9b9ecf54190b5d09b4b672"
+    },
+    {
+     "path": "tools/satnav/orientation/orient17a-heading-filter.mjs",
+     "git_blob": "ab70689f6f40587a97c2cc049b17dcb3779ad70f"
+    },
+    {
+     "path": "tools/satnav/orientation/orient17a-v9212-navigation.mjs",
+     "git_blob": "0a897653a7f96c45d732886f0b48093aedb05b67"
+    },
+    {
+     "path": "tools/satnav/orientation/orient17a-v9221-navigation.mjs",
+     "git_blob": "fe53fdcf18bf5aed593c3ebb712cf66aaae09eaa"
+    },
+    {
+     "path": "tools/satnav/orientation/orient17a-v9221-event-clock.mjs",
+     "git_blob": "623804fce76c191118a45834b94e01d759b573e1"
+    },
+    {
+     "path": "atlas/modules/202612020205-unified-satnav-dock.js",
+     "git_blob": "ede342d6aa58e5afd5feefd40dce23cc864bda34"
+    },
+    {
+     "path": "atlas/modules/202612041230-orient17a-compass.js",
+     "git_blob": "8dc35de9cced2254900cb656c1a49546bc14e5f4"
+    }
+   ],
+   "note": "SatNav compass code vendored (only module lines rewritten, or line ranges copied): not byte-identical, so the origin files are pinned by git blob id at the source commit and the cosmic header must name the same ids."
+  },
+  {
+   "id": "gridatlas-raw-fallback",
+   "kind": "raw-commit",
+   "cosmic": "tools/explore/theme/pilot.js",
+   "prefix": "https://raw.githubusercontent.com/Ventusltd/gridatlas/",
+   "commit": "98b5004c5eda9f2ed915fb6fca4b9bbcaa426ca5",
+   "suffix": "/",
+   "unpinned": "main",
+   "pending": "B09 (HUNKS/pilot.js.diff, GA_RAW; WP03 carries the same line) not in this tree yet",
+   "probe": "atlas/releases/202608300453-atlas-v9/data/grid_400kv.geojson",
+   "probe_sha256": "5f5fbec83f9ce307b47ddc6e7277743f0bba1a2445b0f3ca50a9a1806146e993",
+   "source": "Ventusltd/gridatlas@98b5004c5eda9f2ed915fb6fca4b9bbcaa426ca5 (main on 2026-12-06; holds every file Drone View reads)",
+   "rule_test": "tools/explore/theme/test_pilot_stamp.py::test_raw_urls_are_pinned_to_a_commit (B09): every raw URL carries a 40-hex commit",
+   "note": "GA_RAW, the grid data fallback when the GridAtlas domain fails (R8 item 4, R5 item 1c). The pin says WHICH commit."
+  },
+  {
+   "id": "pipelinenews-raw-fallback",
+   "kind": "raw-commit",
+   "cosmic": "tools/explore/theme/pilot-lightning.js",
+   "prefix": "https://raw.githubusercontent.com/Ventusltd/pipelinenews/",
+   "commit": "704a3c247ae58866533169488b9be7c4f920b73b",
+   "suffix": "/data/atlas/202608261927-atlas-solar-partition-v9-1-",
+   "unpinned": "main",
+   "pending": "B09 (HUNKS/WP03-pilot-lightning.js.diff, PN_RAW) not in this tree yet",
+   "probe": "data/atlas/202608261927-atlas-solar-partition-v9-1-001.geojson",
+   "probe_sha256": "2c66e688e0966d0c8907f31d48811a86a34605c266c5bae11ec4468ae92ccf86",
+   "source": "Ventusltd/pipelinenews@704a3c247ae58866533169488b9be7c4f920b73b (dated archive; files byte-identical on main, per B09)",
+   "rule_test": "tools/explore/theme/test_pilot_stamp.py::test_raw_urls_are_pinned_to_a_commit (B09)",
+   "note": "PN_RAW, the lightning archive fallback (solar partitions)."
+  }
+ ]
+}
