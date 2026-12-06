@@ -107,15 +107,16 @@ function modulesOnDisk(theme, order) {
 /** pilot.html as the published page has it (inject.py pilot_module_html, without the ?v= cache keys). */
 export function assemblePage(theme = THEME) {
   const rules = injectRules(theme), mods = modulesOnDisk(theme, rules.order);
-  const have = new Set(mods.map(([n, e]) => n + '.' + e)), tagged = new Set();
   let page = readFile(path.join(theme, 'pilot.html'));
+  const lazy = new Set([...page.matchAll(/<meta name="pilot-lazy" content="pilot-([a-z0-9]+)\.js/g)].map(x => x[1]));   // B14: fetched when first needed
+  const have = new Set(mods.filter(([n]) => !lazy.has(n)).map(([n, e]) => n + '.' + e)), tagged = new Set();
   page = page.replace(/<link rel="stylesheet" href="pilot-([a-z0-9]+)\.css">|<script src="pilot-([a-z0-9]+)\.js"><\/script>\n?/g, (m, c, j) => {
     const key = c ? c + '.css' : j + '.js';
     if (!have.has(key)) return '';
     tagged.add(key); return m;
   });
-  const css = mods.filter(([n, e]) => e === 'css' && !tagged.has(n + '.css')).map(([n]) => `<link rel="stylesheet" href="pilot-${n}.css">`).join('');
-  const js = mods.filter(([n, e]) => e === 'js' && !tagged.has(n + '.js')).map(([n]) => `<script src="pilot-${n}.js"></script>`).join('');
+  const css = mods.filter(([n, e]) => e === 'css' && have.has(n + '.css') && !tagged.has(n + '.css')).map(([n]) => `<link rel="stylesheet" href="pilot-${n}.css">`).join('');
+  const js = mods.filter(([n, e]) => e === 'js' && have.has(n + '.js') && !tagged.has(n + '.js')).map(([n]) => `<script src="pilot-${n}.js"></script>`).join('');
   if (css) page = page.replace(CSS_MARK, CSS_MARK + css);
   if (js) page = page.replace(JS_MARK, JS_MARK + js);
   return page;
@@ -309,6 +310,7 @@ export class Page {
       fetch: (url, method) => JSON.stringify(this._route(url, method)),
       body: (key, binary) => this._body(key, binary),
       image: url => typeof o.images === 'function' ? o.images(url) : o.images,
+      script: url => this._lateScript(url),
       utf8: s => Buffer.from(s, 'utf8').toString('latin1'), fromBytes: s => Buffer.from(s, 'latin1').toString('utf8'),
       atob: s => Buffer.from(s, 'base64').toString('latin1'), btoa: s => Buffer.from(s, 'latin1').toString('base64')
     };
@@ -328,6 +330,14 @@ export class Page {
     S.loaded.runInContext(g);
     this.wall.load = performance.now() - t0;
     if (!o.allowErrors && this._scriptErrors.length) throw new Error('headless: a page script failed to load:\n' + this._scriptErrors.map(e => `  ${e.kind}: ${e.stack}`).join('\n'));
+  }
+
+  // a script a page script added after load (B14): a module file of the published site, run in the page; false if not served
+  _lateScript(url) {
+    const u = new URL(url), m = u.origin === ORIGIN && /^\/pilot\/(pilot-[a-z0-9]+\.js)$/.exec(u.pathname), f = m && path.join(this.theme, m[1]);
+    if (!f || !exists(f) || this.opts.lateScripts === false) return false;
+    try { compiled(f).runInContext(this.g); } catch (e) { this._scriptErrors.push({ kind: 'script ' + url, message: String(e && e.message || e), stack: String(e && e.stack || e) }); }
+    return true;
   }
 
   // ---- requests: custom routes, then the published site, then the GridAtlas fixtures or mirror; nothing else is answered

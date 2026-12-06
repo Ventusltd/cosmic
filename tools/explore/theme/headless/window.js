@@ -319,7 +319,19 @@
     if (between) HL.parseInto(doc.body, between);
     var s = doc.createElement('script'); s.setAttribute('src', src); doc.body.appendChild(s); doc.currentScript = s; return true;
   };
+  // A script element a page script adds once the page has loaded (B14: pilot-need.js) runs as a browser runs it: after
+  // the page's latency, with document.currentScript set to it, then 'load', or 'error' when the site does not serve it.
+  HL.adopted = function (n) {
+    if (!HL.live || n.localName !== 'script' || n._late) return;
+    var src = n.getAttribute('src'); if (!src) return; n._late = 1;
+    G.setTimeout(function () {
+      var prev = doc.currentScript, ok = false; doc.currentScript = n;
+      try { ok = host.script(String(new URL(src, O.url))); } finally { doc.currentScript = prev; }
+      n.dispatchEvent(new Event(ok ? 'load' : 'error'));
+    }, +O.latency || 0);
+  };
   HL.loaded = function () {
+    HL.live = true;
     doc.currentScript = null; doc.readyState = 'interactive'; doc.dispatchEvent(new Event('readystatechange')); doc.dispatchEvent(new Event('DOMContentLoaded', { bubbles: true }));
     doc.readyState = 'complete'; doc.dispatchEvent(new Event('readystatechange')); winET.dispatchEvent(new Event('load')); winET.dispatchEvent(new Event('pageshow'));
   };

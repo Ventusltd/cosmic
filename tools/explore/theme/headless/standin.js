@@ -348,6 +348,7 @@
     if (i < 0) parent._kids.push(n); else parent._kids.splice(i, 0, n);
     n.parentNode = parent; if (n.nodeType === 1) idDirty();
     if (HL.mutated) HL.mutated(parent, 'childList');
+    if (HL.adopted && n.nodeType === 1) HL.adopted(n);
     return n;
   }
   NP.appendChild = function (n) { return adopt(this, n, null); };
