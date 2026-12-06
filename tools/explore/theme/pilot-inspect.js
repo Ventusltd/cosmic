@@ -224,6 +224,9 @@
     // the default opening (the first tour place, before the app is ready) is not an arrival anybody asked for; a link is
     S.asked = S.ready || src === 'url' || src === 'handoff';
     if (!S.ready) return;   // nothing can be open yet
+    // R6 (I1, coordinator's ruling 21:58Z): fold only for a flight the person sees; an instant placement (a scripted jump,
+    // reduced motion) has no flight to watch, so the sheet and the card stay where they are
+    if (info && info.instant) return;
     foldSheet(src); foldCard(src);
   });
 

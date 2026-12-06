@@ -296,7 +296,7 @@
     var e = sd > 0 ? dest(lat, lon, hdg + 180, sd) : [lat, lon];
     var pitch = clamp(o.pitch != null ? +o.pitch : (sd > 0 ? -Math.atan2(agl, sd) : -1.45), -1.45, 0.3);
     var end = { lat: e[0], lon: e[1], agl: agl, z: groundLL(lat, lon) + agl, yaw: hdg * RAD, pitch: pitch, tlat: lat, tlon: lon };
-    var info = { lat: lat, lon: lon, source: o.source ? String(o.source) : '', id: o.id == null ? null : o.id };
+    var info = { lat: lat, lon: lon, source: o.source ? String(o.source) : '', id: o.id == null ? null : o.id, instant: !!(o.instant || REDUCED) };   // instant: no flight to watch (R6)
     target = o.beacon === false ? null : { lat: lat, lon: lon, label: o.label ? String(o.label) : '' };
     demAt(lat, lon);
     if (info.source !== 'place' && cardMode === 'place') showCard({ cap: 'FLYING TO', title: o.label || (lat.toFixed(5) + ', ' + lon.toFixed(5)), lat: lat, lon: lon }, true);
