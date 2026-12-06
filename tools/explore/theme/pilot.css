@@ -59,6 +59,9 @@ a { color: var(--link); }
 .p-hud-left { left: 8px; max-width: 44vw; align-items: flex-start; }
 .p-hud-right { right: 8px; max-width: 44vw; align-items: flex-end; }
 @media (max-width: 899px) { .p-hud-right { right: 86px; max-width: calc(100vw - 230px); } }   /* phones: keep right-slot buttons clear of FAST (UI review) */
+/* phones: the stick and FAST sit just above the collapsed place card, below the top HUD stack (goto, modes, ticker,
+   dark rows can grow it); the card, when opened for reading, may cover them until it is collapsed again. */
+@media (max-width: 899px) { #joy, #p-fast { bottom: calc(212px + env(safe-area-inset-bottom, 0px)); } }
 #p-tabs { position: fixed; z-index: 7; left: 6px; right: 6px; bottom: calc(80px + env(safe-area-inset-bottom, 0px)); display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; }
 #p-tabs::-webkit-scrollbar { display: none; }
 #p-tabs:empty { display: none; }

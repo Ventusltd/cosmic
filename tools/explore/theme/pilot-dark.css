@@ -1,0 +1,25 @@
+/* Pilot module "dark" (DARK GRID 1 / UMBRA-63). The DARK pill copies GridAtlas's phone dock pills exactly
+   (gridatlas@f944f8dc atlas/modules/g204-compact-dock.js #g203-native-dock: 44 px tall, font 600 11px/1 system-ui,
+   background #081820ed, text #e4f7f7, 1px #367078 border, radius 6px, a trailing " •" when active as "SATNAV •");
+   the radius chips copy its mobile tray chips (atlas/parts/202609012045-sld-sandbox-body.js: #0a1a1d, 1px #2f6f75,
+   radius 3px, #8fb3b8; pressed #5fbdc2 / #bfe9ee / rgba(0,255,255,0.08)) in the dock's font. */
+.p-dark-row { display: flex; flex-wrap: wrap; gap: 4px; justify-content: center; max-width: calc(100vw - 16px); pointer-events: auto; }
+.p-dark-btn, .p-dark-chip {
+  box-sizing: border-box; height: 44px; min-height: 44px; min-width: 44px; margin: 0; padding: 0 3px;
+  font: 600 11px/1 system-ui, sans-serif; white-space: nowrap; letter-spacing: normal; cursor: pointer;
+  touch-action: manipulation; -webkit-tap-highlight-color: transparent;
+}
+.p-dark-btn {
+  width: 68px; display: inline-flex; align-items: center; justify-content: center; text-align: center;
+  background: #081820ed; color: #e4f7f7; border: 1px solid #367078; border-radius: 6px; box-shadow: none;
+}
+.p-dark-btn[aria-pressed="true"] { border-color: #5fbdc2; }
+.p-dark-chip {
+  padding: 0 8px; background: #0a1a1d; border: 1px solid #2f6f75; border-radius: 3px; color: #8fb3b8; text-transform: uppercase;
+}
+.p-dark-chip[aria-pressed="true"] { border-color: #5fbdc2; color: #bfe9ee; background: rgba(0, 255, 255, 0.08); }
+.p-dark-btn:focus-visible, .p-dark-chip:focus-visible { outline: 2px solid white; outline-offset: 2px; }
+.p-dark-status { font: 11px/1.35 ui-monospace, SFMono-Regular, Menlo, monospace; color: #bfe9ee; overflow-wrap: anywhere; }
+.p-dark-status b { color: #e4f7f7; letter-spacing: .06em; }
+.p-dark-cav { color: #6f9499; }
+@media (prefers-reduced-motion: reduce) { .p-dark-btn, .p-dark-chip { transition: none; } }
