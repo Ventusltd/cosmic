@@ -1,12 +1,14 @@
-/* Pilot module "pylons" (FLUID-5 lane N4; owner addenda 5, 16, 17, 19 and 20): lattice tower markers that stand up
-   along the line, their conductors, and the mapped fence of a substation, inside the local survey window.
+/* Pilot module "pylons" (FLUID-5 lane N4; owner addenda 5, 16, 17, 19 and 20): markers at the mapped points of
+   overhead lines, tower-shaped by voltage class, that stand up along the line; their conductors; and the mapped fence
+   of a substation; all inside the local survey window.
 
    What is mapped and what is drawn by class
      - A mapped point of an overhead line is usually a tower in OpenStreetMap, but the data held here does not tag it
        as one. What stands there is a tower-shaped MARKER AT A MAPPED POINT, not a surveyed tower ("tower" below).
      - WHERE a tower stands: only at a mapped point of a section that PILOT.seen calls 'seen' (the source way is tagged
        as an overhead line). pilot-lines3d.js keeps that index and hands the sections over through
-       PILOT.lines3d.seenPoints(kind, box); this module reads no other data and guesses nothing. Never between mapped
+       PILOT.lines3d.seenPoints(kind, box); the points release below, when it is published, gives the same sections
+       their source points. Nothing else is read and nothing is guessed. Never between mapped
        points, never on a cable, never where the source is silent. A point closer than 60 m to the last tower kept on
        its section is skipped, never moved (pylons-real.js MERGE_M); an end point that sits on a substation's own
        point is where the line lands, not a tower; sections that share a point share one tower; a point inside a
@@ -28,9 +30,16 @@
    The window (owner addendum 20): every seen section inside a 10 km square round the place being surveyed, not the
    country. Measured on the pinned release with these rules, for the 10 km window round each of the 5,800 substations:
    54 towers at the median, 309 at the 99th percentile, 506 at most (Thurcroft). None is dropped.
+   The points release (order RELAY-1909; GridAtlas draft pull request #173, data/line-points/<stamp>/, schema
+   gridatlas.line-points.v1): the mapped points of every section mapped as an overhead line, as the source has them,
+   keyed by the row number of the release's line file. The release's own line files moved the end points of two
+   sections in three onto substations, so the grid module can vouch for the points of one seen section in three; with
+   the points release every seen section carries markers. The reader is here and it is OFF (LP_RELEASE is empty):
+   nothing asks for those files until that release is on GridAtlas main and the shared pin holds it.
 
    API (window.PILOT.pylons): active(), stats(), byRule() (false), source(fn) (another reader of mapped points),
-   plan(sections, opts) (pure; tests), shape(kind), rebuild(), replay(). Layer id 'pylons'. No globals besides window.PILOT. No library; Canvas 2D only.
+   plan(sections, opts) and unpack(json) (pure; tests), shape(kind), rebuild(), replay(). Layer id 'pylons'. No globals
+   besides window.PILOT. No library; Canvas 2D only.
 
    Licence: Apache-2.0 for this file, with the grants noted per item (see theme/LICENSE-MANIFEST.md). Reused from the
    owner's own code (Ventus Ltd):
@@ -96,9 +105,10 @@
   // conductor colours come from the grid module at run time; only if it gives none, GridAtlas's own (gridatlas@98b5004c5eda
   // atlas/releases/202608300453-atlas-v9/index.html lines 146-150)
   var COL = { '400': '#0054ff', '275': '#ff0000', '132': '#00cc00', '66': '#b200ff' };
-  var LABEL = 'Tower markers stand at the mapped points of lines tagged overhead in OpenStreetMap (a mapped point is usually a tower but is not tagged as one here); their shape and the conductor sag are drawn by voltage class, not surveyed';
+  var LABEL = 'Markers at mapped points of overhead lines (OpenStreetMap; a mapped point is usually a tower but is not tagged as one here); the tower shape and the conductor sag are drawn by voltage class, not surveyed';
   var FP_CREDIT = 'Substation outlines © OpenStreetMap contributors (ODbL)';
-  var NOTE = 'Tower markers stand at the line’s mapped points: usually a tower, not tagged as one here. Shape and sag are drawn by voltage class, not surveyed.';
+  var LP_CREDIT = 'Line points: Data © OpenStreetMap contributors (ODbL), via GridAtlas';   // only while markers stand from the points release
+  var NOTE = 'Markers at mapped points of overhead lines: usually a tower, not tagged as one here. Tower shape and sag are drawn by voltage class, not surveyed.';
   // The equipment See Through draws by rule inside a fence (model.js:269-413) is assumed, not mapped. ONE flag, off
   // until the owner rules. While it is off this module draws the mapped outline and nothing inside it.
   var BY_RULE = false;
@@ -107,6 +117,19 @@
   // a jump and never offline). ?fp= may point at a same-origin or localhost copy (tests), as ?ga= does for the grid.
   var FP_ATLAS = '202608300453-atlas-v9';
   var FP_URL = 'https://raw.githubusercontent.com/Ventusltd/globalgrid2050/9a12d0e24526a90dc1c75ac7d372c95e58d0c8ad/energy-transition-simulator/202609282123/mod/substations-footprints.odbl.json';
+  // The points release: GridAtlas data/line-points/<stamp>/grid_<kv>kv.points.json, schema gridatlas.line-points.v1.
+  // One row for each section mapped as an overhead line, keyed by the row number of the release's line file:
+  // [row, lon0, lat0, dlon1, dlat1, ...], whole numbers of 1e-7 degree, the first pair the position and each later
+  // pair the step from the point before; [row, "unknown"] where the source has no usable geometry.
+  // OFF while LP_RELEASE is empty: nothing asks for these files. It becomes the release stamp (202612061900 is the
+  // one in draft pull request #173) only once that release is on GridAtlas main and the shared pin holds it.
+  // ?lp= may point at a same-origin or localhost copy (tests), as ?ga= and ?fp= do.
+  // One file per voltage (gzipped: 400 kV 194 kB, 275 kV 120 kB, 132 kV 352 kB, 66 kV 77 kB), asked for once, only
+  // while that voltage is switched on and loaded and the camera is low enough for a marker of that class to be
+  // drawn, never during a jump and never offline. A file that is absent, unreadable or made for another line file is
+  // left alone: that voltage keeps the grid module's own points and the page says nothing about it.
+  var LP_RELEASE = '';
+  var LP_SCHEMA = 'gridatlas.line-points.v1', LP_SCALE = 10000000, LP_RETRY_MS = 60000, LP_TRIES = 3;
   var RAD = Math.PI / 180, REDUCED = !!(P.reduced || (W.matchMedia && W.matchMedia('(prefers-reduced-motion: reduce)').matches));
 
   // ---- shapes: unique vertices and index pairs per class, built once on first use
@@ -195,7 +218,7 @@
 
   // ---- state
   var win = null, dirty = true, lastCheck = -1e9, lastProbe = '', want = null, hiddenAt = 0, drawn = false, noted = false;
-  var originVer = 0, frameNo = 0, gcur = 0, took = false, F = null, credited = false, creditedFp = false;
+  var originVer = 0, frameNo = 0, gcur = 0, took = false, F = null, credited = false, creditedFp = false, creditedLp = false;
   var fp = { state: 'idle', at: null, start: null, n: null, trusted: false, count: 0 }, fences = {};
   var SX = new Float32Array(160), SY = new Float32Array(160);
 
@@ -213,17 +236,101 @@
   }
   function boxRound(lat, lon) { var dLat = WINDOW_M / 2 / 111320, dLon = WINDOW_M / 2 / (111320 * Math.cos(lat * RAD)); return { s: lat - dLat, n: lat + dLat, w: lon - dLon, e: lon + dLon }; }
 
-  // Where the sections come from. Today the grid module. When the mapped points of every overhead section are
-  // published as a side file (GridAtlas release work, order RELAY-1858 / WP39), its reader takes over with
-  // PILOT.pylons.source(fn): fn(kind, box) returns the same shape for sections PILOT.seen calls seen,
-  // [{ id, kind, seen: 'seen', pts: [lat, lon, ...] in order, ends }], or null to leave a voltage to the grid module.
-  // The plan, the drawing and the budget do not change.
+  // ---- the points release (see LP_RELEASE): where it is, reading one file, and the sections it gives
+  function lpBase() {
+    var m = /[?&]lp=([^&#]+)/.exec(location.search);
+    if (m) { try { var u = new URL(decodeURIComponent(m[1]), location.href);
+      if (/^https?:$/.test(u.protocol) && (u.origin === location.origin || /^(localhost|127\.0\.0\.1)$/.test(u.hostname))) return { url: u.href.replace(/\/?$/, '/'), trusted: true }; } catch (e) { /* ignore a bad override */ } }
+    return LP_RELEASE && P.data && P.data.GA ? { url: P.data.GA + 'data/line-points/' + LP_RELEASE + '/', trusted: false } : null;
+  }
+  var LPB = lpBase(), lp = {};   // lp[kind] = { state: 'idle' | 'loading' | 'wait' | 'ready' | 'absent' | 'unfit', pk, ... }
+  // One file into typed arrays: every row's points as [lat, lon, ...] in order, and each row's own extent for the cull.
+  // Pure. null when the file is not this schema; a row that does not decode to places on Earth is counted, not used.
+  function unpack(j) {
+    var A = j && j.applies_to, rows = j && j.rows;
+    if (!A || j.schema !== LP_SCHEMA || j.scale !== LP_SCALE || !Array.isArray(rows) || !(A.features > 0)) return null;
+    var n = 0, tot = 0, i, r, c;
+    for (i = 0; i < rows.length; i++) { r = rows[i]; if (r && r.length >= 3 && typeof r[1] === 'number') { n++; tot += (r.length - 1) >> 1; } }
+    var row = new Int32Array(n), at = new Int32Array(n + 1), ll = new Float32Array(tot * 2), bb = new Float32Array(n * 4), q = 0, o = 0, bad = 0;
+    for (i = 0; i < rows.length; i++) {
+      r = rows[i]; if (!r || r.length < 3 || typeof r[1] !== 'number') continue;   // [row, "unknown"]: no marker from this row
+      var lo = 0, la = 0, s = 90, nn = -90, w = 180, e = -180, o0 = o, ok = r[0] === (r[0] | 0) && r[0] >= 0 && r[0] < A.features && (r.length & 1) === 1;
+      for (c = 1; ok && c < r.length; c += 2) {
+        lo += r[c]; la += r[c + 1]; var y = la / LP_SCALE, x = lo / LP_SCALE;
+        if (!(y >= -90 && y <= 90 && x >= -180 && x <= 180)) { ok = false; break; }
+        ll[o * 2] = y; ll[o * 2 + 1] = x; o++;
+        if (y < s) s = y; if (y > nn) nn = y; if (x < w) w = x; if (x > e) e = x;
+      }
+      if (!ok) { o = o0; bad++; continue; }
+      row[q] = r[0]; at[q] = o0; bb[q * 4] = s; bb[q * 4 + 1] = nn; bb[q * 4 + 2] = w; bb[q * 4 + 3] = e; q++;
+    }
+    at[q] = o;
+    return { n: q, pts: o, bad: bad, listed: rows.length, row: row, at: at, ll: ll, bb: bb, features: A.features | 0, path: String(A.path || ''), release: String(j.release || '') };
+  }
+  // Ask for the file of each voltage that needs it now. v: the frame's view, f: its focal length in px.
+  function lpAsk(v, f, B, a) {
+    if (!LPB || !a || !a.on || !a.state || P.offline || !P.data || !P.data.fetchJSON) return;
+    KINDS.forEach(function (k) {
+      var q = lp[k] || (lp[k] = { state: 'idle', tries: 0 });
+      if (q.state === 'wait' && W.performance.now() >= q.until) q.state = 'idle';
+      if (q.state !== 'idle' || !a.on[k] || !a.state[k] || a.state[k].state !== 'ready') return;
+      var sh = shape(k); if (!sh || v.cam.agl > sh.H * f / PX.min) return;   // too high for a marker of this class to be drawn at all
+      if (B && B.allow && !B.allow('pylons')) return;                        // the budget's gate: not in the first moments after an arrival
+      q.state = 'loading'; q.tries++; q.url = LPB.url + 'grid_' + k + 'kv.points.json';
+      P.data.fetchJSON(q.url, { cache: false, timeout: 30000 }).then(function (j) {
+        var pk = unpack(j); if (!pk) { q.state = 'unfit'; return; }
+        q.pk = pk; q.state = 'ready'; dirty = true;
+      }, function (e) {   // not published (404) is final; a lost connection is asked again later, a few times
+        var gone = /HTTP 4\d\d/.test(String(e && e.message)) || (e && e.status >= 400 && e.status < 500) || q.tries >= LP_TRIES;
+        q.state = gone ? 'absent' : 'wait'; q.until = W.performance.now() + LP_RETRY_MS * q.tries;
+      });
+    });
+  }
+  // The file is keyed by the row numbers of one line file: it is used only with that file, row for row
+  function lpFits(k, a) {
+    var q = lp[k], Lk = a && a.lines ? a.lines(k) : null;
+    if (!q || q.state !== 'ready' || !Lk || !Lk.lines || Lk.lines.length !== q.pk.features) return false;
+    if (/[?&]ga=/.test(location.search)) return !!LPB && LPB.trusted;   // a test fixture: only with a test copy of the points
+    var l = P.layer && P.layer('grid'), src = l && l.src ? String(l.src(k) || '') : '';
+    return !!q.pk.path && src.slice(-q.pk.path.length) === q.pk.path;
+  }
+  // The sections of one voltage with a point inside the box, from the points release: decode is done, this is the cull
+  // and the verdict. A row gives a section only when PILOT.seen calls the release's own line of that number 'seen',
+  // it is placed overhead, and both have the same number of points. Where the grid module's index also says which
+  // sections are plant inside a compound (busbars, bays: its endsOf, wanted by N4's hunk), those rows are left out.
+  // An end where the release's own line lands on a substation is where the line lands: no marker at that end.
+  function lpSections(k, box, a) {
+    var q = lp[k].pk, Lk = a.lines(k), ll = Lk.ll, out = [], strict = typeof P.lines3d.endsOf === 'function';
+    var use = { rows: 0, sections: 0, notSeen: 0, plant: 0, mismatch: 0 };
+    var onSub = a.endSub ? function (i) { var r = a.endSub(ll[i * 2], ll[i * 2 + 1]); return !!r && r.d < 3; } : function () { return false; };
+    for (var i = 0; i < q.n; i++) {
+      if (q.bb[i * 4] > box.n || q.bb[i * 4 + 1] < box.s || q.bb[i * 4 + 2] > box.e || q.bb[i * 4 + 3] < box.w) continue;
+      for (var c = q.at[i] * 2, e = q.at[i + 1] * 2, hit = false; c < e && !hit; c += 2) hit = q.ll[c] >= box.s && q.ll[c] <= box.n && q.ll[c + 1] >= box.w && q.ll[c + 1] <= box.e;
+      if (!hit) continue;
+      use.rows++;
+      var L = Lk.lines[q.row[i]];
+      if (!L || L.n !== q.at[i + 1] - q.at[i]) { use.mismatch++; continue; }
+      if (P.seen(L.pl) !== 'seen' || P.lines3d.placeName(L.pl) !== 'overhead') { use.notSeen++; continue; }
+      if (strict && !P.lines3d.towerOK(L.pl)) { use.plant++; continue; }
+      use.sections++;
+      out.push({ id: 'points-' + k + '-' + q.row[i], kind: k, kv: +k, name: L.name, seen: 'seen', from: 'points',
+                 ends: (L.ends | 0) | (onSub(L.s) ? 1 : 0) | (onSub(L.s + L.n - 1) ? 2 : 0), pts: q.ll.subarray(q.at[i] * 2, q.at[i + 1] * 2) });
+    }
+    lp[k].use = use;
+    return out;
+  }
+
+  // Where the sections come from: the points release where it is loaded and fits the line file; otherwise the grid
+  // module. Another reader can take over with PILOT.pylons.source(fn): fn(kind, box) returns the same shape for
+  // sections PILOT.seen calls seen, [{ id, kind, seen: 'seen', pts: [lat, lon, ...] in order, ends }], or null to
+  // leave a voltage to the readers here. The plan, the drawing and the budget do not change.
   var provider = null;
   // The seen sections of one voltage inside the box, from the grid module's own accessor. If that accessor answers
   // nothing while the voltage is switched on and loaded (it is wired when the grid module loads, which can be before
   // pilot-lines3d.js exists), the same sections are read from the grid layer with the same verdict, towerOK.
   function sectionsOf(k, box, a) {
     if (provider) { var mine = provider(k, box); if (mine) return mine.filter(function (s) { return s && s.seen === 'seen' && s.pts; }); }
+    if (a && a.on && a.on[k] && lpFits(k, a)) return lpSections(k, box, a);
     var got = P.lines3d.seenPoints(k, box) || [];
     if (got.length || !a || !a.on || !a.on[k] || !a.lines || !P.lines3d.towerOK) return got;
     var Lk = a.lines(k); if (!Lk || !Lk.lines) return got;
@@ -237,7 +344,8 @@
   }
   function rebuild(lat, lon) {
     var box = boxRound(lat, lon), secs = [], a = gridApi();
-    KINDS.forEach(function (k) { try { sectionsOf(k, box, a).forEach(function (s) { if (!s.seen || s.seen === 'seen') secs.push(s); }); } catch (e) { /* one voltage failing leaves the others */ } });
+    var from = {};
+    KINDS.forEach(function (k) { try { sectionsOf(k, box, a).forEach(function (s) { if (!s.seen || s.seen === 'seen') { secs.push(s); from[k] = s.from || 'grid'; } }); } catch (e) { /* one voltage failing leaves the others */ } });
     var isSub = a && a.endSub ? function (la, lo) { var r = a.endSub(la, lo); return !!r && r.d < 3; } : null;
     var rings = windowRings(box, a), fenced = !rings ? (fp.state === 'ready' ? inFence : null) : !rings.length ? null : function (la, lo) {
       for (var i = 0; i < rings.length; i++) { var q = rings[i]; if (la >= q.s && la <= q.n && lo >= q.w && lo <= q.e && inRing(la, lo, q.r)) return true; }
@@ -246,7 +354,8 @@
     var pl = plan(secs, { box: box, centre: [lat, lon], isSub: isSub, inFence: fenced, max: MAX_TOWERS });
     var old = {}; if (win) win.towers.forEach(function (t) { old[t.key] = t; });
     pl.towers.forEach(function (t) { var q = old[t.key]; if (q && q.t0 !== undefined) t.t0 = q.t0; t.ov = -1; t.gz = 0; });
-    win = { lat: lat, lon: lon, box: box, towers: pl.towers, spans: pl.spans, stats: pl.stats, sections: secs.length };
+    win = { lat: lat, lon: lon, box: box, towers: pl.towers, spans: pl.spans, stats: pl.stats, sections: secs.length, from: from,
+            points: KINDS.some(function (k) { return from[k] === 'points'; }) };
     dirty = false; gcur = 0;
   }
   function maybeRebuild(v, now) {
@@ -321,11 +430,12 @@
 
   // ---- drawing
   function newStats(why) { return { why: why || '', towers: 0, exact: 0, lattice: 0, frame: 0, bars: 0, masts: 0, spans: 0, fences: 0, segs: 0, want: 0, granted: 0, skipped: 0, rising: 0, waiting: 0, standing: 0, clipped: 0 }; }
-  function say(towers, fence) {   // the label, once, in the credit line, only while there is something it describes
+  function say(towers, fence, points) {   // the label, once, in the credit line, only while there is something it describes
+    if (points !== creditedLp) { creditedLp = points; layer.credit = points ? LP_CREDIT : ''; if (P.credit) P.credit('pylons-points', ''); }   // the core reads a layer's credit when it rebuilds the line
     if (towers !== credited && P.credit) { credited = towers; P.credit('pylons', towers ? LABEL : ''); }
     if (fence !== creditedFp && P.credit) { creditedFp = fence; P.credit('pylons-outline', fence ? FP_CREDIT : ''); }
   }
-  function hide(why, now) { F = newStats(why); if (!hiddenAt) hiddenAt = now || 1; say(false, false); }
+  function hide(why, now) { F = newStats(why); if (!hiddenAt) hiddenAt = now || 1; say(false, false, false); }
   function cost(sh, lod) { return lod === 0 ? 1 : lod === 1 ? 1 + sh.bars.length : lod === 2 ? sh.F.length >> 1 : sh.S.length >> 1; }
   function lodOf(sh, hpx) { return hpx >= PX.exact ? 4 : hpx >= PX.lattice ? 3 : hpx >= PX.frame ? 2 : hpx >= PX.bar ? 1 : 0; }
 
@@ -421,6 +531,8 @@
     if (caps ? !caps.towers : (v.lod || 0) > 1) return hide('level of detail', now);
     if (P.lines3d.active && !P.lines3d.active()) return hide('grid lines in 3D switched off', now);
     if (!took && P.lines3d.markers) { P.lines3d.markers(false); took = true; }   // this module draws the towers; the grid module's plain markers stand down
+    var f = v.f || Math.max(v.w, v.h) * 0.62;
+    if (LPB) lpAsk(v, f, B, gridApi());
     maybeRebuild(v, now);
     var st = newStats(''), cll = P.fromLatLon(v.cam.lat, v.cam.lon), cxm = cll[0], cym = cll[1];
     if (hiddenAt) {   // back in view: stand up again, nearest first
@@ -428,7 +540,7 @@
       hiddenAt = 0;
     }
     drawn = true;
-    var T = win.towers, n = T.length, vis = [], f = v.f || Math.max(v.w, v.h) * 0.62, i, t, sh;
+    var T = win.towers, n = T.length, vis = [], i, t, sh;
     for (i = 0; i < Math.min(24, n); i++) { t = T[gcur = (gcur + 1) % n]; t.gz = ground(t.lat, t.lon); }   // terrain arrives late: a few heights are read again each frame
     for (i = 0; i < n; i++) {
       t = T[i]; t._f = 0;
@@ -499,7 +611,7 @@
         if (cf) { leftF -= cf; st.segs += cf; st.fences++; }
       }
     }
-    say(st.towers > 0, st.fences > 0);
+    say(st.towers > 0, st.fences > 0, st.towers > 0 && !!win.points);
     if (st.segs) {
       g.save(); g.lineCap = 'round'; g.lineJoin = 'round';
       Object.keys(wires).forEach(function (kd) { g.strokeStyle = colour(kd); g.globalAlpha = 0.9; g.lineWidth = 1; g.stroke(wires[kd]); });
@@ -527,8 +639,8 @@
     F = st;
   }
 
-  var layer = { id: 'pylons', title: 'Tower markers at mapped line points and mapped substation fences (shape by voltage class, not surveyed)', order: 36,
-    visible: true, group: 'grid', draw: draw, onOrigin: function () { originVer++; } };
+  var layer = { id: 'pylons', title: 'Markers at mapped points of overhead lines and mapped substation fences (tower shape by voltage class, not surveyed)', order: 36,
+    visible: true, group: 'grid', credit: '', draw: draw, onOrigin: function () { originVer++; } };   // credit: see say()
   if (P.on) {
     P.on('grid:ready', function () { dirty = true; });
     P.on('lines3d:state', function () { dirty = true; });
@@ -538,9 +650,12 @@
   P.pylons = {
     active: function () { return sourceOK() && !!F && !F.why; },
     byRule: function () { return BY_RULE; },
-    stats: function () { return { window: win ? { lat: win.lat, lon: win.lon, sideM: WINDOW_M, sections: win.sections, towers: win.towers.length, spans: win.spans.length, plan: JSON.parse(JSON.stringify(win.stats)) } : null,
-      frame: F ? JSON.parse(JSON.stringify(F)) : null, footprints: { state: fp.state, count: fp.count, applies: fpApplies() }, reduced: REDUCED, byRule: BY_RULE }; },
-    plan: plan, shape: shape, ease: ease,
+    stats: function () {
+      var a = gridApi(), pts = { on: !!LPB, release: LP_RELEASE, local: !!(LPB && LPB.trusted) };
+      KINDS.forEach(function (k) { var q = lp[k]; pts[k] = q ? { state: q.state, tries: q.tries, rows: q.pk ? q.pk.n : 0, points: q.pk ? q.pk.pts : 0, unusable: q.pk ? q.pk.bad : 0, fits: lpFits(k, a), use: q.use || null } : { state: 'idle' }; });
+      return { window: win ? { lat: win.lat, lon: win.lon, sideM: WINDOW_M, sections: win.sections, towers: win.towers.length, spans: win.spans.length, from: JSON.parse(JSON.stringify(win.from || {})), plan: JSON.parse(JSON.stringify(win.stats)) } : null,
+        frame: F ? JSON.parse(JSON.stringify(F)) : null, footprints: { state: fp.state, count: fp.count, applies: fpApplies() }, points: pts, reduced: REDUCED, byRule: BY_RULE }; },
+    plan: plan, unpack: unpack, shape: shape, ease: ease,
     source: function (fn) { provider = typeof fn === 'function' ? fn : null; dirty = true; return !!provider; },
     rebuild: function () { dirty = true; }, replay: function () { hiddenAt = hiddenAt || 1; drawn = false; },
     towers: function () { return win ? win.towers.map(function (t) { return { lat: t.lat, lon: t.lon, kind: t.kind, t0: t.t0, lod: t._f === frameNo ? t._lod : -1 }; }) : []; },
