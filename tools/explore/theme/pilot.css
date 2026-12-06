@@ -117,6 +117,7 @@ a { color: var(--link); }
 #p-fast[data-level="3"] { background: var(--warn); box-shadow: 0 0 18px #ffae00cc; }
 .p-hud { position: fixed; z-index: 6; display: flex; flex-direction: column; gap: 4px; pointer-events: none; box-sizing: border-box; }
 .p-hud > * { pointer-events: auto; }
+.p-hud-sub[data-key="hyperjump"] { pointer-events: none; }   /* the arrival read-out takes no taps: the card's close x under it stays tappable (I1 R4, train 4) */
 .p-hud-sub { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; overflow-wrap: anywhere; max-width: 100%; box-sizing: border-box; }
 .p-hud-status, .p-hud-top, .p-hud-bottom { left: calc(8px + var(--p-l)); right: calc(8px + var(--p-r)); align-items: center; }
 .p-hud-status .p-hud-sub { background: none; border: 0; padding: 0; color: var(--dim); font-size: 11px; text-align: center; }

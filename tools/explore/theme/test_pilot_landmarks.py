@@ -214,7 +214,7 @@ def test_seed_in_browser_and_go_list(site_url, browser):
       return { after: prev && prev.getAttribute('aria-labelledby'), cat: s.getAttribute('data-p-sheet-cat'), rows: s.querySelectorAll('.p-lm-row').length,
         h: bs.map(b => b.getBoundingClientRect().height), keys: bs.map(b => b.getAttribute('aria-keyshortcuts')),
         src: s.querySelector('[data-p-lm-src]').textContent, rule: s.querySelector('[data-p-lm-rule]').textContent }; })()""")
-    assert g and g['after'] == 'p-sheet-h-go' and g['cat'] == 'go' and g['rows'] == 29, g
+    assert g and g['after'] == 'p-sheet-h-places' and g['cat'] == 'go' and g['rows'] == 29, g
     assert all(h >= 44 for h in g['h']), g['h']
     assert g['keys'] == ['{', '}'], g['keys']
     assert 'shipped with Drone View' in g['src'] and 'not live' in g['src'] and 'October 2026' in g['src']

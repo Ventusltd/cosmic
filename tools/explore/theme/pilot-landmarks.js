@@ -240,7 +240,8 @@
       var sec = null, els = {};
       function make() {
         if (sec && D.contains(sec)) return sec;
-        var anchor = D.querySelector('[aria-labelledby="p-sheet-h-go"]');
+        // after the Place tour, so that Go to and the Place tour stay on screen when GO opens on a phone (I1 R5, train 4)
+        var anchor = D.querySelector('[aria-labelledby="p-sheet-h-places"]') || D.querySelector('[aria-labelledby="p-sheet-h-go"]');
         if (!anchor) return null;
         sec = D.createElement('section');
         sec.className = 'p-sheet-grp p-lm'; sec.setAttribute('data-p-sheet-cat', 'go'); sec.setAttribute('aria-labelledby', 'p-sheet-h-lm');
