@@ -26,5 +26,4 @@
 .p-ukpn-dl dd { margin: 0; overflow-wrap: anywhere; min-width: 0; }
 .p-ukpn-tx { max-height: min(32vh, 180px); overflow: auto; overflow-wrap: anywhere; }
 .p-ukpn-txrow { border-top: 1px solid #2f343d; padding: 4px 0; }
-.p-ukpn-hudbtn { color: #35e6bb; }
 @media (prefers-reduced-motion: reduce) { .p-ukpn-btn, .p-ukpn-item { transition: none; } }

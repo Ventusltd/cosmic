@@ -1,6 +1,14 @@
 /* Pilot module: Pipeline News ticker (MARQUEE-53, optional). Contract: /tmp/vk/pilot200/CONTRACT.md v1.
-   A thin headline strip in the top HUD slot, streamed at run time from the same published feeds Pipeline News reads.
+   A thin headline strip, streamed at run time from the same published feeds Pipeline News reads.
    Nothing is copied into cosmic (photon rule).
+   Edge strip (owner rule, UI2 FULLSCREEN, EDGEWISE-12): one thin screen-wide strip on the bottom edge, straight above the
+   attribution line (#credit), in the --p-edge band that pilot-sheet.css reserves under the category row. Headlines
+   only, each a link to its article: no status chip, no pause or close button, no NEAR/category tags, no dates or ages. Feed status, dates, "shown first because" reasons, the details card and the
+   show/hide switch live in the Pipeline News panel. The strip holds still on hover, while a finger is on it, while a
+   card is open and while a headline has keyboard focus, and it never moves under reduced motion. It is not shown while
+   the feed is offline or failed (the panel says headlines are unknown, not zero). body.p-news-on (not a *ticker*
+   class: QA's [class*=ticker] selector must find only the strip) sets --p-edge to the strip's height, which lifts the category row and everything docked
+   above it; with the strip off the band closes to 0.
 
    Sources (pinned to Pipeline News V9.78, edition 202611280922, Ventusltd/globalgrid2050):
    - Live headlines: globalgrid2050 branch pipeline-news-data, dist/pipeline_headlines.json. Written by the workflow
@@ -199,7 +207,7 @@
   function ctxKey() { return ctx.state + '|' + (ctx.selected ? ctx.selected.ref : '') + '|' + ctx.sites.map(function (s) { return s.ref; }).join(','); }
 
   // ---- state
-  var S = { doc: null, source: P.offline ? 'offline' : 'loading', rows: [], price: null, priceErr: '', shown: [], key: '', paused: false, hidden: false, fetchedAt: 0 };
+  var S = { doc: null, source: P.offline ? 'offline' : 'loading', rows: [], price: null, priceErr: '', shown: [], key: '', hidden: false, fetchedAt: 0 };
   try { S.hidden = W.localStorage.getItem('p-ticker-hidden') === '1'; } catch (e) { /* none */ }
   var reducedMQ = W.matchMedia ? W.matchMedia('(prefers-reduced-motion: reduce)') : null;
   function reduced() { return !!(P.reduced || (reducedMQ && reducedMQ.matches)); }
@@ -246,7 +254,7 @@
   function status() {
     var lab = feedLabel(S.doc, S.source, Date.now());
     return { state: lab.state, chip: lab.chip, text: lab.text, source: S.source, items: S.rows.length, generated_at: S.doc ? S.doc.generated_at : null,
-      context: ctx.state, near: S.shown.filter(function (x) { return x.rel && x.rel.score > 0; }).length, hidden: S.hidden, paused: S.paused, reduced: reduced(),
+      context: ctx.state, near: S.shown.filter(function (x) { return x.rel && x.rel.score > 0; }).length, hidden: S.hidden, shown: !!host, reduced: reduced(),
       price: S.price ? { date: S.price.date, mean: S.price.mean } : null, order: S.shown.map(function (x) { return x.kind === 'price' ? 'price' : x.row.link; }) };
   }
   function entries() {
@@ -258,78 +266,90 @@
     }
     return list;
   }
-  function itemHTML(e, k, now) {
-    if (e.kind === 'price') {
-      return '<span class="p-ticker-tag">MARKET</span><span class="p-ticker-t">GB system sell price £' + e.p.mean.toFixed(2) + '/MWh daily mean — Elexon</span>' +
-        '<span class="p-ticker-d">' + esc(fmtDay(e.p.ms) + ' · ' + age(e.p.ms, now) + ' · historical') + '</span>';
+  /* Strip item: headline and publisher only, linked to the article. The market item names its settlement day inside the
+     headline, so a historical price never reads as a live quote; it links to Pipeline News, which shows it. */
+  function itemHTML(e) {
+    if (e.kind === 'price') return '<span class="p-ticker-t">GB system sell price £' + e.p.mean.toFixed(2) + '/MWh, ' + esc(fmtDay(e.p.ms)) + ' daily mean — Elexon</span>';
+    return '<span class="p-ticker-t">' + esc(e.row.title + ' — ' + e.row.source) + '</span>';
+  }
+  function itemHref(e) { return e.kind === 'price' ? PN_URL : e.row.link; }
+  // the strip is not drawn for these states: an empty or "failed" strip would read as "no news" (unknown, never zero)
+  var NO_STRIP = { offline: 1, unavailable: 1 };
+  function unmount() {
+    if (host && host.parentNode) host.parentNode.removeChild(host);
+    host = null; D.body.classList.remove('p-news-on');
+  }
+  function mount() {
+    if (!host || !host.parentNode) {
+      host = D.createElement('div'); host.id = 'p-ticker-edge'; host.className = 'p-ticker'; host.setAttribute('role', 'region');
+      D.body.appendChild(host); wire(host);
     }
-    var r = e.row;
-    return (e.rel.score > 0 ? '<span class="p-ticker-tag p-ticker-near">NEAR</span>' : (r.category ? '<span class="p-ticker-tag">' + esc(r.category) + '</span>' : '')) +
-      '<span class="p-ticker-t">' + esc(r.title + ' — ' + r.source) + '</span><span class="p-ticker-d' + (r.dt.kind ? '' : ' p-ticker-unk') + '">' + esc(dateText(r.dt, now)) + '</span>';
+    D.body.classList.add('p-news-on');
+    return host;
   }
   function render() {
-    if (!P.hud) return;
-    if (S.hidden) { P.hud('top:ticker', null); host = null; P.credit('ticker', null); P.credit('ticker-price', null); renderPanel(); return; }
     var now = Date.now(), lab = feedLabel(S.doc, S.source, now), list = entries();
     S.shown = list;
-    var key = JSON.stringify([lab.chip, lab.state, list.map(function (e) { return e.kind === 'price' ? 'p' + e.p.date : e.row.link + (e.rel.score > 0 ? '*' : '') + dateText(e.row.dt, now); })]);
-    if (host && key === S.key && host.parentNode) { sync(); renderPanel(); return; }
+    if (S.hidden || NO_STRIP[lab.state] || (lab.state !== 'loading' && !list.length)) {
+      S.key = ''; unmount(); P.credit('ticker', null); P.credit('ticker-price', null); renderPanel(); emitLayout(); return;
+    }
+    var key = JSON.stringify([lab.state, lab.text, list.map(function (e) { return e.kind === 'price' ? 'p' + e.p.date : e.row.link; })]);
+    if (host && host.parentNode && key === S.key) { sync(); renderPanel(); return; }
     S.key = key;
-    var items = list.map(function (e, k) { return '<li><button type="button" class="p-ticker-item" data-p-ticker-i="' + k + '">' + itemHTML(e, k, now) + '</button></li>'; }).join('');
-    var copy = list.map(function (e, k) { return '<span class="p-ticker-item">' + itemHTML(e, k, now) + '</span>'; }).join('');
-    var empty = '<li class="p-ticker-msg">' + esc(lab.state === 'loading' ? 'Loading headlines…' : lab.state === 'offline' ? 'Offline: headlines unknown, not zero.' :
-      'Headlines unavailable: ' + lab.text) + '</li>';
-    var html = '<div class="p-ticker" data-state="' + esc(lab.state) + '" role="group" aria-label="Pipeline News ticker">' +
-      '<button type="button" class="p-ticker-chip" data-p-ticker-chip="1" aria-label="Feed status: ' + esc(lab.text) + '" title="' + esc(lab.text) + '">' + esc(lab.chip) + '</button>' +
-      '<div class="p-ticker-vp" tabindex="0" role="region" aria-label="Headlines from Pipeline News; focus or tap to pause">' +
-      '<div class="p-ticker-track"><ul class="p-ticker-list" aria-label="Headlines with publisher and date">' + (list.length ? items : empty) + '</ul>' +
-      (list.length > 1 ? '<div class="p-ticker-list p-ticker-copy" aria-hidden="true" inert>' + copy + '</div>' : '') + '</div></div>' +
-      '<button type="button" class="p-ticker-btn" data-p-ticker-pause="1" aria-pressed="false" aria-label="Pause ticker">❚❚</button>' +
-      '<button type="button" class="p-ticker-btn" data-p-ticker-hide="1" aria-label="Hide ticker (show again from the NEWS tab)">✕</button></div>';
-    host = P.hud('top:ticker', html);
-    if (host) { host.classList.add('p-ticker-host'); firstRow(host); if (!host.hasAttribute('data-p-ticker-wired')) { host.setAttribute('data-p-ticker-wired', '1'); wire(host); } }
+    var el = mount();
+    el.setAttribute('data-state', lab.state);
+    el.setAttribute('aria-label', 'Pipeline News headlines, each opens its article in a new tab. Feed status: ' + lab.text);
+    if (lab.state === 'loading') { el.setAttribute('aria-busy', 'true'); el.innerHTML = ''; }   // a quiet empty band; nothing claimed yet
+    else {
+      el.removeAttribute('aria-busy');
+      var items = list.map(function (e) {
+        return '<li><a class="p-ticker-item" href="' + esc(itemHref(e)) + '" target="_blank" rel="noopener noreferrer">' + itemHTML(e) + '</a></li>';
+      }).join('');
+      var copy = list.map(function (e) { return '<span class="p-ticker-item">' + itemHTML(e) + '</span>'; }).join('');
+      el.innerHTML = '<div class="p-ticker-vp"><div class="p-ticker-track"><ul class="p-ticker-list" aria-label="Headlines with publisher">' + items + '</ul>' +
+        (list.length > 1 ? '<div class="p-ticker-list p-ticker-copy" aria-hidden="true" inert>' + copy + '</div>' : '') + '</div></div>';
+    }
     P.credit('ticker', S.source === 'live' || S.source === 'snapshot' ? CREDIT_NEWS : null);
     P.credit('ticker-price', S.price ? CREDIT_PRICE : null);
-    sync(); measure(); renderPanel();
+    sync(); measure(); renderPanel(); emitLayout();
   }
-  var focused = false, cardOpen = false;
+  // floating controls move with --p-edge; core slots that are placed in JS (layoutSlots) follow on the next resize event
+  var lastOn = null;
+  function emitLayout() {
+    var on = !!host;
+    if (on === lastOn) return; lastOn = on;
+    try { W.dispatchEvent(new Event('resize')); } catch (e) { /* old engines */ }
+  }
+  /* data-motion: flowing (the loop runs) | held (paused where it is: finger on the strip, a card open) |
+     static (no loop, from the start, swipe to scroll: reduced motion, keyboard focus, a single item). */
+  var focused = false, cardOpen = false, touching = false, touchT = 0;
   function sync() {
     if (!host) return;
-    var box = host.querySelector('.p-ticker'); if (!box) return;
-    var still = reduced() || S.paused || focused || cardOpen || S.shown.length < 2;
-    box.setAttribute('data-motion', still ? 'static' : 'flowing');
+    var box = host;
+    var stat = reduced() || focused || S.shown.length < 2, held = touching || cardOpen;
+    box.setAttribute('data-motion', stat ? 'static' : held ? 'held' : 'flowing');
     box.setAttribute('data-reduced', reduced() ? 'true' : 'false');
-    var b = host.querySelector('[data-p-ticker-pause]');
-    if (b) { b.setAttribute('aria-pressed', S.paused ? 'true' : 'false'); b.textContent = S.paused ? '▶' : '❚❚'; b.setAttribute('aria-label', S.paused ? 'Resume ticker' : 'Pause ticker'); b.hidden = reduced() || S.shown.length < 2; }
   }
   function measure() {
     if (!host) return;
-    var box = host.querySelector('.p-ticker'), list = host.querySelector('ul.p-ticker-list'); if (!box || !list) return;
+    var box = host, list = host.querySelector('ul.p-ticker-list'); if (!list) return;
     var w = list.getBoundingClientRect().width;
     box.style.setProperty('--p-ticker-w', w + 'px');
     box.style.setProperty('--p-ticker-dur', Math.max(20, w / 45) + 's');
   }
   function wire(el) {
-    el.addEventListener('click', function (e) {
-      var t = e.target && e.target.closest ? e.target : null; if (!t) return;
-      var it = t.closest('[data-p-ticker-i]');
-      if (it) { openItem(+it.getAttribute('data-p-ticker-i')); return; }
-      if (t.closest('[data-p-ticker-pause]')) { S.paused = !S.paused; sync(); return; }
-      if (t.closest('[data-p-ticker-hide]')) { setHidden(true); return; }
-      if (t.closest('[data-p-ticker-chip]')) { openStatus(); }
-    });
-    // keyboard focus on a headline holds the strip still (as in Pipeline News); focus on the chip or buttons does not
-    el.addEventListener('focusin', function (e) { focused = !!(e.target.closest && e.target.closest('.p-ticker-vp')); sync(); });
-    el.addEventListener('focusout', function (e) { var vp = el.querySelector('.p-ticker-vp'); if (!vp || !vp.contains(e.relatedTarget)) { focused = false; sync(); } });
+    // keyboard focus on a headline stops the loop and lets the browser scroll that headline into view (as in Pipeline News)
+    el.addEventListener('focusin', function () { focused = true; sync(); });
+    el.addEventListener('focusout', function (e) { if (!el.contains(e.relatedTarget)) { focused = false; sync(); } });
+    // a finger on the strip holds it where it is, so the headline under it can be read and tapped
+    el.addEventListener('pointerdown', function () { touching = true; clearTimeout(touchT); sync(); });
+    var lift = function () { clearTimeout(touchT); touchT = setTimeout(function () { touching = false; sync(); }, 1500); };
+    el.addEventListener('pointerup', lift); el.addEventListener('pointercancel', lift); el.addEventListener('pointerleave', lift);
   }
-  /* Keep the strip as the first row of the top slot, straight under the core HUD. Lower rows reach the phone's stick
-     and FAST button at 390x844, and a full-width strip there would cover them. Moving our own sub-slot does not
-     change any slot heights. */
-  function firstRow(el) { var par = el.parentNode; if (par && par.firstChild !== el) par.insertBefore(el, par.firstChild); }
   function setHidden(on) {
     S.hidden = !!on; try { W.localStorage.setItem('p-ticker-hidden', on ? '1' : '0'); } catch (e) { /* none */ }
     focused = false; S.key = ''; render();
-    if (on && P.note) P.note('Ticker hidden. Show it again from the NEWS tab.', 3500);
+    if (on && P.note) P.note('Ticker hidden. Show it again from Pipeline News.', 3500);
   }
   function linkBtn(href, text, rel) { return '<a class="pbtn p-ticker-link" href="' + esc(href) + '" target="_blank" rel="' + (rel || 'noopener') + '">' + esc(text) + '</a>'; }
   function openItem(k) {
@@ -355,14 +375,6 @@
     }
     cardOpen = true; sync();
   }
-  function openStatus() {
-    var lab = feedLabel(S.doc, S.source, Date.now());
-    P.card({ title: 'Ticker feed status', cap: 'PIPELINE NEWS TICKER', html: '<p>' + esc(lab.text) + '</p>' +
-      '<p class="p-ticker-cnote">' + esc(S.rows.length + ' headlines shown, newest first. Refresh is overdue after 36 h. The collector runs at 04:41, 10:41 and 16:41 UTC. ' +
-      (S.price ? 'Market item: settlement date ' + S.price.date + '.' : S.priceErr ? 'Market item unavailable (' + S.priceErr + ').' : '') + ' Local ranking: ' + ctxText()) + '</p>' +
-      '<p class="p-ticker-acts">' + linkBtn(PN_NEWS, 'Open Pipeline News') + '</p>' });
-    cardOpen = true; sync();
-  }
   function ctxText() {
     return ctx.state === 'ok' ? ctx.sites.length + ' REPD sites within 25 km; headlines go first only when their own feed entry names one of them.' :
       ctx.state === 'notloaded' ? 'off until the REPD layer has loaded.' : ctx.state === 'error' ? 'off (REPD register failed to load).' : 'off (no REPD module).';
@@ -374,25 +386,31 @@
   function renderPanel() {
     if (!P.panel) return;
     var now = Date.now(), lab = feedLabel(S.doc, S.source, now);
+    var more = function (k, what) { return ' <button type="button" class="pbtn p-ticker-more" data-p-ticker-i="' + k + '" aria-label="Details: ' + esc(what) + '">Details</button>'; };
     var rows = (S.shown.length ? S.shown : entries()).map(function (e, k) {
-      if (e.kind === 'price') return '<li><b>MARKET</b> GB system sell price £' + e.p.mean.toFixed(2) + '/MWh · ' + esc(fmtDay(e.p.ms)) + ' (historical)</li>';
+      if (e.kind === 'price') return '<li><b>MARKET</b> GB system sell price £' + e.p.mean.toFixed(2) + '/MWh · ' + esc(fmtDay(e.p.ms)) + ' (historical)' + more(k, 'GB system sell price') + '</li>';
       var r = e.row;
       return '<li>' + (e.rel.score > 0 ? '<b class="p-ticker-near">NEAR</b> ' : '') + '<a href="' + esc(r.link) + '" target="_blank" rel="noopener noreferrer">' + esc(r.title) + '</a> — ' + esc(r.source) +
-        ' · <span class="' + (r.dt.kind ? '' : 'p-ticker-unk') + '">' + esc(r.dt.kind ? r.dt.kind + ' ' + dateText(r.dt, now) : r.dt.note) + '</span></li>';
+        ' · <span class="' + (r.dt.kind ? '' : 'p-ticker-unk') + '">' + esc(r.dt.kind ? r.dt.kind + ' ' + dateText(r.dt, now) : r.dt.note) + '</span>' + more(k, r.title) + '</li>';
     }).join('');
     var html = '<div class="p-ticker-panel"><p class="p-ticker-pstat" data-state="' + esc(lab.state) + '">' + esc(lab.text) + '</p>' +
       '<p><button type="button" class="pbtn" data-p-ticker-toggle="1" aria-pressed="' + (S.hidden ? 'false' : 'true') + '">' + (S.hidden ? 'Show ticker strip' : 'Hide ticker strip') + '</button> ' +
       linkBtn(PN_NEWS, 'Open Pipeline News') + '</p>' +
       (rows ? '<ol class="p-ticker-plist">' + rows + '</ol>' : '<p>No headlines to show. Headlines unknown, not zero.</p>') +
+      '<p class="p-ticker-cnote">' + esc(S.rows.length + ' headlines, newest first. Refresh is overdue after 36 h. The collector runs at 04:41, 10:41 and 16:41 UTC. ' +
+      (S.price ? 'Market item: settlement date ' + S.price.date + ' (historical, not a live quote). ' : S.priceErr ? 'Market item unavailable (' + S.priceErr + '). ' : '')) + '</p>' +
       '<p class="p-ticker-cnote">Pipeline News ' + PN_VERSION + ' (edition ' + PN_EDITION + ') feeds, streamed at run time. Headlines and links only, from public RSS/Atom feeds. Local ranking: ' + esc(ctxText()) + '</p></div>';
     if (!panelBody) {
       panelBody = P.panel('ticker', html, { title: 'Pipeline News', icon: 'NEWS', open: false });
-      if (panelBody) panelBody.addEventListener('click', function (e) { if (e.target.closest && e.target.closest('[data-p-ticker-toggle]')) setHidden(!S.hidden); });
+      if (panelBody) panelBody.addEventListener('click', function (e) {
+        var t = e.target && e.target.closest ? e.target : null; if (!t) return;
+        if (t.closest('[data-p-ticker-toggle]')) { setHidden(!S.hidden); return; }
+        var it = t.closest('[data-p-ticker-i]'); if (it) openItem(+it.getAttribute('data-p-ticker-i'));
+      });
     } else panelBody.innerHTML = html;
   }
 
   // ---- wiring
-  if (!S.hidden && P.hud) { host = P.hud('top:ticker', '<div class="p-ticker" data-state="loading"><span class="p-ticker-msg">Loading headlines…</span></div>'); if (host) host.classList.add('p-ticker-host'); }
   P.on('repd:select', function (d) { if (d && d.ref != null) { ctx.selected = { ref: String(d.ref), at: Date.now() }; render(); } });
   P.on('repd:ready', function () { askContext(true); });
   P.on('arrive', function () { askContext(true); });
@@ -401,7 +419,9 @@
   P.on('ticker:show', function (q) { setHidden(q && q.hidden === true); });
   if (reducedMQ && reducedMQ.addEventListener) reducedMQ.addEventListener('change', function () { sync(); });
   // The shared card has no close event; a tap on the canvas or another card ends "reading".
-  D.addEventListener('pointerdown', function (e) { if (cardOpen && !(e.target.closest && (e.target.closest('#card') || e.target.closest('.p-ticker')))) { cardOpen = false; sync(); } }, true);
+  D.addEventListener('pointerdown', function (e) { if (cardOpen && !(e.target.closest && (e.target.closest('#card') || e.target.closest('.p-ticker') || e.target.closest('.p-ticker-panel')))) { cardOpen = false; sync(); } }, true);
+  // before the first frame: the strip's empty band (and --p-edge) is in place, so controls do not jump when headlines arrive
+  if (!S.hidden && !P.offline) { mount().setAttribute('data-state', 'loading'); host.setAttribute('aria-busy', 'true'); host.setAttribute('aria-label', 'Pipeline News headlines, loading'); lastOn = true; }
   P.ready(function () {
     render();
     loadFeed().then(loadPrice);

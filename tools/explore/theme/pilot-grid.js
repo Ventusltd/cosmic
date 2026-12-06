@@ -256,6 +256,10 @@
       var near = dr.filter(function (o) { return S.named[o.i] && o.d < (S.cls[o.i] >= 275 ? 6000 : 3000); }).sort(function (a, c) { return a.d - c.d; });
       g.font = '600 12px system-ui, sans-serif'; g.textBaseline = 'middle';
       var labelled = 0;
+      if (P.label) {   // UI2 LEGIBILITY: the core placer declutters across layers, avoids the chrome and caps phones
+        near.forEach(function (o) { var c = S.cls[o.i]; if (P.label(S.name[o.i], o.x, o.y, { pri: 40 + c / 100, d: o.d, r: 6, group: 'grid-subs', key: 'gs:' + o.i })) o.label = S.name[o.i]; });
+        near = [];
+      }
       for (var j = 0; j < near.length && labelled < 24; j++) {
         var o = near[j], t = S.name[o.i], w = g.measureText(t).width + 8, x = o.x + 9, y = o.y - 8, hit = false;
         for (var q = 0; q < occ.length; q++) { var R = occ[q]; if (x < R[2] && x + w > R[0] && y - 9 < R[3] && y + 9 > R[1]) { hit = true; break; } }
@@ -335,12 +339,13 @@
     e.preventDefault(); fly(a[0], a[1], a[2], b.getAttribute('data-p-grid-label') || '', a.length > 3 ? a[3] : null);
   });
 
-  // ---- S09 panel: layers / find / nearest
+  // ---- S09 panel: layers / find. No "Nearest" pane (DUPLICATES.md #4): Find substations (subfind) owns the nearest
+  // list, from the same substations file. Find stays: it alone searches named circuits (lines).
   var body = null, tab = 'layers';
   function panelHtml() {
     return '<div class="p-grid">' +
       '<div class="p-grid-tabs" role="tablist">' +
-      ['layers:Layers', 'find:Find', 'near:Nearest'].map(function (t) { var p = t.split(':'); return '<button type="button" role="tab" class="p-grid-tab" data-p-grid-tab="' + p[0] + '" aria-selected="' + (p[0] === tab) + '">' + p[1] + '</button>'; }).join('') +
+      ['layers:Layers', 'find:Find'].map(function (t) { var p = t.split(':'); return '<button type="button" role="tab" class="p-grid-tab" data-p-grid-tab="' + p[0] + '" aria-selected="' + (p[0] === tab) + '">' + p[1] + '</button>'; }).join('') +
       '</div>' +
       '<div class="p-grid-pane" data-p-grid-pane="layers"><ul class="p-grid-tog"></ul>' +
       '<p class="p-grid-src">Lines and substations: GridAtlas atlas-v9 release, Data © ' + OSM_LINK + ' (ODbL). Each layer loads only when switched on. Lines are drawn along mapped vertices; far away only the higher voltages draw.</p></div>' +
@@ -349,7 +354,6 @@
       '<label class="p-grid-lbl" for="p-grid-q">Name or operator</label><input id="p-grid-q" class="p-grid-q" type="search" autocomplete="off" placeholder="e.g. Enderby, Drax, UK Power Networks">' +
       '<div class="p-grid-chips" aria-label="Voltage class">' + CLS.map(function (c) { return '<button type="button" class="p-grid-chip" data-p-grid-cls="' + c + '" aria-pressed="false"><i style="background:' + CLS_COL[c] + '"></i>' + c + '</button>'; }).join('') + '</div>' +
       '<p class="p-grid-dim p-grid-fstat" role="status"></p><ol class="p-grid-list p-grid-fres"></ol></div>' +
-      '<div class="p-grid-pane" data-p-grid-pane="near" hidden><p class="p-grid-dim p-grid-nstat" role="status"></p><ol class="p-grid-list p-grid-nres"></ol></div>' +
       '</div>';
   }
   function q(sel) { return body ? body.querySelector(sel) : null; }
@@ -380,7 +384,7 @@
         Array.prototype.forEach.call(body.querySelectorAll('[data-p-grid-tab]'), function (b) { b.setAttribute('aria-selected', String(b === t)); });
         Array.prototype.forEach.call(body.querySelectorAll('[data-p-grid-pane]'), function (p) { p.hidden = p.getAttribute('data-p-grid-pane') !== tab; });
         if (tab !== 'layers') load('subs').catch(function () {});
-        if (tab === 'find') refreshFind(); if (tab === 'near') nearList(true);
+        if (tab === 'find') refreshFind();
       } else if (t.hasAttribute('data-p-grid-on')) { var k = t.getAttribute('data-p-grid-on'); setOn(k, !on[k]); }
       else if (t.hasAttribute('data-p-grid-retry')) { var r = t.getAttribute('data-p-grid-retry'); load(r, true).catch(function () {}); }
       else if (t.hasAttribute('data-p-grid-cls')) { var c = t.getAttribute('data-p-grid-cls'); clsOn[c] = !clsOn[c]; t.setAttribute('aria-pressed', String(!!clsOn[c])); if (what === 'lines' && clsOn[c] && K[c]) load(c).catch(function () {}); refreshFind(); }
@@ -470,27 +474,15 @@
       return { i: i, name: S.name[i], operator: S.op[i], kv: S.cls[i], voltage: S.volt[i], lat: S.lat[i], lon: S.lon[i], d: d, brg: bearing(lat, lon, S.lat[i], S.lon[i]) };
     }).sort(function (a, b) { return a.d - b.d; });
   }
-  var lastNear = 0;
-  function nearList(force) {
-    var ol = q('.p-grid-nres'), stt = q('.p-grid-nstat'); if (!ol || tab !== 'near' || !P.camLL) return;
-    var now = performance.now(); if (!force && now - lastNear < 500) return; lastNear = now;
-    if (!SB) { stt.textContent = P.offline ? 'Offline: substations not loaded.' : 'Loading 5,800 substations…'; return; }
-    var c = P.camLL(), r = nearest(c.lat, c.lon, 10);
-    stt.textContent = 'Nearest 33 kV+ substations to you (' + c.lat.toFixed(4) + ', ' + c.lon.toFixed(4) + ')';
-    var dirs = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
-    ol.innerHTML = r.map(function (o) { return '<li><button type="button" class="p-grid-jump" data-p-grid-jump="s:' + o.i + '"><i class="p-grid-sw p-grid-sq" style="background:' + CLS_COL[o.kv] + '"></i><span>' + esc(o.name) + '</span><small>' + fmtD(o.d) + ' ' + dirs[Math.round(o.brg / 45) % 8] + ' · ' + esc(kvText(o.voltage)) + '</small></button></li>'; }).join('');
-  }
-
-  // ---- S17 HUD: nearest grid asset + legend
+  // ---- S17 HUD: legend only (the nearest asset is core #h-near's one read-out, DUPLICATES.md)
   var lastHud = 0;
   function legend() {
     return ORDER.filter(function (k) { return on[k]; }).map(function (k) { return '<i class="p-grid-sw' + (k === 'subs' ? ' p-grid-sq' : '') + '" style="background:' + K[k].col + '" title="' + esc(K[k].title) + '"></i>' + (k === 'subs' ? 'sub' : k); }).join(' ');
   }
   function hudTick() {
     var now = performance.now(); if (now - lastHud < 500 || !P.camLL) return; lastHud = now;
-    var lg = legend(), txt = '';
-    if (SB && on.subs) { var c = P.camLL(), r = nearest(c.lat, c.lon, 1)[0]; if (r) txt = esc(r.name) + ' · ' + r.kv + ' kV class · ' + fmtD(r.d); }
-    P.hud('status:grid', lg || txt ? '<span class="p-grid-hud">' + (lg ? '<span class="p-grid-leg">' + lg + '</span>' : '') + (txt ? ' <span>Grid: ' + txt + '</span>' : '') + '</span>' : '');
+    var lg = legend();
+    P.hud('status:grid', lg ? '<span class="p-grid-hud"><span class="p-grid-leg">' + lg + '</span></span>' : '');
   }
 
   // ---- events for other modules (W07 vicinity, W09 nav): no extra globals
@@ -509,7 +501,7 @@
   P.addLayer(lineLayer); P.addLayer(subLayer);
   body = P.panel('grid', panelHtml(), { title: 'Grid', icon: 'kV' });
   if (body) { bindPanel(); renderToggles(); }
-  P.onFrame(function () { hudTick(); nearList(false); });
+  P.onFrame(hudTick);
   function start() {
     if (P.setLayerVisible) { P.setLayerVisible('grid', ['400', '275', '132', '66'].some(function (x) { return on[x]; })); P.setLayerVisible('grid-subs', !!on.subs); }
     if (P.offline) { ORDER.forEach(function (k) { if (on[k]) st[k].state = 'offline'; }); renderToggles(); return; }

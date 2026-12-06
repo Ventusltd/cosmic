@@ -68,13 +68,14 @@
   PILOT.version = '1';
   PILOT.reduced = REDUCED;
   PILOT.offline = NO_NET;
+  PILOT.startURL = location.href;   // the address as opened, before the start flight writes #place= (FIRSTSCREEN opening reads it)
   PILOT.esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
   PILOT.on = function (n, fn) { (bus[n] = bus[n] || []).push(fn); return function () { PILOT.off(n, fn); }; };
   PILOT.off = function (n, fn) { var a = bus[n], i = a ? a.indexOf(fn) : -1; if (i >= 0) a.splice(i, 1); };
   PILOT.emit = function (n, d) { (bus[n] || []).slice().forEach(function (fn) { try { fn(d); } catch (e) { warnOnce('listener ' + n, e); } }); };
   PILOT.onFrame = function (fn) { return PILOT.on('frame', function (d) { fn(d.dt, d.now); }); };
   PILOT.ready = function (fn) { if (isReady) { try { fn(PILOT); } catch (e) { warnOnce('ready', e); } } else readyQ.push(fn); };
-  function fireReady() { if (isReady) return; isReady = true; readyQ.splice(0).forEach(function (fn) { try { fn(PILOT); } catch (e) { warnOnce('ready', e); } }); PILOT.emit('ready', {}); }
+  function fireReady() { if (isReady) return; isReady = true; readyQ.splice(0).forEach(function (fn) { try { fn(PILOT); } catch (e) { warnOnce('ready', e); } }); PILOT.emit('ready', {}); if (PILOT.keys) PILOT.keys.sync(); }
   PILOT.module = function (name, info) { info = info || {}; mods = mods.filter(function (m) { return m.name !== name; }); mods.push({ name: String(name), version: String(info.version || ''), owner: String(info.owner || '') }); return PILOT; };
   PILOT.modules = function () { return mods.map(function (m) { return { name: m.name, version: m.version, owner: m.owner }; }); };
 
@@ -358,8 +359,13 @@
   function hud() {
     var c = view.cam, deg = c.hdg, n = nearest();
     $('h-hdg').textContent = String(Math.round(deg) % 360).padStart(3, '0') + '° ' + HDG[Math.round(deg / 45) % 8];
-    $('h-alt').textContent = Math.round(c.agl) + ' m AGL' + (demOK ? ' · ' + Math.round(cam.z) + ' m AMSL' : '');
-    $('h-spd').textContent = (fast ? 'FAST ' + fast + ' · ' : '') + Math.round(cam.speed * 3.6) + ' km/h';
+    var gk = demOK || !!gsrc;   // same test ground() uses: without terrain the ground is unknown, never zero
+    $('h-alt-t').textContent = gk ? 'AGL' : 'ALT';
+    $('h-alt').textContent = gk ? Math.round(c.agl) + ' m' : '~' + Math.round(cam.z) + ' m';
+    $('h-alt').title = gk ? 'Height above ground' : 'Terrain not loaded: height above sea level, ground unknown';
+    $('h-gnd').textContent = gk ? Math.round(cam.z - c.agl) + ' m AMSL · you ' + Math.round(cam.z) + ' m AMSL' : 'unknown (terrain not loaded)';
+    $('h-spd').textContent = Math.round(cam.speed * 3.6) + ' km/h';
+    $('h-spd').setAttribute('data-fast', fast ? String(fast) : '');   // FAST shows as colour here; the level is on #p-fast
     $('h-pos').textContent = c.lat.toFixed(5) + ', ' + c.lon.toFixed(5);
     $('h-near').textContent = n ? n.n + ' · ' + fmtD(n.d) : '—';
     var tape = $('h-tape'), s = '';
@@ -375,14 +381,19 @@
     Object.keys(creditReg).forEach(function (k) { c.push(creditReg[k]); });
     c = c.filter(function (x, i) { return x && c.indexOf(x) === i; });
     var el = $('credit'); el.textContent = c.join(' · '); el.title = c.join('\n');
-    var tag = mode === 'sat' ? (satOK ? 'SAT' : 'GRID') : String((modes[mode] && modes[mode].title) || mode).toUpperCase().slice(0, 5);
-    $('h-sat').textContent = tag; $('h-sat').className = mode !== 'sat' || satOK ? 'ok' : 'off';
+    // no SAT badge (DUPLICATES.md #3): the view control shows the view, and a failure is in this credit line ("Imagery offline: …");
+    // it also flashes once under the HUD strip, the only text that shows over the map while the HUD is collapsed (GLASSHUD-17)
+    var satBad = mode === 'sat' && !satOK && (satTried || NO_NET);
+    // first screen stays calm (owner review): a failure on first load is told only by the credit line; a later SAT choice that fails flashes
+    if (satBad && !satBadShown && (W.performance ? performance.now() : 1e9) > 10000) hudAlert('Satellite imagery not loaded: showing the plain ground grid');
+    satBadShown = satBad;
   }
+  var satBadShown = false;
   PILOT.credit = function (id, text) { if (text == null || text === '') delete creditReg[id]; else creditReg[id] = String(text); credits(); };
     $('credit').addEventListener('click', function () { this.classList.toggle('open'); });
   function cardExtra() { var x = $('c-x'); if (!x) { x = D.createElement('div'); x.id = 'c-x'; $('card').insertBefore(x, $('c-ctx')); } return x; }
   function renderCard() {
-    var cap = $('card').querySelector('.cap'); if (cap) cap.textContent = 'PLACE NAMED IN CODE';
+    var cap = $('card').querySelector('.cap'); if (cap) cap.textContent = 'Place tour';
     cardExtra().textContent = '';
     if (!P) return;
     $('c-name').textContent = P.name;
@@ -401,7 +412,7 @@
     var el = $('card');
     if (!o) { cardMode = 'place'; renderCard(); return el; }
     cardMode = internal ? 'place' : 'ext';   // the core's own "flying to" card still yields to the code place card
-    el.classList.remove('min');
+    el.classList.remove('min'); if (!internal) D.body.classList.remove('p-card-off');
     var cap = el.querySelector('.cap'); if (cap) cap.textContent = o.cap || 'SELECTED';
     $('c-name').textContent = o.title || '';
     var has = o.lat != null && o.lon != null && isFinite(o.lat) && isFinite(o.lon);
@@ -423,33 +434,70 @@
   var slots = {};
   function slotEl(name) {
     if (slots[name]) return slots[name];
-    var el = D.createElement('div'); el.id = 'p-hud-' + name; el.className = 'p-hud p-hud-' + name; D.body.appendChild(el); slots[name] = el; layoutSlots(); return el;
+    var el = D.createElement('div'); el.id = 'p-hud-' + name; el.className = 'p-hud p-hud-' + name;
+    (name === 'status' ? $('hud-x') : D.body).appendChild(el);   // status lines live in the HUD details, never stacked over the map
+    slots[name] = el; layoutSlots(); return el;
   }
   function layoutSlots() {
+    if (!slots) return;   // early credits()/alert calls run before the slot table exists
     var hb = $('hud').getBoundingClientRect().bottom + 4, y = hb;
-    if (slots.status) { slots.status.style.top = y + 'px'; y += slots.status.offsetHeight + (slots.status.offsetHeight ? 4 : 0); }
     if (slots.top) { slots.top.style.top = y + 'px'; y += slots.top.offsetHeight + (slots.top.offsetHeight ? 4 : 0); }
     if (slots.left) slots.left.style.top = y + 'px';
     if (slots.right) slots.right.style.top = y + 'px';
     if (slots.bottom) {
-      var wide = W.innerWidth >= 900, card = $('card'), ref = wide ? $('pad') : (card.offsetHeight ? card : $('pad'));
-      slots.bottom.style.bottom = (W.innerHeight - ref.getBoundingClientRect().top + 6) + 'px';
+      var fl = $('p-bl'), card = $('card'), ref = fl && fl.offsetHeight ? fl : card.offsetHeight ? card : null;   // above the stick, else the card
+      if (ref) slots.bottom.style.bottom = (W.innerHeight - ref.getBoundingClientRect().top + 6) + 'px';
     }
   }
-  PILOT.hud = function (slot, html) {
+  // HUD details toggle (HUD.md): collapsed strip by default on phones, expanded on wide pointer-fine screens
+  function setHudX(on) {
+    on = !!on; $('hud-x').hidden = !on; D.body.classList.toggle('p-hudx', on);
+    var b = $('b-hudx'); b.setAttribute('aria-expanded', on ? 'true' : 'false'); b.title = (on ? 'Hide' : 'Show') + ' flight details';
+    if (on) { $('hud-alert').hidden = true; clearTimeout(alertT); }
+    layoutSlots();
+  }
+  // alerts (UI2 lane HUD, GLASSHUD-17): the only HUD text over the map while collapsed, and only for a few seconds
+  var ALERT_RX = /unavailable|offline|could not|cannot|failed|error|not loaded/i, alertT = 0;
+  function hudAlert(text, ms) {
+    var a = $('hud-alert'); a.textContent = String(text || ''); a.hidden = !text; clearTimeout(alertT);
+    alertT = setTimeout(function () { a.hidden = true; a.textContent = ''; layoutSlots(); }, ms || 6000); layoutSlots();
+  }
+  PILOT.hudAlert = hudAlert;
+  PILOT.hudDetails = function (on) { if (on != null) setHudX(on); return D.body.classList.contains('p-hudx'); };
+  function flipHudX() { setHudX(!D.body.classList.contains('p-hudx')); }
+  function slotKey(slot) {
     var parts = String(slot || '').split(':'), base = parts[0], key = (parts[1] || '_').replace(/[^\w-]/g, '');
     if (!/^(top|left|right|bottom|status)$/.test(base)) { warnOnce('hud slot ' + base, 'unknown slot, using status'); base = 'status'; }
-    var el = slotEl(base), sub = null;
+    return { base: base, key: key, id: base + ':' + key };
+  }
+  // hudRoute (declutter SHEET, GANGWAY-46): send one HUD row (e.g. 'top:modes') into another container, such as the
+  // command sheet; the module keeps calling PILOT.hud as before. host null puts the row back in its slot.
+  var hudRoutes = {};
+  PILOT.hudRoute = function (slot, host) {
+    var s = slotKey(slot), from = hudRoutes[s.id] || slots[s.base];
+    if (host) hudRoutes[s.id] = host; else delete hudRoutes[s.id];
+    var to = host || slotEl(s.base);
+    if (from && from !== to) for (var i = from.children.length - 1; i >= 0; i--) if (from.children[i].getAttribute('data-key') === s.key) to.appendChild(from.children[i]);
+    layoutSlots(); return to;
+  };
+  PILOT.hud = function (slot, html) {
+    var s = slotKey(slot), base = s.base, key = s.key;
+    var el = hudRoutes[s.id] || slotEl(base), sub = null;
     for (var i = 0; i < el.children.length; i++) if (el.children[i].getAttribute('data-key') === key) sub = el.children[i];
     if (!sub) { sub = D.createElement('div'); sub.className = 'p-hud-sub'; sub.setAttribute('data-key', key); el.appendChild(sub); }
     if (html == null || html === '') { sub.innerHTML = ''; sub.hidden = true; }
     else { if (typeof html === 'string') sub.innerHTML = html; else { sub.textContent = ''; sub.appendChild(html); } sub.hidden = false; }
-    layoutSlots();
+    if (base === 'status') {   // alerts flash once under the strip (hudAlert); the line itself stays in the details
+      var al = !sub.hidden && ALERT_RX.test(sub.textContent), t = sub.textContent.trim();
+      if (al) { sub.setAttribute('data-alert', ''); if (sub.getAttribute('data-alerted') !== t) { sub.setAttribute('data-alerted', t); hudAlert(t); } }
+      else { sub.removeAttribute('data-alert'); sub.removeAttribute('data-alerted'); }
+    }
+    layoutSlots(); if (PILOT.keys) PILOT.keys.sync();
     return sub;
   };
 
   // ---- panel dock (W01-S17): bottom sheet on phones, side sheet from 900 px
-  var panels = {}, openName = null, tabsEl = null, sheet = null, sheetT = null, sheetB = null;
+  var panels = {}, openName = null, tabsEl = null, sheet = null, sheetT = null, sheetB = null, tabDefault = true;
   function ensureDock() {
     if (sheet) return;
     tabsEl = D.createElement('div'); tabsEl.id = 'p-tabs'; tabsEl.setAttribute('role', 'toolbar'); tabsEl.setAttribute('aria-label', 'Panels'); D.body.appendChild(tabsEl);
@@ -465,6 +513,7 @@
     if (openName && openName !== name) PILOT.emit('panel', { name: openName, open: false });
     Object.keys(panels).forEach(function (k) { panels[k].body.hidden = k !== name; panels[k].tab.setAttribute('aria-expanded', k === name ? 'true' : 'false'); });
     sheetT.textContent = p.title; sheet.hidden = false; openName = name; D.body.classList.add('p-panel-open');
+    if (W.innerWidth < 900 && D.body.classList.contains('p-hudx')) setHudX(false);   // the details panel and a sheet never stack on phones
     PILOT.emit('panel', { name: name, open: true });
   }
   function closePanel() {
@@ -474,21 +523,37 @@
     PILOT.emit('panel', { name: n, open: false });
   }
   PILOT.panel = function (name, html, o) {
-    o = o || {}; ensureDock(); name = String(name); var p = panels[name];
+    o = o || {}; ensureDock(); name = String(name); var p = panels[name], isNew = false;
     if (!p) {
       var tab = D.createElement('button'); tab.type = 'button'; tab.className = 'pbtn'; tab.id = 'p-tab-' + name.replace(/[^\w-]/g, '');
       tab.setAttribute('aria-controls', 'p-sheet'); tab.setAttribute('aria-expanded', 'false');
       tab.addEventListener('click', function () { if (openName === name) closePanel(); else openPanel(name); });
       var body = D.createElement('div'); body.className = 'p-pbody'; body.hidden = true; sheetB.appendChild(body);
-      p = panels[name] = { tab: tab, body: body, title: name }; tabsEl.appendChild(tab);
-    }
+      p = panels[name] = { tab: tab, body: body, title: name, icon: '', tabbed: false }; isNew = true;
+      setTab(p, o.tab != null ? o.tab !== false : tabDefault);
+    } else if (o.tab != null) setTab(p, o.tab !== false);
+    if (o.icon) p.icon = String(o.icon);
     if (o.title) p.title = String(o.title);
     p.tab.textContent = p.title; p.tab.title = p.title;   // plain names, no code prefixes (UI review)
     if (html != null) { if (typeof html === 'string') p.body.innerHTML = html; else { p.body.textContent = ''; p.body.appendChild(html); } }
     if (openName === name) sheetT.textContent = p.title;
+    if (isNew) PILOT.emit('panel:add', { name: name, title: p.title, icon: p.icon, tab: p.tabbed });
     if (o.open) openPanel(name); else if (o.open === false && openName === name) closePanel();
+    if (PILOT.keys) PILOT.keys.sync();
     return p.body;
   };
+  // {tab:false} (declutter SHEET, GANGWAY-46): the panel lives only in the sheet, with no #p-tabs button; a command
+  // layer lists it from PILOT.panels() / the 'panel:add' event. PILOT.panelTabs(false) makes that the default for
+  // every panel, including those already registered (call it before the modules load).
+  function setTab(p, on) {
+    on = !!on;
+    if (on && !p.tabbed) tabsEl.appendChild(p.tab);
+    else if (!on && p.tab.parentNode) p.tab.parentNode.removeChild(p.tab);
+    p.tabbed = on;
+  }
+  PILOT.panelTabs = function (on) { ensureDock(); tabDefault = on !== false; Object.keys(panels).forEach(function (k) { setTab(panels[k], tabDefault); }); return tabDefault; };
+  PILOT.panels = function () { return Object.keys(panels).map(function (k) { var p = panels[k]; return { name: k, title: p.title, icon: p.icon, tab: p.tabbed, open: openName === k }; }); };
+  PILOT.openPanelName = function () { return openName; };
   PILOT.openPanel = openPanel;
   PILOT.closePanel = closePanel;
 
@@ -651,14 +716,14 @@
       for (var i = 0; i < 4; i++) { var a = c[i], b = c[(i + 1) % 4]; line3([s.p[0] + a[0], s.p[1] + a[1], gz], [s.p[0] + b[0], s.p[1] + b[1], gz]); line3([s.p[0] + a[0], s.p[1] + a[1], gz], [s.p[0] + a[0], s.p[1] + a[1], gz + 8]); }
       cx.stroke();
       var l = cam3(s.p[0], s.p[1], gz + 30);
-      if (l[2] > NEAR && l[2] < 4000) { var q = scr(l); cx.fillStyle = '#ffae00'; cx.font = '11px ui-monospace,monospace'; cx.fillText(s.name.slice(0, 28), q[0] + 4, q[1]); }
+      if (l[2] > NEAR && l[2] < 4000) { var q = scr(l); PILOT.label(s.name.slice(0, 28), q[0], q[1], { pri: 30, d: l[2], color: '#ffae00', r: 2, group: 'places', key: 'pl:' + s.name }); }
     });
   }
   function pickPlaces(sx, sy, v) {
     var best = null, bd = 24;
     subs.forEach(function (s) { var p = v.projectXYZ(s.p[0], s.p[1], ground(s.p[0], s.p[1]) + 15); if (p) { var d = Math.hypot(p.x - sx, p.y - sy); if (d < bd) { bd = d; best = s; } } });
     return best ? { title: best.name, cap: 'SUBSTATION (OPENSTREETMAP)', lat: best.lat, lon: best.lon,
-      html: '<p class="dim">Mapped in OpenStreetMap (ODbL), as published in the GridAtlas atlas-v9 release, within 6 km of a place named in code.</p>' } : null;
+      html: '<p class="dim">Mapped in OpenStreetMap (ODbL), as published in the GridAtlas atlas-v9 release, within 6 km of a place on the place tour.</p>' } : null;
   }
   function drawBeacon(g, v, now) {   // beacon at the target of the last flyTo (a code place or a module's real asset)
     if (!target) return;
@@ -669,9 +734,9 @@
     var rr = Math.max(40, v.cam.agl * 0.06);
     cx.beginPath(); for (var k = 0; k <= 32; k++) { var a = k / 32 * Math.PI * 2, r = rr + (REDUCED ? 0 : (now / 20) % 60 * rr / 40); line3([tp[0] + Math.cos(a) * r, tp[1] + Math.sin(a) * r, bz], [tp[0] + Math.cos(a + 0.2) * r, tp[1] + Math.sin(a + 0.2) * r, bz]); }
     cx.lineWidth = 1.5; cx.stroke();
-    if (b1[2] > NEAR && target.label) { var q = scr(b1); cx.fillStyle = '#00ffff'; cx.font = 'bold 12px ui-monospace,monospace'; cx.fillText(target.label.slice(0, 40), q[0] + 6, q[1]); }
+    if (b1[2] > NEAR && target.label) { var q = scr(b1); PILOT.label(target.label, q[0], q[1], { pri: 100, color: '#00ffff', r: 4, weight: 700, max: 40, group: 'beacon', key: 'beacon' }); }
   }
-  PILOT.addLayer({ id: 'places', title: 'Grid round places named in code (OpenStreetMap)', order: 40, credit: CREDIT.osm, draw: drawPlaces, pick: pickPlaces });
+  PILOT.addLayer({ id: 'places', title: 'Grid round the tour places (OpenStreetMap)', order: 40, credit: CREDIT.osm, draw: drawPlaces, pick: pickPlaces });
   PILOT.addLayer({ id: 'beacon', title: 'Target beacon', order: 80, draw: drawBeacon });
 
   function drawStreaks() {   // FAST MODE speed streaks (W01-S09), never under reduced motion
@@ -682,6 +747,77 @@
       cx.moveTo(Wd / 2 + ca * r0, Ht / 2 + sa * r0); cx.lineTo(Wd / 2 + ca * (r0 + len), Ht / 2 + sa * (r0 + len)); }
     cx.stroke(); cx.restore(); streaks += n;
   }
+  // ---- map labels (UI2 LEGIBILITY, KERNING-23): one placer for every layer's text, so names never overprint each
+  // other or run under the chrome. Layers queue with PILOT.label(); after the last layer the queue is placed by
+  // priority (then distance), each label tries right/left/above/below its marker, boxes keep a gap, nothing lands
+  // under a visible control, and a cap by screen class and zoom keeps a phone readable. Drawn with a dark outline halo.
+  var lq = [], lstat = { queued: 0, drawn: [], culled: { cap: 0, overlap: 0, chrome: 0, edge: 0 }, cap: 0 }, lprev = {}, lavoid = [], lavoidAt = -1e9, lstyle = null;
+  var LABEL_AVOID = '#hud, [data-p-zone], .p-stick, #p-sheet, #card, #credit, .p-hud-sub, .p-ticker-host, #note, #keys, .p-stick-hint, [data-p-label-avoid]';
+  function labelStyle() {
+    var cs = getComputedStyle(D.documentElement), v = function (k, d) { var x = cs.getPropertyValue(k).trim(); return x || d; };
+    return { fs: parseFloat(v('--ga-fs-label', '12px')) || 12, fam: v('--ga-mono', 'ui-monospace, Menlo, monospace'), halo: v('--ga-label-halo', 'rgba(0,0,0,.92)') };
+  }
+  function labelAvoid(now) {
+    if (now - lavoidAt < 250) return lavoid;
+    lavoidAt = now; lavoid = [];
+    var els = D.querySelectorAll(LABEL_AVOID);
+    for (var i = 0; i < els.length; i++) {
+      var e = els[i]; if (e.hidden || e.closest('[hidden]')) continue;
+      var st = getComputedStyle(e); if (st.display === 'none' || st.visibility === 'hidden' || +st.opacity < 0.05) continue;
+      var r = e.getBoundingClientRect(); if (r.width < 2 || r.height < 2) continue;
+      lavoid.push([r.left - 4, r.top - 4, r.right + 4, r.bottom + 4]);
+    }
+    return lavoid;
+  }
+  function labelCap(v) {
+    var phone = Math.min(v.w, v.h) < 600, base = phone ? 8 : v.w < 1100 ? 14 : 22, k = [1, 0.75, 0.5, 0.35][Math.min(3, v.lod || 0)];
+    return Math.max(phone ? 3 : 4, Math.round(base * k));
+  }
+  // PILOT.label(text, x, y, {pri, d, color, r, at: 'right'|'above', key, group, weight}) -> queued (true/false)
+  PILOT.label = function (t, x, y, o) {
+    if (t == null || !isFinite(x) || !isFinite(y)) return false;
+    o = o || {}; t = String(t).slice(0, o.max || 32); if (!t) return false;
+    lq.push({ t: t, x: x, y: y, pri: +o.pri || 0, d: o.d == null ? 0 : +o.d, color: o.color || '#fff', r: o.r == null ? 6 : +o.r, at: o.at || 'right',
+              key: o.key || t, group: o.group || '', weight: o.weight || 600, n: lq.length });
+    return true;
+  };
+  PILOT.labels = function () { return JSON.parse(JSON.stringify(lstat)); };
+  function flushLabels(v, now) {
+    var q = lq; lq = [];
+    var st = { queued: q.length, drawn: [], culled: { cap: 0, overlap: 0, chrome: 0, edge: 0 }, cap: v ? labelCap(v) : 0 };
+    lstat = st; if (!q.length || !v) { lprev = {}; return; }
+    if (!lstyle) lstyle = labelStyle();
+    var fs = lstyle.fs, gap = (Math.min(v.w, v.h) < 600 ? 6 : 4) + 2 * Math.min(3, v.lod || 0), hh = Math.round(fs * 1.25) + 4, av = labelAvoid(now), placed = [], next = {};
+    q.forEach(function (l) { if (lprev[l.key]) l.pri += 0.5; });          // hysteresis: last frame's labels hold their place
+    q.sort(function (a, b) { return b.pri - a.pri || a.d - b.d || a.n - b.n; });
+    cx.save(); cx.textBaseline = 'middle'; cx.lineJoin = 'round'; cx.miterLimit = 2;
+    var hit = function (b, list, pad) { for (var i = 0; i < list.length; i++) { var o = list[i]; if (b[0] < o[2] + pad && b[2] + pad > o[0] && b[1] < o[3] + pad && b[3] + pad > o[1]) return true; } return false; };
+    for (var i = 0; i < q.length; i++) {
+      var l = q[i];
+      if (st.drawn.length >= st.cap) { st.culled.cap++; continue; }
+      cx.font = l.weight + ' ' + fs + 'px ' + lstyle.fam;
+      var w = Math.ceil(cx.measureText(l.t).width) + 4, off = l.r + 4, sides = l.at === 'above' ? ['above', 'right', 'left', 'below'] : ['right', 'left', 'above', 'below'];
+      if (lprev[l.key]) sides = [lprev[l.key]].concat(sides.filter(function (s) { return s !== lprev[l.key]; }));
+      var why = 'edge', box = null, side = null;
+      for (var k = 0; k < sides.length && !box; k++) {
+        var s = sides[k], x0 = s === 'right' ? l.x + off : s === 'left' ? l.x - off - w : l.x - w / 2,
+            y0 = s === 'above' ? l.y - off - hh : s === 'below' ? l.y + off : l.y - hh / 2, b = [x0, y0, x0 + w, y0 + hh];
+        if (b[0] < 2 || b[1] < 2 || b[2] > v.w - 2 || b[3] > v.h - 2) continue;
+        if (hit(b, av, 0)) { why = 'chrome'; continue; }
+        if (hit(b, placed, gap)) { if (why !== 'chrome') why = 'overlap'; continue; }
+        box = b; side = s;
+      }
+      if (!box) { st.culled[why]++; continue; }
+      placed.push(box); next[l.key] = side;
+      var tx = box[0] + 2, ty = (box[1] + box[3]) / 2;
+      cx.strokeStyle = lstyle.halo; cx.lineWidth = 3.5; cx.shadowColor = 'rgba(0,0,0,.55)'; cx.shadowBlur = 3; cx.strokeText(l.t, tx, ty);
+      cx.shadowBlur = 0; cx.fillStyle = l.color; cx.fillText(l.t, tx, ty);
+      st.drawn.push({ t: l.t, group: l.group, box: box.map(Math.round), side: side });
+    }
+    cx.restore(); lprev = next;
+  }
+  W.addEventListener('resize', function () { lstyle = null; lavoidAt = -1e9; });
+
   function drawLayers(now) {
     for (var i = 0; i < layers.length; i++) {
       var l = layers[i]; if (l.visible === false || !l.draw) continue;
@@ -689,6 +825,7 @@
       try { l.draw(cx, view, now); } catch (e) { warnOnce('layer ' + l.id, e); }
       cx.restore(); l._ms = l._ms * 0.9 + (performance.now() - t) * 0.1;
     }
+    flushLabels(view, now);
   }
 
   // ---- frame loop
@@ -748,26 +885,105 @@
   }
 
   // ---- controls: keyboard + pointer
-  var keys = {};
-  function applyKeys() {
-    input.yaw = (keys.d || keys.arrowright ? 1 : 0) - (keys.a || keys.arrowleft ? 1 : 0) + stick.x;
-    input.pitch = (keys.arrowup ? 1 : 0) - (keys.arrowdown ? 1 : 0) - stick.y * 0.6;
-    input.thr = (keys.w ? 1 : 0) - (keys.s ? 1 : 0) + btnState.thr;
-    input.lift = (keys.e || keys[' '] ? 1 : 0) - (keys.q || keys.shift ? 1 : 0) + btnState.lift;
+  // ---- keymap (DECLUTTER KEYMAP lane): ONE registry and ONE keydown/keyup listener for every module's keys.
+  // PILOT.key(keys, label, fn, o) binds 'm' or ['n', ']'] (KeyboardEvent.key names, case-insensitive; 'space' for
+  // the space bar). fn(e, key) runs on keydown; with o.hold, fn(true|false, e, key) runs on keydown and keyup.
+  // o.when(e) returning false skips the key. o.el: CSS selector(s) that get aria-keyshortcuts. o.caps: help text
+  // for the keys (default K/L). o.help === false keeps it off the #keys line. o.owner: module name for messages.
+  // fn returning false leaves the browser default. Ctrl/Meta/Alt, typing in a field, focus inside an aria-modal dialog
+  // and events a nearer handler already handled (defaultPrevented) are skipped.
+  // Binding a key twice throws in tests (navigator.webdriver, or PILOT.key.strict = true); otherwise the first
+  // binding wins, a warning is logged and PILOT.keys.conflicts() lists it. #keys is generated from this registry.
+  var keymap = [], keyOf = {}, keyHints = [], keyConflicts = [], held = {}, keyT = 0;
+  var KEYNAME = { ' ': 'space', spacebar: 'space', esc: 'escape', left: 'arrowleft', right: 'arrowright', up: 'arrowup', down: 'arrowdown' };
+  var KEYCAP = { space: 'Space', escape: 'Esc', shift: 'Shift', arrowup: '↑', arrowdown: '↓', arrowleft: '←', arrowright: '→' };
+  var KEYARIA = { space: 'Space', escape: 'Escape', shift: 'Shift', arrowup: 'ArrowUp', arrowdown: 'ArrowDown', arrowleft: 'ArrowLeft', arrowright: 'ArrowRight' };
+  function keyNorm(k) { k = String(k == null ? '' : k).toLowerCase(); return KEYNAME[k] || k; }
+  function keyStrict() { return PILOT.key.strict != null ? !!PILOT.key.strict : !!(W.navigator && W.navigator.webdriver); }
+  function keyCaps(b) { return b.caps || b.keys.map(function (k) { return KEYCAP[k] || k.toUpperCase(); }).join('/'); }
+  function keyAria(b) { return b.keys.map(function (k) { return KEYARIA[k] || (k.length === 1 ? k.toUpperCase() : k); }).join(' '); }
+  function keySync() { if (!keyT) keyT = setTimeout(keyRender, 0); }
+  function keyRender() {
+    keyT = 0;
+    var el = $('keys'), txt = keymap.filter(function (b) { return b.help && b.label; }).map(function (b) { return keyCaps(b) + ' ' + b.label; }).concat(keyHints).join(' · ');
+    if (el && el.textContent !== txt) el.textContent = txt;
+    var seen = [], vals = [];
+    keymap.forEach(function (b) {
+      if (!b.el) return;
+      var list; try { list = D.querySelectorAll(b.el); } catch (e) { warnOnce('key el ' + b.el, e); return; }
+      Array.prototype.forEach.call(list, function (n) { var i = seen.indexOf(n); if (i < 0) { seen.push(n); vals.push(keyAria(b)); } else vals[i] += ' ' + keyAria(b); });
+    });
+    seen.forEach(function (n, i) { if (n.getAttribute('aria-keyshortcuts') !== vals[i]) n.setAttribute('aria-keyshortcuts', vals[i]); });
   }
+  PILOT.key = function (keys, label, fn, o) {
+    o = o || {}; keys = (Array.isArray(keys) ? keys : [keys]).map(keyNorm).filter(Boolean);
+    if (!keys.length || typeof fn !== 'function') throw new TypeError('PILOT.key(keys, label, fn): keys and fn are required');
+    var b = { keys: [], label: String(label || ''), fn: fn, hold: !!o.hold, when: typeof o.when === 'function' ? o.when : null,
+              el: o.el || null, caps: o.caps || null, help: o.help !== false, owner: String(o.owner || '') };
+    var clash = keys.filter(function (k, i) { return keyOf[k] || keys.indexOf(k) !== i; });
+    if (clash.length) {
+      var had = keyOf[clash[0]] || b, msg = 'PILOT.key: "' + clash[0] + '" is already bound to "' + had.label + '"' + (had.owner ? ' (' + had.owner + ')' : '') +
+        '; cannot also bind it to "' + b.label + '"' + (b.owner ? ' (' + b.owner + ')' : '');
+      keyConflicts.push(msg);
+      if (keyStrict()) throw new Error(msg);
+      warnOnce('key ' + clash[0], msg);
+    }
+    keys.forEach(function (k, i) { if (!keyOf[k] && keys.indexOf(k) === i) { keyOf[k] = b; b.keys.push(k); } });
+    if (b.keys.length) { keymap.push(b); keySync(); }
+    return b;
+  };
+  PILOT.key.strict = null;
+  PILOT.keyHint = function (text) { keyHints.push(String(text)); keySync(); };
+  PILOT.keys = function () { return keymap.map(function (b) { return { keys: b.keys.slice(), label: b.label, owner: b.owner, hold: b.hold, help: b.help, caps: keyCaps(b), aria: keyAria(b), el: b.el }; }); };
+  PILOT.keys.conflicts = function () { return keyConflicts.slice(); };
+  PILOT.keys.sync = keySync;
+  function typingIn(t) { return !!t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName || '') || !!(t.closest && t.closest('[aria-modal="true"]'))); }   // fields and open modal dialogs keep their keys
+  function keyRelease(k, e) { var b = held[k]; if (!b) return; delete held[k]; try { b.fn(false, e, k); } catch (x) { warnOnce('key ' + k, x); } }
   D.addEventListener('keydown', function (e) {
-    if (e.target && /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
-    if (e.ctrlKey || e.metaKey || e.altKey) return;
-    var k = e.key.toLowerCase();
-    if (k === 'n' || k === ']') { flyToPlace(idx + 1); e.preventDefault(); return; }
-    if (k === 'p' || k === '[') { flyToPlace(idx - 1); e.preventDefault(); return; }
-    if (k === 'f') { setFast(e.shiftKey ? 0 : (fast + 1) % 4); e.preventDefault(); return; }
-    if (k === 'h') { $('card').classList.toggle('min'); return; }
-    if (k === 'escape') { if (openName) { closePanel(); return; } if (cardMode === 'ext') { showCard(null); return; } location.href = backURL(); return; }
-    if (['w', 'a', 's', 'd', 'q', 'e', ' ', 'shift', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].indexOf(k) >= 0) { keys[k] = true; if (k !== 'shift') userTook(); applyKeys(); e.preventDefault(); }
+    if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || typingIn(e.target)) return;
+    var k = keyNorm(e.key), b = keyOf[k], r; if (!b) return;
+    try { if (b.when && !b.when(e)) return; } catch (x) { warnOnce('key ' + k, x); return; }
+    if (b.hold) { if (held[k]) { e.preventDefault(); return; } held[k] = b; }
+    try { r = b.hold ? b.fn(true, e, k) : b.fn(e, k); } catch (x) { warnOnce('key ' + k, x); }
+    if (r !== false) e.preventDefault();
   });
-  D.addEventListener('keyup', function (e) { keys[e.key.toLowerCase()] = false; applyKeys(); });
-  W.addEventListener('blur', function () { keys = {}; applyKeys(); });
+  D.addEventListener('keyup', function (e) { keyRelease(keyNorm(e.key), e); });
+  PILOT.on('panel', keySync); PILOT.on('panel:add', keySync);   // command-layer rows are drawn on open: label them again
+  W.addEventListener('blur', function () { Object.keys(held).forEach(function (k) { keyRelease(k, null); }); });
+
+  // core keys (registered first, so they lead the #keys line)
+  var kd = {};
+  function applyKeys() {
+    input.yaw = (kd.d || kd.arrowright ? 1 : 0) - (kd.a || kd.arrowleft ? 1 : 0) + stick.x;
+    input.pitch = (kd.arrowup ? 1 : 0) - (kd.arrowdown ? 1 : 0);
+    input.thr = (kd.w ? 1 : 0) - (kd.s ? 1 : 0) + btnState.thr + stick.thr;
+    input.lift = (kd.e || kd.space ? 1 : 0) - (kd.q || kd.shift ? 1 : 0) + btnState.lift;
+  }
+  function holdKey(on, e, k) { kd[k] = on; if (on && k !== 'shift') userTook(); applyKeys(); }
+  PILOT.key(['w', 's'], 'throttle', holdKey, { hold: true, owner: 'core' });
+  PILOT.key(['a', 'd', 'arrowleft', 'arrowright'], 'turn', holdKey, { hold: true, caps: 'A/D or ←/→', owner: 'core' });
+  PILOT.key(['arrowup', 'arrowdown'], 'pitch', holdKey, { hold: true, owner: 'core' });
+  PILOT.key(['e', 'space'], 'climb', holdKey, { hold: true, owner: 'core' });
+  PILOT.key(['q', 'shift'], 'descend', holdKey, { hold: true, owner: 'core' });
+  PILOT.keyHint('drag to look'); PILOT.keyHint('wheel speed');
+  PILOT.key(['n', ']'], 'next place', function () { D.body.classList.remove('p-card-off'); flyToPlace(idx + 1); }, { caps: 'N or ]', el: '#b-next', owner: 'core' });
+  PILOT.key(['p', '['], 'previous place', function () { D.body.classList.remove('p-card-off'); flyToPlace(idx - 1); }, { caps: 'P or [', el: '#b-prev', owner: 'core' });
+  PILOT.key('f', 'fast mode (Shift+F off)', function (e) { setFast(e.shiftKey ? 0 : (fast + 1) % 4); }, { el: '#p-fast', owner: 'core' });
+  PILOT.key('h', 'card', function () { PILOT.tour.card(); }, { el: '#b-card', owner: 'core' });
+  PILOT.key('i', 'flight details', function () { flipHudX(); }, { el: '#b-hudx', owner: 'core' });
+  // Esc is one binding; steps that belong to a module (the command sheet going back to its home view, say) join it
+  // through PILOT.back(fn): the newest handler runs first, and returning true means "handled, stop here".
+  var backQ = [];
+  PILOT.back = function (fn) { if (typeof fn === 'function') backQ.push(fn); return function () { var i = backQ.indexOf(fn); if (i >= 0) backQ.splice(i, 1); }; };
+  function goBack(e) {
+    for (var i = backQ.length - 1; i >= 0; i--) { try { if (backQ[i](e) === true) return; } catch (x) { warnOnce('back', x); } }
+    if (D.body.classList.contains('p-hudx') && W.innerWidth < 900) { setHudX(false); return; }
+    if (openName) { closePanel(); return; }
+    if (cardMode === 'ext') { showCard(null); return; }
+    D.body.classList.add('p-card-off');   // UI v2: Esc only closes; it never leaves the page (the ‹ link does)
+  }
+  PILOT.key('escape', 'back', goBack, { owner: 'core' });
+  PILOT.keyHint('tap or click the ground to inspect');
 
   // tap (W01-S14): a short press without movement picks a layer item, else reports the ground point
   function groundHit(sx, sy) {
@@ -804,29 +1020,33 @@
   cv.addEventListener('pointercancel', function () { down = null; });
   cv.addEventListener('wheel', function (e) { cam.speed = cruise = clamp(cam.speed - e.deltaY * 0.05 * Math.max(1, FASTV[fast] / 140), 0, FASTV[fast]); userTook(); e.preventDefault(); }, { passive: false });
 
-  // ---- touch: virtual stick (pattern from overlay.html #joy/#knob) and hold buttons
-  var stick = { x: 0, y: 0 }, btnState = { thr: 0, lift: 0 };
-  var joy = $('joy'), knob = $('knob'), jid = null;
-  function joyMove(e) {
-    var r = joy.getBoundingClientRect(), dx = e.clientX - (r.left + r.width / 2), dy = e.clientY - (r.top + r.height / 2), R = r.width / 2, l = Math.hypot(dx, dy);
-    if (l > R) { dx *= R / l; dy *= R / l; }
-    stick.x = dx / R; stick.y = dy / R; knob.style.transform = 'translate(' + dx + 'px,' + dy + 'px)'; applyKeys();
-  }
-  joy.addEventListener('pointerdown', function (e) { jid = e.pointerId; joy.setPointerCapture(jid); userTook(); joyMove(e); e.preventDefault(); });
-  joy.addEventListener('pointermove', function (e) { if (e.pointerId === jid) joyMove(e); });
-  ['pointerup', 'pointercancel'].forEach(function (ev) { joy.addEventListener(ev, function () { jid = null; stick.x = stick.y = 0; knob.style.transform = ''; applyKeys(); }); });
-  Array.prototype.forEach.call(D.querySelectorAll('[data-hold]'), function (b) {
-    var p = b.getAttribute('data-hold').split(':'), on = function (e) {
-      userTook();
-      if (p[0] === 'thr') { cruise = clamp(cruise + (+p[1]) * Math.max(15, FASTV[fast] / 9), 0, FASTV[fast]); e.preventDefault(); return; }
-      btnState[p[0]] = +p[1]; applyKeys(); e.preventDefault(); }, off = function () { btnState[p[0]] = 0; applyKeys(); };
-    b.addEventListener('pointerdown', on); b.addEventListener('pointerup', off); b.addEventListener('pointerleave', off); b.addEventListener('pointercancel', off);
-  });
-  $('b-next').addEventListener('click', function () { flyToPlace(idx + 1); });
-  $('b-prev').addEventListener('click', function () { flyToPlace(idx - 1); });
-  $('b-card').addEventListener('click', function () { $('card').classList.toggle('min'); });
+  // ---- touch flight: theme/pilot-stick.js owns #joy (SPEC.md section 13) and feeds these channels through PILOT.stickInput
+  var stick = { x: 0, thr: 0 }, btnState = { thr: 0, lift: 0 };
+  PILOT.stickInput = function (o) {   // {yaw, thr, lift} in -1..1, analogue like the keys; take: true = the user took control
+    o = o || {}; var v = function (x) { return clamp(+x || 0, -1, 1); };
+    if ('yaw' in o) stick.x = v(o.yaw); if ('thr' in o) stick.thr = v(o.thr); if ('lift' in o) btnState.lift = v(o.lift);
+    if (o.take || stick.x || stick.thr || btnState.lift) userTook();
+    applyKeys();
+  };
+  if ($('b-next')) $('b-next').addEventListener('click', function () { flyToPlace(idx + 1); });   // place buttons live in the command sheet / card bar
+  if ($('b-prev')) $('b-prev').addEventListener('click', function () { flyToPlace(idx - 1); });
+  if ($('b-card')) $('b-card').addEventListener('click', function () { $('card').classList.toggle('min'); });
   if (W.innerWidth < 600) $('card').classList.add('min');   // phones: the card starts collapsed so the view is clear (UI review)
-  if ($('keys')) $('keys').textContent += ' · F fast mode (Shift+F off) · tap or click the ground to inspect';
+  // Drone View UI v2 (UI2-LEAD): the place card is hidden until the visitor starts the "Place tour", arrives on a
+  // #place= / ?file= / #sec= link, or a module opens a card. It closes with its own ✕.
+  if (!/[#&?](place|sec|file)=/.test(location.hash + location.search)) D.body.classList.add('p-card-off');
+  (function () {
+    var x = D.createElement('button'); x.type = 'button'; x.id = 'c-close'; x.className = 'pbtn'; x.textContent = '✕';
+    x.setAttribute('aria-label', 'Close card'); $('card').insertBefore(x, $('card').firstChild);
+    x.addEventListener('click', function () { D.body.classList.add('p-card-off'); });
+  })();
+  function cardOn() { D.body.classList.remove('p-card-off'); }
+  PILOT.tour = {   // UI v2: start, next, prev, card (PILOT.places() stays the list)
+    start: function () { cardOn(); $('card').classList.remove('min'); flyToPlace(idx); },
+    next: function () { cardOn(); flyToPlace(idx + 1); }, prev: function () { cardOn(); flyToPlace(idx - 1); },
+    card: function () { if (D.body.classList.contains('p-card-off')) { cardOn(); $('card').classList.remove('min'); } else $('card').classList.toggle('min'); },
+    count: function () { return DATA && DATA.places ? DATA.places.length : 0; }
+  };
 
   function backURL() { return D.referrer && /\/s\/\d+\.html/.test(D.referrer) ? D.referrer : '../index.html'; }
   $('b-back').addEventListener('click', function (e) { if (history.length > 1 && D.referrer) { e.preventDefault(); history.back(); } });
@@ -867,7 +1087,17 @@
     last = performance.now(); requestAnimationFrame(step);
     fireReady();
   }
+  $('b-hudx').addEventListener('click', flipHudX);
+  // UI v2: on phones a short tap on the map folds the flight details away again (GridAtlas close rule)
+  (function () { var cv = $('pv'), t0 = 0, x0 = 0, y0 = 0;
+    cv.addEventListener('pointerdown', function (e) { t0 = Date.now(); x0 = e.clientX; y0 = e.clientY; });
+    cv.addEventListener('pointerup', function (e) {
+      if (W.innerWidth < 900 && D.body.classList.contains('p-hudx') && Date.now() - t0 < 350 && Math.abs(e.clientX - x0) < 8 && Math.abs(e.clientY - y0) < 8) setHudX(false);
+    });
+  })();
+  setHudX(W.innerWidth >= 900 && !!W.matchMedia && W.matchMedia('(pointer: fine)').matches);
   resize(); W.addEventListener('resize', resize);
+  if (W.visualViewport) W.visualViewport.addEventListener('resize', resize);   // iOS toolbars and standalone launch change 100dvh without a window resize
   credits();
   fetch('places.json').then(function (r) { if (!r.ok) throw new Error('places.json ' + r.status); return r.json(); }).then(function (d) {
     if (!d.places || !d.places.length) throw new Error('no places');

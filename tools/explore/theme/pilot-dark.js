@@ -406,7 +406,7 @@ const finite = h => (Number.isFinite(h) ? h : 0);
   var esc = P.esc || function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); };
   function render() {
     var h = '<div class="p-dark-row" role="group" aria-label="DARK GRID">' +
-      '<button type="button" class="p-dark-btn" data-p-dark="toggle" aria-pressed="' + S.on + '" aria-label="DARK GRID: dark ground, only grid assets glow, focus on the immediate area (K)">' +
+      '<button type="button" class="p-dark-btn" data-p-dark="toggle" aria-pressed="' + S.on + '" aria-label="DARK GRID: dark ground, only grid assets glow, focus on the immediate area">' +
       '<span class="p-dark-lab">DARK</span>' + (S.on ? '<span class="p-dark-dot" aria-hidden="true">&nbsp;•</span>' : '') + '</button>';
     if (S.on) {
       h += RADII.map(function (k) {
@@ -464,11 +464,7 @@ const finite = h => (Number.isFinite(h) ? h : 0);
     if (d.ground) setGround(d.ground);
     if (d.on != null) set(!!d.on);
   });
-  D.addEventListener('keydown', function (e) {
-    if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
-    var t = e.target; if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
-    if (e.key === 'k' || e.key === 'K') { set(!S.on); }
-  });
+  P.key('k', 'dark grid', function () { set(!S.on); }, { owner: 'dark', el: '.p-dark-btn' });
   // test hook (QA): numbers only, no internals to mutate
   P.on('dark:debug', function (q) {
     if (q && typeof q.reply === 'function') q.reply({ on: S.on, km: S.km, R: S.R, ground: S.ground, c: S.c, near: S.near,

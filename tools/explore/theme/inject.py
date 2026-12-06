@@ -29,11 +29,15 @@ TAG_RE = re.compile(r'<(?:link|script)\b[^>]*\bdata-ec-theme="[^"]*"[^>]*>(?:</s
 HEAD_END = '</head>'
 IDE_GLOB = re.compile(r'^s/[^/]+\.html$')  # pages that also get the IDE layer (owned by bonus agent B)
 # The Pilot page (owned by bonus agent B, HOTBAR-36): byte copies when the sources exist.
-PILOT_FILES = (('pilot.css', 'pilot/pilot.css'), ('pilot.js', 'pilot/pilot.js'), ('pilot-places.json', 'pilot/places.json'))
+PILOT_FILES = (('pilot.css', 'pilot/pilot.css'), ('pilot.js', 'pilot/pilot.js'), ('pilot-places.json', 'pilot/places.json'),
+               ('pilot.webmanifest', 'pilot/manifest.webmanifest'),   # Drone View UI v2: home-screen launches run full screen
+               # home-screen icons (FIRSTSCREEN lane): apple-touch-icon for iOS, 192/512 + maskable for the manifest
+               ('pilot-icon-180.png', 'pilot/apple-touch-icon.png'), ('pilot-icon-192.png', 'pilot/icon-192.png'),
+               ('pilot-icon-512.png', 'pilot/icon-512.png'), ('pilot-icon-maskable-512.png', 'pilot/icon-maskable-512.png'))
 PILOT_PAGE = ('pilot.html', 'pilot/index.html')
 # Pilot-200 modules (W10 CAPSTAN-41): every theme/pilot-<name>.js / .css is copied to pilot/ and tagged into the page
 # at the markers below, in contract order (CONTRACT.md section 1: plain tags, no defer). Absent modules get no tag.
-PILOT_MODULE_ORDER = ('estate', 'goto', 'modes', 'ukpn', 'grid', 'repd', 'vicinity', 'lightning', 'nav', 'lidar', 'dark', 'darkfx', 'ticker', 'subfind')
+PILOT_MODULE_ORDER = ('sheet', 'estate', 'goto', 'modes', 'ukpn', 'grid', 'repd', 'vicinity', 'lightning', 'nav', 'lidar', 'dark', 'darkfx', 'ticker', 'subfind', 'stick', 'opening', 'legible')   # legible last: the token/type/focus layer (UI2 LEGIBILITY)
 PILOT_MODULE_RE = re.compile(r'^pilot-([a-z0-9]+)\.(js|css)$')
 PILOT_CSS_MARK, PILOT_JS_MARK = '<!--pilot-module-css-->', '<!--pilot-module-js-->'
 DRONE_ALIAS = ('drone/index.html', '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Drone View</title>'

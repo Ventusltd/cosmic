@@ -1,9 +1,4 @@
 /* Pilot module "subfind" (AZIMUTH-47). Every selector prefixed p-subfind-; colours follow pilot.css tokens. */
-.p-subfind-hudbtn { min-height: 44px; padding: 0 16px; gap: 8px; font-size: 13px; font-weight: 600; color: #000; background: var(--acc, #00ffff); border-color: var(--acc, #00ffff); white-space: nowrap; }
-.p-subfind-hudbtn:hover, .p-subfind-hudbtn:active { color: #000; background: #fff; border-color: #fff; }
-.p-subfind-hudbtn span { font-size: 16px; line-height: 1; }
-@media (max-width: 899px) { .p-subfind-hudbtn { min-height: 48px; min-width: 220px; font-size: 15px; } }
-.p-hud-sub:has(> .p-subfind-hudbtn) { padding: 2px; background: none; border: 0; }
 
 .p-subfind-form { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .p-subfind-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
@@ -52,4 +47,4 @@ p.p-subfind-error, p.p-subfind-warn, p.p-subfind-none { margin: 6px 0; overflow-
 .p-subfind-cmeta { margin: 2px 0; overflow-wrap: anywhere; }
 .p-subfind-link { display: inline-flex; align-items: center; min-height: 44px; }
 @media (max-width: 899px) { .p-subfind-wide, #p-subfind-hint { display: none; } .p-subfind-chips { gap: 5px; margin-top: 6px; } .p-subfind-chip { padding: 0 10px; } }
-@media (prefers-reduced-motion: reduce) { .p-subfind-hudbtn, .p-subfind-chip, .p-subfind-row { transition: none; animation: none; } }
+@media (prefers-reduced-motion: reduce) { .p-subfind-chip, .p-subfind-row { transition: none; animation: none; } }

@@ -415,6 +415,7 @@
         }
         g.font = '11px ui-monospace, monospace'; g.textAlign = 'center'; g.textBaseline = 'bottom';
         var boxes = [];
+        if (P.label) { labels.forEach(function (l, k) { P.label(l[1], l[0].x, l[0].y, { pri: 25 - k, color: '#d6e4ff', r: 4, at: 'above', group: 'vicinity', key: 'vc:' + l[1] }); drawn.labels++; }); labels = []; }   // UI2 LEGIBILITY
         labels.forEach(function (l) {
           var w = g.measureText(l[1]).width + 8, x0 = Math.max(0, Math.min(v.w - w, l[0].x - w / 2)), y0 = l[0].y - 22;
           for (var j = 0; j < boxes.length; j++) { var bx = boxes[j]; if (x0 < bx[0] + bx[2] && x0 + w > bx[0] && y0 < bx[1] + 15 && y0 + 15 > bx[1]) return; }

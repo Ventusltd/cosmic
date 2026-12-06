@@ -1,0 +1,85 @@
+/* Drone View see-through flight stick (UI2 lane STICK, GIMBAL-38). See pilot-stick.js for the gestures.
+   Owner: "almost transparent and not in the way of the full screen". So: no fills, thin rings, faint knob; every part
+   brightens only while touched (.p-stick-drag) or keyboard-focused. Labels are CSS text with a two-tone halo so they read
+   on bright and dark imagery without a backing plate.
+   Two thumbs: the disc lower left (#p-bl), the climb rail + forward / FAST / back lower right (#p-stick-r, a fixed child of
+   #p-bl so it stays in the bl zone). pilot-stick.js lifts both 8 px above anything docked under them (category row,
+   credit, ticker). Selectors use #p-bl and classes only, and win over the old pilot.css #joy / #knob / #p-fast rules. */
+#p-bl { --st-line: rgba(255, 255, 255, .42); --st-dark: rgba(0, 0, 0, .28); --st-live: #00ffff; --st-halo: 0 0 2px #000, 0 0 1px #000, 0 1px 2px #000;
+  position: fixed; z-index: 6; left: calc(10px + env(safe-area-inset-left, 0px)); bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+  display: block; margin: 0; padding: 0; pointer-events: none; touch-action: none;
+  user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+#p-bl [hidden] { display: none !important; }
+
+/* ---- left thumb: the disc (#joy), 120 px, no fill */
+#p-bl .p-stick-joy { position: relative; inset: auto; display: block; width: 120px; height: 120px; margin: 0; padding: 0;
+  background: none; border: 0; border-radius: 50%; box-shadow: none; pointer-events: auto; touch-action: none; }
+#p-bl .p-stick-disc { position: relative; width: 100%; height: 100%; box-sizing: border-box; border-radius: 50%; cursor: grab; touch-action: none;
+  background: none; border: 1px solid var(--st-line); box-shadow: 0 0 0 1px var(--st-dark), inset 0 0 0 1px var(--st-dark);
+  transition: border-color .15s, box-shadow .15s; }
+/* faint up / down chevrons inside the ring (speed), drawn with borders: no text, no fill */
+#p-bl .p-stick-disc::before, #p-bl .p-stick-disc::after { content: ''; position: absolute; left: 50%; width: 7px; height: 7px; margin-left: -4px;
+  border: solid var(--st-line); border-width: 1.5px 0 0 1.5px; filter: drop-shadow(0 0 1px #000); pointer-events: none; }
+#p-bl .p-stick-disc::before { top: 9px; transform: rotate(45deg); }
+#p-bl .p-stick-disc::after { bottom: 9px; transform: rotate(225deg); }
+#p-bl .p-stick-knob { position: absolute; left: 50%; top: 50%; width: 44px; height: 44px; margin: -22px 0 0 -22px; box-sizing: border-box; border-radius: 50%; pointer-events: none;
+  background: rgba(255, 255, 255, .06); border: 1.5px solid rgba(255, 255, 255, .5); box-shadow: 0 0 0 1px var(--st-dark);
+  transition: transform .12s ease-out, background-color .15s, border-color .15s; }
+
+/* ---- right thumb: forward / FAST / back + the climb rail */
+#p-bl .p-stick-r { position: fixed; right: calc(10px + env(safe-area-inset-right, 0px)); bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+  display: flex; align-items: center; gap: 6px; pointer-events: none; }
+#p-bl .p-stick-rail { position: relative; flex: 0 0 44px; width: 44px; height: 120px; box-sizing: border-box; cursor: ns-resize; touch-action: none; pointer-events: auto; background: none; border: 0; }
+#p-bl .p-stick-rail::before { content: ''; position: absolute; left: 50%; top: 16px; bottom: 16px; width: 1.5px; margin-left: -1px; border-radius: 1px;
+  background: var(--st-line); box-shadow: 0 0 0 1px var(--st-dark); pointer-events: none; transition: background-color .15s; }
+#p-bl .p-stick-chev { position: absolute; left: 50%; width: 7px; height: 7px; margin-left: -4px; border: solid var(--st-line); border-width: 1.5px 0 0 1.5px;
+  filter: drop-shadow(0 0 1px #000); pointer-events: none; }
+#p-bl .p-stick-chev-up { top: 4px; transform: rotate(45deg); }
+#p-bl .p-stick-chev-dn { bottom: 4px; transform: rotate(225deg); }
+#p-bl .p-stick-thumb { position: absolute; left: 50%; top: 50%; width: 24px; height: 12px; margin: -6px 0 0 -12px; box-sizing: border-box; border-radius: 6px; pointer-events: none;
+  background: rgba(255, 255, 255, .06); border: 1.5px solid rgba(255, 255, 255, .5); box-shadow: 0 0 0 1px var(--st-dark);
+  transition: transform .12s ease-out, background-color .15s, border-color .15s; }
+#p-bl .p-stick-col { display: flex; flex-direction: column; gap: 4px; pointer-events: none; }
+#p-bl .p-stick-btn { position: relative; inset: auto; display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box;
+  width: 44px; min-width: 44px; height: 44px; min-height: 44px; margin: 0; padding: 0; border-radius: 50%; cursor: pointer; pointer-events: auto; touch-action: none;
+  font: bold 10px/1 ui-monospace, Menlo, Consolas, monospace; letter-spacing: .02em; color: #fff; text-shadow: var(--st-halo);
+  background: none; border: 1px solid var(--st-line); box-shadow: 0 0 0 1px var(--st-dark), inset 0 0 0 1px var(--st-dark);
+  -webkit-tap-highlight-color: transparent; transition: border-color .15s, background-color .15s; }
+#p-bl .p-stick-btn:hover { color: #fff; }
+#p-bl .p-stick-hold::before { content: ''; width: 9px; height: 9px; margin-top: 4px; border: solid #fff; border-width: 2px 0 0 2px; transform: rotate(45deg);
+  filter: drop-shadow(0 0 1px #000) drop-shadow(0 0 1px #000); opacity: .75; }
+#p-bl #p-stick-back::before { margin: -4px 0 0; transform: rotate(225deg); }
+#p-bl #p-fast::after { content: attr(data-label); }
+#p-bl #p-fast[aria-pressed="true"] { color: var(--st-live); border-color: var(--st-live); background: rgba(0, 255, 255, .14); }
+#p-bl #p-fast[data-level="3"] { color: var(--warn, #ffae00); border-color: var(--warn, #ffae00); background: rgba(255, 174, 0, .14); }
+
+/* ---- brighter only while touched (or keyboard-focused) */
+#p-bl .p-stick-disc.p-stick-drag { cursor: grabbing; border-color: var(--st-live); box-shadow: 0 0 0 1px rgba(0, 0, 0, .45), 0 0 10px rgba(0, 255, 255, .35); }
+#p-bl .p-stick-disc.p-stick-drag .p-stick-knob, #p-bl .p-stick-rail.p-stick-drag .p-stick-thumb { background: rgba(156, 219, 255, .3); border-color: #fff; box-shadow: 0 0 0 1px rgba(0, 0, 0, .5), 0 0 10px rgba(0, 255, 255, .5); transition: none; }
+#p-bl .p-stick-rail.p-stick-drag::before { background: var(--st-live); }
+#p-bl .p-stick-btn.p-stick-drag, #p-bl .p-stick-btn:active { border-color: var(--st-live); background: rgba(0, 255, 255, .16); }
+#p-bl .p-stick-joy:focus-visible .p-stick-disc { border-color: #fff; }
+/* two-tone focus ring: white outline + black halo, 3:1 on bright and dark imagery */
+#p-bl .p-stick-joy:focus-visible, #p-bl .p-stick-btn:focus-visible { outline: 2px solid #fff; outline-offset: 2px; box-shadow: 0 0 0 5px rgba(0, 0, 0, .9); }
+
+/* ---- phones: an open sheet has the bottom to itself (class names used by the sheet/category lanes) */
+@media (max-width: 899px) { body.p-panel-open #p-bl, body.p-sheet-open #p-bl { display: none; } }
+/* short phones (375x667 and smaller): a little smaller, still 44 px targets and a 96 px+ stick */
+@media (max-height: 700px) and (max-width: 899px) {
+  #p-bl .p-stick-joy { width: 104px; height: 104px; }
+  #p-bl .p-stick-rail { height: 104px; }
+  #p-bl .p-stick-col { gap: 2px; }
+}
+/* wide screens: the same two clusters, a little smaller; the right one moves left of an open side sheet */
+@media (min-width: 900px) {
+  #p-bl { left: calc(16px + env(safe-area-inset-left, 0px)); bottom: calc(16px + env(safe-area-inset-bottom, 0px)); }
+  #p-bl .p-stick-joy { width: 104px; height: 104px; }
+  #p-bl .p-stick-r { right: calc(16px + env(safe-area-inset-right, 0px)); bottom: calc(16px + env(safe-area-inset-bottom, 0px)); }
+  body.p-sheet-open #p-bl .p-stick-r, body.p-panel-open #p-bl .p-stick-r { right: calc(424px + env(safe-area-inset-right, 0px)); }
+  /* SPEC.md section 2: the desktop card "ends above the stick". --p-stick-top is set by pilot-stick.js; the card lane may
+     replace this rule with its own. 96 px = the card top (70) + its padding and border (18) + an 8 px gap. */
+  body.p-stick-on #card { max-height: calc(var(--p-stick-top, 100vh) - 96px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  #p-bl *, #p-bl *::before, #p-bl *::after { transition: none !important; animation: none !important; }
+}

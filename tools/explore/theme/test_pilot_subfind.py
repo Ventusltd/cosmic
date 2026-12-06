@@ -312,16 +312,31 @@ def test_offline_never_geocodes(served, browser):
 
 # ---------------------------------------------------------------- layout
 
+def _subs_entry(pg):
+    """Selector of the visible entry to Find substations: a v2 SUBS category button ([data-p-cat]) if it opens the
+    panel itself, else the "Find substations" row of the command layer (opened through its category or PILOT.sheet)."""
+    cat = '[data-p-cat="subs" i]'
+    if pg.locator(cat).count() and pg.locator(cat).first.is_visible():
+        if pg.locator(cat).first.get_attribute('data-p-panel') == 'subfind':
+            return cat
+        pg.click(cat); pg.wait_for_timeout(300)
+    row = '#p-sheet [data-p-panel="subfind"]'
+    if not (pg.locator(row).count() and pg.locator(row).first.is_visible()):
+        pg.evaluate('window.PILOT && PILOT.sheet && PILOT.sheet.open && PILOT.sheet.open()'); pg.wait_for_timeout(300)
+    assert pg.locator(row).first.is_visible(), 'no visible Find substations entry in the command layer'
+    return row
+
+
 OVERLAP_JS = '''(sel) => { const box = document.querySelector(sel).getBoundingClientRect();
   const vis = e => { const s = getComputedStyle(e); return s.display !== 'none' && s.visibility !== 'hidden'; };
-  const hits = [...document.querySelectorAll('#hud, #hud *, #pad, #pad *, #p-fast, #p-tabs, #joy, #credit, .p-hud-right, .p-hud-left, .p-ticker, .p-ticker *, .p-dark-row, .p-dark-row *, .p-hud-top > .p-hud-sub')]
+  const hits = [...document.querySelectorAll('#hud, #hud *, #p-bl, #p-bl *, #p-tabs, #credit, .p-hud-right, .p-hud-left, .p-ticker, .p-ticker *, .p-dark-row, .p-dark-row *, .p-hud-top > .p-hud-sub')]
     .filter(e => vis(e) && !e.contains(document.querySelector(sel)) && !document.querySelector(sel).contains(e))
     .map(e => [e.id || e.className, e.getBoundingClientRect()]).filter(([, r]) => r.width > 0 && r.height > 0)
     .filter(([, r]) => Math.min(r.right, box.right) - Math.max(r.left, box.left) > 1 && Math.min(r.bottom, box.bottom) - Math.max(r.top, box.top) > 1)
     .map(([n, r]) => String(n).slice(0, 40) + ' ' + [r.left, r.top, r.right, r.bottom].map(Math.round));
   return {box: [box.left, box.top, box.right, box.bottom].map(Math.round), hits}; }'''
 
-SMALL_JS = '''() => [...document.querySelectorAll('.p-subfind-hudbtn, #p-sheet button, #p-sheet a.pbtn, #p-sheet a.p-subfind-link, #p-sheet input')]
+SMALL_JS = '''() => [...document.querySelectorAll('#p-sheet button, #p-sheet a.pbtn, #p-sheet a.p-subfind-link, #p-sheet input')]
   .filter(e => e.offsetParent && (e.closest('[data-p-panel="subfind"]') || e.closest('#p-sheet') && document.querySelector('#p-subfind-q').offsetParent))
   .map(e => [e.textContent.trim().slice(0, 24) || e.id, e.getBoundingClientRect()])
   .filter(([, r]) => r.width > 0 && Math.min(r.width, r.height) < 43.5).map(([n, r]) => n + ' ' + Math.round(r.width) + 'x' + Math.round(r.height))'''
@@ -333,12 +348,23 @@ def test_layout_targets_and_no_overlap(served, browser, w, h):
     pg.wait_for_timeout(1500)
     sw, iw = pg.evaluate('[document.documentElement.scrollWidth, innerWidth]')
     assert sw <= iw, (sw, iw)
-    hud = pg.evaluate(OVERLAP_JS, '.p-subfind-hudbtn')
+    # no floating "Find substations" button over the view (owner addendum 2, DUPLICATES.md #4): the entry is the
+    # command layer's SUBS category / "Find substations" row, a 44 px target that does not overlap the HUD or the stick
+    assert pg.locator('.p-subfind-hudbtn').count() == 0
+    assert pg.evaluate('!document.querySelector(\'.p-hud-sub[data-key="subfind"] button\')'), 'no button in a subfind HUD row'
+    trig = _subs_entry(pg)
+    hud = pg.evaluate(OVERLAP_JS, trig)
     assert not hud['hits'], hud
     b = hud['box']
-    assert b[2] - b[0] >= (200 if w < 900 else 44) and b[3] - b[1] >= 44, b           # big button on the phone
-    assert pg.evaluate('getComputedStyle(document.querySelector(".p-subfind-hudbtn")).pointerEvents') != 'none'
-    pg.click('.p-subfind-hudbtn')
+    assert b[2] - b[0] >= 44 and b[3] - b[1] >= 44, b
+    pg.click(trig)
+    pg.locator('#p-subfind-q').wait_for(state='visible', timeout=3000)
+    assert pg.evaluate('PILOT.openPanelName()') == 'subfind'
+    pg.keyboard.press('Escape'); pg.wait_for_timeout(100)
+    if pg.evaluate('PILOT.openPanelName()'):
+        pg.evaluate('PILOT.closePanel()')
+    pg.wait_for_timeout(100)
+    pg.keyboard.press('b')                                                              # the B key opens it with focus in the field
     pg.wait_for_timeout(200)
     assert pg.evaluate('document.activeElement && document.activeElement.id') == 'p-subfind-q'
     _search(pg, 'SW1A 1AA')

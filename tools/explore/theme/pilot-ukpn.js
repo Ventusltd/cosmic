@@ -378,6 +378,7 @@
       g.globalAlpha = 1; g.font = '600 11px ui-monospace, Menlo, monospace'; g.textBaseline = 'bottom';
       for (k = 0; k < list.length && labels < 6 && list[k].m <= 700; k++) {
         var j = list[k].i, q = v.project(DATA.lat[j], DATA.lon[j], null); if (!q || q.x < 0 || q.y < 16 || q.x > v.w || q.y > v.h) continue;
+        if (P.label) { P.label(DATA.ids[j], q.x, q.y, { pri: j === selected ? 60 : 20, d: list[k].m, color: COLOR, r: 5, at: 'above', group: 'ukpn', key: 'uk:' + j }); labels++; continue; }   // UI2 LEGIBILITY
         var t = DATA.ids[j], tw = g.measureText(t).width, bx = [q.x - tw / 2 - 3, q.y - 22, q.x + tw / 2 + 3, q.y - 7];
         if (overlaps(bx, boxes)) continue;
         boxes.push(bx); labels++;
@@ -398,11 +399,11 @@
   };
 
   /* ---------- panel: instant jump list ---------- */
-  var ui = null, dnoSel = null;
+  var ui = null, dnoSel = null, hudErr = false;
   function el(tag, cls, text) { var e = D.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
   function status(t) {
     if (ui) ui.status.textContent = t;
-    if (P.hud && /unavailable|Offline|cannot/.test(t)) P.hud('status:ukpn', esc(t));
+    if (P.hud && /unavailable|Offline|cannot/.test(t)) { hudErr = true; P.hud('status:ukpn', esc(t)); }
   }
   function note(t) { if (P.note) P.note(t, 4000); status(t); }
   function buildPanel() {
@@ -479,7 +480,7 @@
   function openPanel() { buildPanel(); if (P.openPanel) P.openPanel('ukpn'); load().then(renderList, function () {}); }
 
   /* ---------- HUD, keys, triggers, events ---------- */
-  var hudAt = 0, triggerAt = 0;
+  var triggerAt = 0;
   function tick() {
     var now = Date.now();
     if (!DATA) {
@@ -489,17 +490,14 @@
       if (c0 && layer.visible !== false && (c0.agl == null || c0.agl < 5000) && c0.lat > COVER.s && c0.lat < COVER.n && c0.lon > COVER.w && c0.lon < COVER.e) load().catch(function () {});
       return;
     }
-    if (now - hudAt < 500) return; hudAt = now;
-    var c = camLL(); if (!c || !P.hud) return;
-    var nn = near(c.lat, c.lon, 1, 50000);
-    P.hud('status:ukpn', nn.length ? 'Nearest UKPN secondary <b>' + esc(DATA.ids[nn[0].i]) + '</b> ' + fmtD(nn[0].m) : '');
+    // no always-on "Nearest UKPN secondary" HUD line (DUPLICATES.md: core #h-near is the one nearest read-out; the
+    // panel list and the J key give the nearest secondaries). The status slot carries only a load error, cleared here.
+    if (hudErr && P.hud) { hudErr = false; P.hud('status:ukpn', ''); }
   }
-  if (D && D.addEventListener) D.addEventListener('keydown', function (e) {
-    var t = e.target, tag = t && t.tagName;
-    if (e.ctrlKey || e.metaKey || e.altKey || tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (t && t.isContentEditable)) return;
-    var k = (e.key || '').toLowerCase();
-    if (k === 'u') { openPanel(); e.preventDefault(); } else if (k === 'j') { nextNearest(); e.preventDefault(); }
-  });
+  if (P.key) {
+    P.key('u', 'UKPN secondaries', openPanel, { owner: 'ukpn', el: '[data-p-panel="ukpn"], #p-tab-ukpn' });
+    P.key('j', 'next nearest secondary', nextNearest, { owner: 'ukpn' });
+  }
   if (P.on) {
     // Other modules (vicinity, nav) ask for nearest secondaries without touching our internals.
     P.on('ukpn:query', function (q) {
@@ -519,11 +517,7 @@
   function start() {
     if (P.addLayer) P.addLayer(layer);
     buildPanel();
-    if (P.hud) {
-      var hb = P.hud('right:ukpn', '<button type="button" class="pbtn p-ukpn-hudbtn" aria-label="UKPN secondary substations jump list (U)">SS</button>');
-      var btn = hb && hb.querySelector && hb.querySelector('button');
-      if (btn) btn.addEventListener('click', openPanel);
-    }
+    // no "SS" HUD button (DUPLICATES.md #4): the UKPN list opens from Find substations in the command layer and with U
     if (P.onFrame) P.onFrame(tick);
     var want = P.hash ? P.hash('ukpn') : null;
     if (want) {

@@ -282,7 +282,7 @@
     body.appendChild(foot);
     ui = { body: body, form: form, q: q, st: st, list: list, rh: rh };
     form.addEventListener('submit', function (e) { e.preventDefault(); run(q.value); });
-    mapb.addEventListener('click', function () { openOverview(); });
+    mapb.addEventListener('click', function () { if (P.closePanel) P.closePanel(); openOverview(); });   // the picker takes the screen: the sheet steps aside
     here.addEventListener('click', function () {
       var c = P.camLL(), gr = refOf(c.lat, c.lon, 10);
       st.textContent = 'You are at ' + fmtLL(c.lat, c.lon) + (gr ? ' · ' + gr : '') + ' · ' + Math.round(c.agl) + ' m above ground.';
@@ -473,25 +473,16 @@
 
   // ---------------------------------------------------------------- wire up
   P.ready(function () {
-    var hb = P.hud('top:goto', '<button type="button" class="pbtn p-goto-open" aria-label="Go to a place, postcode, coordinate or grid reference (G)">Go to</button><button type="button" class="pbtn p-goto-map" aria-label="Overview map picker (M)">Map</button>');
-    if (hb) {
-      var o1 = hb.querySelector('.p-goto-open'), o2 = hb.querySelector('.p-goto-map');
-      if (o1) o1.addEventListener('click', openSearch);
-      if (o2) o2.addEventListener('click', openOverview);
-    }
+    // one entry point per feature (UI2 KEYMAP, DUPLICATES.md #1-#2): no HUD "Go to" / "Map" pills. Go to is its own
+    // panel (listed by the command layer), and "Pick on map" (.p-goto-mapbtn) inside it opens the overview picker.
     buildPanel();
     P.on('tap', onTap);
     P.onFrame(hudTick);
     P.credit('goto', 'Go to search: postcodes.io · Nominatim / OpenStreetMap (as GridAtlas) · overview map © OpenStreetMap contributors');
-    D.addEventListener('keydown', function (e) {
-      if (e.ctrlKey || e.metaKey || e.altKey) return;
-      var t = e.target, typing = t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable);
-      if (typing) return;
-      if (ov && !ov.root.hidden) return;
-      var k = (e.key || '').toLowerCase();
-      if (k === 'g') { e.preventDefault(); e.stopPropagation(); openSearch(); }
-      else if (k === 'm') { e.preventDefault(); e.stopPropagation(); openOverview(); }
-    }, true);
+    // keys through the core keymap (M belongs to modes: cycle views); the overview picker moved from M to O
+    var ovShut = function () { return !(ov && !ov.root.hidden); };
+    P.key('g', 'go to', openSearch, { owner: 'goto', when: ovShut, el: '[data-p-panel="goto"], #p-tab-goto' });
+    P.key('o', 'overview map', openOverview, { owner: 'goto', when: ovShut, el: '.p-goto-mapbtn' });
     deepLink();
   });
 })();

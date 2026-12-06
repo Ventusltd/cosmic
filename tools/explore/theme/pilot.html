@@ -1,23 +1,34 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Drone View — fly over the places the code names — GlobalGrid2050 Explore Code</title>
-<meta name="description" content="Fly over real coordinates written in the GlobalGrid2050 estate's code, with the grid lines, pylons and substations around them, and the files that name each place.">
-<link rel="stylesheet" href="pilot.css"><!--pilot-module-css--><link rel="stylesheet" href="pilot-goto.css"><link rel="stylesheet" href="pilot-modes.css"><link rel="stylesheet" href="pilot-ukpn.css"><link rel="stylesheet" href="pilot-grid.css"><link rel="stylesheet" href="pilot-repd.css"><link rel="stylesheet" href="pilot-vicinity.css"><link rel="stylesheet" href="pilot-lightning.css"><link rel="stylesheet" href="pilot-nav.css"><link rel="stylesheet" href="pilot-dark.css"><link rel="stylesheet" href="pilot-darkfx.css"><link rel="stylesheet" href="pilot-ticker.css"><link rel="stylesheet" href="pilot-subfind.css"></head><body data-pl-nohud>
+<meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="Drone View"><meta name="theme-color" content="#000000"><link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="apple-touch-icon.png"><link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
+<title>Drone View — fly over Britain's electricity grid — GlobalGrid2050 Explore Code</title>
+<meta name="description" content="Fly over Britain's electricity grid in 3D: real substations, pylons and 400 kV, 275 kV and 132 kV lines from OpenStreetMap, and the places this site's code is about.">
+<link rel="stylesheet" href="pilot.css"><!--pilot-module-css--><link rel="stylesheet" href="pilot-sheet.css"><link rel="stylesheet" href="pilot-goto.css"><link rel="stylesheet" href="pilot-modes.css"><link rel="stylesheet" href="pilot-ukpn.css"><link rel="stylesheet" href="pilot-grid.css"><link rel="stylesheet" href="pilot-repd.css"><link rel="stylesheet" href="pilot-vicinity.css"><link rel="stylesheet" href="pilot-lightning.css"><link rel="stylesheet" href="pilot-nav.css"><link rel="stylesheet" href="pilot-dark.css"><link rel="stylesheet" href="pilot-darkfx.css"><link rel="stylesheet" href="pilot-ticker.css"><link rel="stylesheet" href="pilot-subfind.css"><link rel="stylesheet" href="pilot-stick.css"><link rel="stylesheet" href="pilot-opening.css"><link rel="stylesheet" href="pilot-legible.css"></head><body data-pl-nohud>
 <canvas id="pv" aria-label="Flight view over the selected place" role="img"></canvas>
-<header id="hud" aria-live="off">
-  <a id="b-back" class="pbtn" href="../index.html" aria-label="Back to Explore Code">‹ Code</a>
-  <div class="tape" aria-hidden="true"><span id="h-tape"></span><i></i></div>
-  <dl class="read">
-    <div><dt>HDG</dt><dd id="h-hdg">—</dd></div>
-    <div><dt>ALT</dt><dd id="h-alt">—</dd></div>
-    <div><dt>SPD</dt><dd id="h-spd">—</dd></div>
-    <div class="wide"><dt>NEAREST</dt><dd id="h-near">—</dd></div>
-    <div class="wide"><dt>POS</dt><dd id="h-pos">—</dd></div>
-  </dl>
-  <span id="h-sat" class="off">GRID</span>
+<header id="hud" aria-live="off" data-p-zone="bar">
+  <div class="hud-strip">
+    <a id="b-back" class="pbtn" href="../index.html" aria-label="Back to Explore Code" title="Back to Explore Code">‹ Explore Code</a>
+    <button type="button" id="b-hudx" aria-haspopup="dialog" aria-expanded="false" aria-controls="hud-x" aria-keyshortcuts="I" title="Show flight details">
+      <span class="hud-ro">
+        <span class="ro"><span class="rt">HDG</span> <span id="h-hdg">—</span></span>
+        <span class="ro"><span class="rt" id="h-alt-t">ALT</span> <span id="h-alt">—</span></span>
+        <span class="ro"><span class="rt">SPD</span> <span id="h-spd">—</span></span>
+      </span>
+      <span class="tape" aria-hidden="true" data-p-decor><span id="h-tape"></span><i></i></span>
+      <span class="hudx-ch" aria-hidden="true">▾</span>
+    </button>
+  </div>
+  <p id="hud-alert" role="status" hidden></p>
+  <div id="hud-x" role="region" aria-label="Flight details" hidden>
+    <dl class="read">
+      <div><dt>NEAREST</dt><dd id="h-near">—</dd></div>
+      <div><dt>GROUND</dt><dd id="h-gnd">unknown (terrain not loaded)</dd></div>
+      <div><dt>POS</dt><dd id="h-pos">—</dd></div>
+    </dl>
+  </div>
 </header>
 <div class="reticle" aria-hidden="true"></div>
 <section id="card" aria-label="Place card">
-  <p class="cap">PLACE NAMED IN CODE</p>
+  <p class="cap">Place tour</p>
   <h1 id="c-name">Pilot</h1>
   <p id="c-ll" class="dim"></p>
   <p id="c-n"></p>
@@ -26,20 +37,11 @@
   <noscript><p>Pilot needs JavaScript to fly. The places it flies to are listed with their source files and keys in <a href="places.json">places.json</a>; every section page reads fully without it. <a href="../index.html">Back to Explore Code</a>.</p></noscript>
 </section>
 <p id="note" role="status" hidden></p>
-<div id="joy" aria-label="Flight stick: drag to turn and pitch" role="application"><div id="knob"></div></div>
-<nav id="pad" aria-label="Flight controls">
-  <button type="button" class="pbtn" id="b-prev" aria-label="Previous place">‹ Place</button>
-  <button type="button" class="pbtn" data-hold="thr:1" aria-label="Throttle up">Thr +</button>
-  <button type="button" class="pbtn" data-hold="thr:-1" aria-label="Throttle down">Thr −</button>
-  <button type="button" class="pbtn" data-hold="lift:1" aria-label="Climb">Up</button>
-  <button type="button" class="pbtn" data-hold="lift:-1" aria-label="Descend">Down</button>
-  <button type="button" class="pbtn" id="b-card" aria-label="Show or hide the place card">Card</button>
-  <button type="button" class="pbtn" id="b-next" aria-label="Next place">Place ›</button>
-</nav>
-<p id="keys" class="dim">W/S throttle · A/D or ←/→ turn · ↑/↓ pitch · E/Space climb · Q/Shift descend · drag to look · wheel speed · N/P or ]/[ next/previous place · H card · Esc back</p>
+<p id="keys" class="dim"></p><!-- generated by pilot.js from the PILOT.key registry -->
 <footer id="credit"></footer>
 <script src="pilot.js"></script>
 <!--pilot-module-js-->
+<script src="pilot-sheet.js"></script>
 <script src="pilot-estate.js"></script>
 <script src="pilot-goto.js"></script>
 <script src="pilot-modes.js"></script>
@@ -54,4 +56,6 @@
 <script src="pilot-darkfx.js"></script>
 <script src="pilot-ticker.js"></script>
 <script src="pilot-subfind.js"></script>
+<script src="pilot-stick.js"></script>
+<script src="pilot-opening.js"></script>
 </body></html>

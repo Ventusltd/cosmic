@@ -200,6 +200,13 @@ def _overflow_and_small(pg):
     }''')
 
 
+def _open_view(pg):
+    """Open the command layer that holds the View group: a v2 VIEW category button ([data-p-cat]), else PILOT.sheet."""
+    pg.evaluate('''() => { const c = document.querySelector('[data-p-cat="view" i]');
+      if (c) c.click(); else if (window.PILOT && PILOT.sheet && PILOT.sheet.open) PILOT.sheet.open(); }''')
+    pg.locator('.p-dark-btn').wait_for(state='visible', timeout=3000)
+
+
 @browser_only
 @pytest.mark.parametrize('w,h', [(390, 844), (1366, 768)])
 def test_toggle_by_button_hash_readout_and_shots(served, browser, w, h):
@@ -207,7 +214,10 @@ def test_toggle_by_button_hash_readout_and_shots(served, browser, w, h):
     ctx, pg, errs = _open(browser, served, w, h)
     pg.screenshot(path=str(SHOTS / f'dark-off-{w}x{h}.png'))
     btn = pg.locator('.p-dark-btn')
-    assert btn.count() == 1 and btn.inner_text().strip() == 'DARK'
+    assert btn.count() == 1
+    if not btn.is_visible():   # DARK lives in the command layer's View group (UI2), not as a HUD pill: open it first
+        _open_view(pg)
+    assert btn.is_visible() and btn.inner_text().strip() == 'DARK'
     btn.click()
     assert btn.get_attribute('aria-pressed') == 'true' and '•' in btn.inner_text()
     assert 'dark=2' in pg.evaluate('location.hash')

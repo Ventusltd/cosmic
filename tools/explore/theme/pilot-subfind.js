@@ -429,7 +429,7 @@
         g.fillStyle = '#00ffff'; g.strokeStyle = '#000'; g.lineWidth = 2;
         g.beginPath(); g.moveTo(po.x, po.y); g.lineTo(po.x - 7, po.y - 14); g.lineTo(po.x + 7, po.y - 14); g.closePath(); g.fill(); g.stroke();
         g.textAlign = 'left'; g.fillStyle = '#fff'; g.strokeStyle = 'rgba(0,0,0,.8)'; g.lineWidth = 3;
-        var t = String(o.label).slice(0, 28); g.strokeText(t, po.x + 10, po.y - 10); g.fillText(t, po.x + 10, po.y - 10);
+        var t = String(o.label).slice(0, 28); if (P.label) P.label(t, po.x, po.y - 10, { pri: 90, r: 8, group: 'subfind', key: 'sf:origin' }); else { g.strokeText(t, po.x + 10, po.y - 10); g.fillText(t, po.x + 10, po.y - 10); }
       }
       g.restore();
     },
@@ -442,20 +442,15 @@
   function start() {
     body = P.panel('subfind', panelHtml(), { title: 'Find substations', icon: 'SUB' });
     if (body) { bind(); render(); }
-    var hb = P.hud('top:subfind', '<button type="button" class="pbtn p-subfind-hudbtn" aria-label="Find substations by postcode, town or name"><span aria-hidden="true">⌖</span> Find substations</button>');
-    var btn = hb && hb.querySelector && hb.querySelector('button');
-    if (btn) btn.addEventListener('click', openFind);
+    // no floating "Find substations" HUD button (owner addendum 2, DUPLICATES.md #4): the command layer's SUBS entry
+    // ([data-p-panel="subfind"]) and the B key open this panel
     if (P.addLayer) P.addLayer(layer);
     var want = P.hash ? P.hash('subfind') : null;
     if (want && ui.q) { ui.q.value = want; run(want); }
   }
   P.on('subfind:search', function (d) { if (d && d.q) { if (ui.q) ui.q.value = d.q; openFind(); run(d.q); } });
   P.on('subfind:open', openFind);
-  if (D && D.addEventListener) D.addEventListener('keydown', function (e) {
-    var t = e.target, tag = t && t.tagName;
-    if (e.ctrlKey || e.metaKey || e.altKey || tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (t && t.isContentEditable)) return;
-    if ((e.key || '').toLowerCase() === 'b') { openFind(); e.preventDefault(); }
-  });
+  if (P.key) P.key('b', 'find substations', openFind, { owner: 'subfind', el: '[data-p-panel="subfind"], #p-tab-subfind' });
   if (P.ready) P.ready(start); else start();
 
   // test hooks and a small API (through PILOT only)

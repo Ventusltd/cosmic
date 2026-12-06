@@ -1,26 +1,97 @@
 /* Explore Code Pilot (HOTBAR-36). Look: Energy Transition Simulator / site-world menu tokens (mod/menu-style.js). */
-:root { --bg: #000; --panel: rgba(11, 14, 20, .86); --line: #2f343d; --sky: #9cdbff; --text: #fff; --dim: #a6adbb; --acc: #00ffff; --warn: #ffae00; --link: #66ccff; }
-html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); overflow: hidden; font: 12px/1.45 ui-monospace, Menlo, Consolas, monospace; }
-#pv { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+/* ---- Drone View tokens (UI2 LEGIBILITY, KERNING-23; REVIEW-GRIDATLAS-PARITY.md): ONE set of --ga-* colours and ONE type
+   scale for all chrome. GridAtlas has no token file, so its literals (atlas/modules menu-bar, sld, unified-satnav-dock,
+   Apache-2.0) are named here. Module CSS should use these; pilot-legible.css maps the older module literals onto them. */
+:root {
+  /* palette: near-black glass, translucent cyan hairlines, pale text, one cyan accent */
+  --ga-ink: #040a0d;
+  --ga-glass: rgba(4, 10, 13, .16);          /* HUD strip: the brief's 10-20 % */
+  --ga-glass-ctl: rgba(4, 10, 13, .28);      /* idle chips on the map */
+  --ga-glass-read: rgba(4, 10, 13, .72);     /* expanded HUD details, place card */
+  --ga-panel-bg: rgba(4, 10, 13, .96);       /* the one sheet */
+  --ga-text: #cfeef6; --ga-text-hi: #fff; --ga-dim: #8fb3b8; --ga-group: #6fa2ae;
+  --ga-edge: rgba(80, 220, 240, .32); --ga-hair: rgba(255, 255, 255, .14); --ga-rule: #19343b; --ga-hover: rgba(80, 220, 240, .14);
+  --ga-cyan: #00ffff; --ga-focus: #6bebff; --ga-warn: #ffae00; --ga-ukpn: #35e6bb; --ga-link: #66ccff; --ga-sky: #9cdbff;
+  --ga-chip-bg: #0a1a1d; --ga-chip-line: #2f6f75; --ga-chip-text: #8fb3b8;
+  --ga-chip-on-line: #5fbdc2; --ga-chip-on-text: #bfe9ee; --ga-chip-on-bg: rgba(0, 255, 255, .08);
+  --ga-layers-bg: #0d1117; --ga-layers-text: #7fe3d0; --ga-layers-line: #2b3a44;
+  /* text over imagery: a 1 px dark outline (8 offsets) plus a soft 3 px glow. Measured on rendered pixels
+     (pilot_legibility.py): >= 12:1 over bright, dark and mixed imagery at 12 px; the old blur-only halo
+     (0 0 2px, 0 0 3px, 0 0 8px) reaches only 3.4:1 over bright cloud at dpr 2 and 2.4:1 at dpr 1. */
+  --ga-halo: 1px 0 0 #000, -1px 0 0 #000, 0 1px 0 #000, 0 -1px 0 #000, 1px 1px 0 #000, -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000, 0 0 3px #000;
+  --ga-label-halo: rgba(0, 0, 0, .92);       /* canvas map labels: 3.5 px stroke under the fill */
+  /* focus: two tones, so one of them always reaches 3:1 (white on dark imagery, black on bright) */
+  --ga-ring-in: #fff; --ga-ring-out: #000;
+  /* one monospace type scale: micro (captions, credit), chrome (buttons, rows, labels), read (HUD numerals), title, input */
+  --ga-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --ga-fs-micro: 10px; --ga-fs-chrome: 12px; --ga-fs-read: 13px; --ga-fs-title: 15px; --ga-fs-input: 16px; --ga-fs-label: 12px;
+}
+/* the Pilot's own token names, now aliases of the --ga-* set (modules still read these) */
+:root { --bg: #000; --panel: rgba(4, 10, 13, .86); --line: var(--ga-layers-line); --sky: var(--ga-sky); --text: var(--ga-text-hi); --dim: var(--ga-dim);
+  --acc: var(--ga-cyan); --warn: var(--ga-warn); --link: var(--ga-link); }
+html, body { margin: 0; height: 100%; height: 100dvh; background: var(--bg); color: var(--text); overflow: hidden; overscroll-behavior: none; font: var(--ga-fs-chrome)/1.45 var(--ga-mono); }
+/* Full screen (FULLBLEED-19, EDGEWISE-12): the map canvas runs under the notch, home bar and rounded corners (viewport-fit=cover,
+   standalone metas). Only floating controls use the safe-area insets, never #pv. --p-top is where floating chrome may start (the
+   ticker is on the bottom edge now, so nothing sits above the HUD). --p-l / --p-r are the side insets (landscape notch). */
+body { --p-top: env(safe-area-inset-top, 0px); --p-l: env(safe-area-inset-left, 0px); --p-r: env(safe-area-inset-right, 0px); }
+#pv { position: fixed; inset: 0; width: 100vw; height: 100vh; height: 100dvh; display: block; touch-action: none; }
 a { color: var(--link); }
 .pbtn { font: 12px ui-monospace, Menlo, monospace; color: var(--sky); background: var(--panel); border: 1px solid var(--line); border-radius: 6px;
   min-height: 44px; min-width: 44px; padding: 0 10px; display: inline-flex; align-items: center; justify-content: center; text-decoration: none; cursor: pointer; touch-action: none; user-select: none; -webkit-user-select: none; }
 .pbtn:active, .pbtn:hover { color: #fff; border-color: var(--acc); }
-:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
-#hud { position: fixed; top: 0; left: 0; right: 0; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: calc(6px + env(safe-area-inset-top, 0px)) 8px 6px;
-  background: linear-gradient(#000c, #0000); pointer-events: none; }
-#hud > * { pointer-events: auto; }
-.tape { position: relative; flex: 1 1 160px; min-width: 0; overflow: hidden; white-space: nowrap; text-align: center; color: var(--acc); border-bottom: 1px solid #00ffff55; padding: 2px 0; letter-spacing: .05em; }
-.tape i { position: absolute; left: 50%; bottom: -1px; width: 0; height: 0; border: 5px solid transparent; border-bottom-color: var(--acc); transform: translateX(-50%); }
-.read { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 0; }
-.read div { display: flex; gap: 6px; } .read dt { color: var(--dim); letter-spacing: .1em; } .read dd { margin: 0; color: #fff; white-space: nowrap; }
-.read .wide dd { max-width: 46vw; overflow: hidden; text-overflow: ellipsis; }
-#h-sat { border: 1px solid; border-radius: 3px; padding: 1px 6px; } #h-sat.ok { color: #00ff88; } #h-sat.off { color: var(--warn); }
+:focus-visible { outline: 2px solid var(--ga-ring-in); outline-offset: 2px; box-shadow: 0 0 0 2px var(--ga-ring-out), 0 0 0 6px var(--ga-ring-out); }
+/* HUD (UI2 lane HUD, GLASSHUD-17, on BEZEL-52 / FULLBLEED-19): one slim floating glass strip, back | HDG ALT SPD over the
+   compass tape. The whole readout is the one bar control (aria-haspopup=dialog) and opens the details under it.
+   Text contrast is the glyph halo (--hud-halo; WCAG 2.x Understanding 1.4.3: a halo round the letters is their background),
+   measured on pixels over pure white and pure black by test_pilot_hud.py. Only alerts show while collapsed, briefly. */
+:root { --hud-halo: 1px 0 0 #000, -1px 0 0 #000, 0 1px 0 #000, 0 -1px 0 #000, 1px 1px 0 #000, -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000,
+  2px 0 0 #000, -2px 0 0 #000, 0 2px 0 #000, 0 -2px 0 #000, 1.4px 1.4px 0 #000, -1.4px -1.4px 0 #000, 1.4px -1.4px 0 #000, -1.4px 1.4px 0 #000,
+  0 0 1px #000, 0 0 2px #000, 0 0 3px #000c; --ga-glass-x: rgba(4, 10, 13, .2); }
+#hud { position: fixed; z-index: 5; top: calc(var(--p-top) + 4px); left: calc(6px + var(--p-l)); right: calc(6px + var(--p-r)); pointer-events: none; color: #fff; }
+#hud > * { pointer-events: none; }
+#hud a, #hud button, #hud-x, #hud-alert { pointer-events: auto; }
+.hud-strip { display: flex; align-items: stretch; height: 44px; border-radius: 8px; overflow: hidden; }
+.hud-strip > .pbtn { flex: 0 0 auto; height: 44px; box-sizing: border-box; border-color: transparent; border-radius: 0; background: none; }
+#b-back { padding: 0 10px; border-right: 1px solid rgba(255, 255, 255, .14); color: var(--sky); }
+#b-hudx { flex: 1 1 auto; min-width: 0; height: 44px; box-sizing: border-box; position: relative; display: flex; flex-direction: column; align-items: stretch; justify-content: center;
+  margin: 0; padding: 0 20px; background: none; border: 0; border-radius: 0; color: #fff; cursor: pointer; text-shadow: var(--hud-halo);   /* buttons do not inherit text-shadow */
+  font: 700 12px/1 var(--ga-mono, ui-monospace, Menlo, Consolas, monospace); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden;
+  touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+#b-hudx .hud-ro { display: flex; justify-content: center; align-items: center; gap: 10px; height: 26px; min-width: 0; }
+#b-hudx .ro { display: inline-flex; align-items: baseline; gap: 4px; flex: 0 0 auto; }
+#b-hudx .rt { color: #dfe5ee; font-size: 10px; font-weight: 400; letter-spacing: .08em; }
+#h-spd[data-fast]:not([data-fast=""]) { color: var(--acc); }
+#h-spd[data-fast="3"] { color: var(--warn); }
+.hudx-ch { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); font-size: 11px; color: #dfe5ee; }
+#b-hudx[aria-expanded="true"] .hudx-ch { transform: translateY(-50%) rotate(180deg); }
+.tape { display: block; position: relative; height: 16px; line-height: 15px; font-size: 10px; font-weight: 600; overflow: hidden; white-space: nowrap; text-align: center;
+  color: #bff; letter-spacing: .05em;
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 15%, #000 85%, transparent); mask-image: linear-gradient(90deg, transparent, #000 15%, #000 85%, transparent); }
+.tape i { position: absolute; left: 50%; top: 0; width: 0; height: 0; border: 4px solid transparent; border-top-color: var(--acc); transform: translateX(-50%); filter: drop-shadow(0 0 1px #000); }
+#hud-alert { margin: 4px 0 0; text-align: center; color: var(--warn); font-size: 12px; font-weight: 700; overflow-wrap: anywhere; text-shadow: var(--hud-halo); }
+#hud-alert[hidden], #hud-x[hidden] { display: none; }
+#hud-x { margin-top: 4px; padding: 6px 8px 8px; border-radius: 8px; max-height: calc(50vh - var(--p-top)); overflow: auto; overscroll-behavior: contain; text-shadow: var(--hud-halo); }
+.read { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 3px 10px; margin: 0; font-variant-numeric: tabular-nums; }
+.read div { display: contents; }
+.read dt { color: #dfe5ee; font-size: 10px; letter-spacing: .1em; align-self: baseline; }
+.read dd { margin: 0; color: #fff; font-weight: 700; overflow-wrap: anywhere; align-self: baseline; }
+#hud-x .p-hud-status { position: static; display: flex; flex-direction: column; align-items: stretch; gap: 3px; margin-top: 4px; }
+#hud-x .p-hud-status .p-hud-sub { background: none; border: 0; padding: 0; color: #fff; font-size: 11px; text-align: left; }
+#hud-x .p-hud-status .p-hud-sub[data-alert] { color: var(--warn); }
+#hud-x .p-hud-status a { color: var(--sky); }
+#hud-x .p-grid-leg { display: none; }   /* the legend lives in the layers sheet (Grid rows) */
+#hud-x .p-hud-sub[data-key="grid"]:not(:has(.p-grid-hud > span:not(.p-grid-leg))) { display: none; }
+.p-hud-status > [data-key="goto"] { order: 1; } .p-hud-status > [data-key="ukpn"] { order: 2; } .p-hud-status > [data-key="grid"] { order: 3; }
+.p-hud-status > [data-key="subfind"] { order: 4; } .p-hud-status > [data-key="vicinity"] { order: 5; } .p-hud-status > [data-key="lightning"] { order: 6; }
+.p-hud-status > [data-key="dark"] { order: 7; } .p-hud-status > [data-key="darkfx"] { order: 8; } .p-hud-status > [data-key="modes"] { order: 9; }
+#hud :focus-visible { outline: 2px solid var(--ga-ring-in, #fff); outline-offset: -2px; box-shadow: inset 0 0 0 4px var(--ga-ring-out, #000); }   /* two tones, inside the strip (overflow: hidden) */
+@media (max-width: 389px) { #b-hudx { padding: 0 16px 0 6px; font-size: 11px; } #b-hudx .hud-ro { gap: 7px; } #b-hudx .rt { letter-spacing: .02em; } }
+@media (min-width: 900px) { #b-hudx { font-size: 13px; } }
 .reticle { position: fixed; left: 50%; top: 50%; width: 46px; height: 46px; margin: -23px 0 0 -23px; z-index: 3; pointer-events: none;
   border: 1px solid #00ffff88; border-radius: 50%; }
 .reticle::before, .reticle::after { content: ''; position: absolute; background: #00ffffaa; }
 .reticle::before { left: -18px; right: -18px; top: 50%; height: 1px; } .reticle::after { top: -10px; bottom: -10px; left: 50%; width: 1px; }
-#card { position: fixed; z-index: 6; left: 8px; right: 8px; bottom: calc(118px + env(safe-area-inset-bottom, 0px)); max-height: 34vh; overflow: auto;
+#card { position: fixed; z-index: 6; left: calc(8px + var(--p-l)); right: calc(8px + var(--p-r)); bottom: calc(118px + env(safe-area-inset-bottom, 0px)); max-height: 34vh; overflow: auto;
   background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 8px 12px; backdrop-filter: blur(3px); }
 #card::before { content: ''; position: absolute; top: -1px; left: -1px; width: 12px; height: 12px; border-top: 2px solid var(--acc); border-left: 2px solid var(--acc); }
 #card.min > :not(h1):not(.cap) { display: none; }
@@ -31,45 +102,36 @@ a { color: var(--link); }
 #c-files { margin: 4px 0; padding-left: 20px; }
 #c-files li { margin: 4px 0; }
 #c-files code { display: block; font-size: 10px; color: var(--sky); overflow-wrap: anywhere; opacity: .85; }
-#note { position: fixed; z-index: 7; left: 50%; top: 64px; transform: translateX(-50%); max-width: min(92vw, 560px); background: #05070b; border: 1px solid var(--warn); color: #fff; padding: 8px 12px; border-radius: 4px; }
-#joy { position: fixed; z-index: 6; left: 14px; bottom: calc(129px + 34vh); width: 112px; height: 112px; border-radius: 50%; background: rgba(255, 255, 255, .06); border: 1px solid rgba(156, 219, 255, .4); touch-action: none; display: none; }
-#knob { position: absolute; left: 36px; top: 36px; width: 40px; height: 40px; border-radius: 50%; background: rgba(156, 219, 255, .55); box-shadow: 0 0 10px #00ffff66; pointer-events: none; }
-#pad { position: fixed; z-index: 6; left: 0; right: 0; bottom: calc(22px + env(safe-area-inset-bottom, 0px)); display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; padding: 6px; }
-#pad .pbtn { padding: 0 2px; min-width: 0; font-size: 11px; }
+#note { position: fixed; z-index: 7; left: 50%; top: calc(var(--p-top) + 56px); transform: translateX(-50%); max-width: min(92vw, 560px); background: #05070b; border: 1px solid var(--warn); color: #fff; padding: 8px 12px; border-radius: 4px; }
 #keys { display: none; position: fixed; z-index: 4; right: 10px; bottom: 26px; max-width: 520px; text-align: right; margin: 0; }
-#credit { position: fixed; z-index: 7; left: 0; right: 0; bottom: 0; min-height: 20px; padding: 2px 8px calc(2px + env(safe-area-inset-bottom, 0px)); font-size: 10px; color: var(--dim); background: #000c; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; box-sizing: border-box; }
-@media (pointer: coarse) { #joy { display: block; } }
+#credit { position: fixed; z-index: 7; left: 0; right: 0; bottom: 0; min-height: 20px; padding: 2px calc(8px + var(--p-r)) calc(2px + env(safe-area-inset-bottom, 0px)) calc(8px + var(--p-l)); font-size: 10px; color: var(--dim); background: #000c; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; box-sizing: border-box; }
 @media (min-width: 900px) {
-  #card { left: 10px; right: auto; top: 70px; bottom: auto; width: 360px; max-height: calc(100vh - 160px); }
-  #pad { left: auto; right: 10px; bottom: 60px; width: 470px; }
+  #card { left: calc(10px + var(--p-l)); right: auto; top: calc(var(--p-top) + 56px); bottom: auto; width: 360px; max-height: calc(100dvh - 160px - var(--p-top)); }
   #keys { display: block; bottom: 110px; }
-  #joy { left: auto; right: 24px; bottom: 120px; }
   @media (pointer: coarse) { #keys { display: none; } }
 }
-@media (min-width: 900px) and (pointer: coarse) { #pad { bottom: 26px; } #joy { bottom: 100px; } }
 /* ---- Pilot-200 W01 core (ALTIMETER-58): FAST button, HUD slots, panel dock, card extras, credits */
-#p-fast { position: fixed; z-index: 6; right: 14px; bottom: calc(150px + 34vh); width: 64px; height: 64px; border-radius: 50%; font-weight: bold; letter-spacing: .04em; }
+#p-fast { position: fixed; z-index: 6; right: calc(14px + var(--p-r)); bottom: calc(150px + 34vh); width: 64px; height: 64px; border-radius: 50%; font-weight: bold; letter-spacing: .04em; }
 #p-fast[aria-pressed="true"] { color: #000; background: var(--acc); border-color: #fff; box-shadow: 0 0 14px #00ffffaa; }
 #p-fast[data-level="3"] { background: var(--warn); box-shadow: 0 0 18px #ffae00cc; }
 .p-hud { position: fixed; z-index: 6; display: flex; flex-direction: column; gap: 4px; pointer-events: none; box-sizing: border-box; }
 .p-hud > * { pointer-events: auto; }
 .p-hud-sub { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; overflow-wrap: anywhere; max-width: 100%; box-sizing: border-box; }
-.p-hud-status, .p-hud-top, .p-hud-bottom { left: 8px; right: 8px; align-items: center; }
+.p-hud-status, .p-hud-top, .p-hud-bottom { left: calc(8px + var(--p-l)); right: calc(8px + var(--p-r)); align-items: center; }
 .p-hud-status .p-hud-sub { background: none; border: 0; padding: 0; color: var(--dim); font-size: 11px; text-align: center; }
-.p-hud-left { left: 8px; max-width: 44vw; align-items: flex-start; }
-.p-hud-right { right: 8px; max-width: 44vw; align-items: flex-end; }
+.p-hud-left { left: calc(8px + var(--p-l)); max-width: 44vw; align-items: flex-start; }
+.p-hud-right { right: calc(8px + var(--p-r)); max-width: 44vw; align-items: flex-end; }
 @media (max-width: 899px) { .p-hud-right { right: 86px; max-width: calc(100vw - 230px); } }   /* phones: keep right-slot buttons clear of FAST (UI review) */
 /* phones: the stick and FAST sit just above the collapsed place card, below the top HUD stack (goto, modes, ticker,
    dark rows can grow it); the card, when opened for reading, may cover them until it is collapsed again. */
-@media (max-width: 899px) { #joy, #p-fast { bottom: calc(212px + env(safe-area-inset-bottom, 0px)); } }
-#p-tabs { position: fixed; z-index: 7; left: 6px; right: 6px; bottom: calc(80px + env(safe-area-inset-bottom, 0px)); display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; }
+#p-tabs { position: fixed; z-index: 7; left: calc(6px + var(--p-l)); right: calc(6px + var(--p-r)); bottom: calc(80px + env(safe-area-inset-bottom, 0px)); display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; }
 #p-tabs::-webkit-scrollbar { display: none; }
 #p-tabs:empty { display: none; }
 #p-tabs .pbtn { flex: 0 0 auto; white-space: nowrap; padding-left: 10px; padding-right: 10px; }
 @media (max-width: 899px) { #p-tabs { -webkit-mask-image: linear-gradient(90deg, #000 88%, transparent); mask-image: linear-gradient(90deg, #000 88%, transparent); padding-right: 28px; } }
 #p-tabs .pbtn[aria-expanded="true"] { color: #000; background: var(--acc); border-color: #fff; }
 body.p-has-tabs #card { bottom: calc(128px + env(safe-area-inset-bottom, 0px)); }
-#p-sheet { position: fixed; z-index: 8; left: 6px; right: 6px; bottom: calc(128px + env(safe-area-inset-bottom, 0px)); max-height: 52vh; overflow: auto; overscroll-behavior: contain;
+#p-sheet { position: fixed; z-index: 8; left: calc(6px + var(--p-l)); right: calc(6px + var(--p-r)); bottom: calc(128px + env(safe-area-inset-bottom, 0px)); max-height: 52vh; overflow: auto; overscroll-behavior: contain;
   background: rgba(11, 14, 20, .96); border: 1px solid var(--line); border-radius: 8px; padding: 0 10px 10px; box-sizing: border-box; }
 #p-sheet[hidden] { display: none; }
 #p-sheet > header { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; justify-content: space-between; gap: 8px; background: rgba(11, 14, 20, .98); padding: 4px 0; }
@@ -81,8 +143,8 @@ body.p-has-tabs #card { bottom: calc(128px + env(safe-area-inset-bottom, 0px)); 
 #credit.open { white-space: normal; max-height: 40vh; overflow: auto; }
 @media (min-width: 900px) {
   #p-fast { right: 488px; bottom: 60px; width: 64px; height: 56px; border-radius: 6px; }
-  #p-tabs { left: auto; right: 10px; top: 70px; bottom: auto; width: 470px; flex-wrap: wrap; overflow: visible; }
-  #p-sheet { left: auto; right: 10px; top: 120px; bottom: 124px; width: 470px; max-height: none; }
+  #p-tabs { left: auto; right: calc(10px + var(--p-r)); top: calc(var(--p-top) + 56px); bottom: auto; width: 470px; flex-wrap: wrap; overflow: visible; }
+  #p-sheet { left: auto; right: calc(10px + var(--p-r)); top: calc(var(--p-top) + 106px); bottom: 124px; width: 470px; max-height: none; }
   body.p-has-tabs #card { bottom: auto; }
   .p-hud-left, .p-hud-right { max-width: 340px; }
   .p-hud-left { left: 380px; }
@@ -91,3 +153,38 @@ body.p-has-tabs #card { bottom: calc(128px + env(safe-area-inset-bottom, 0px)); 
   body.p-panel-open #keys { display: none; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+/* ---- Drone View UI v2 (UI2-LEAD, owner request 2026-12-06): GridAtlas-like and see-through.
+   Top: the HUD is a near-transparent glass strip (about 16 % background, backdrop blur, the contrast carried by a dark halo on
+   the glyphs). Middle: only the view. Bottom: stick (lower left), the category row, the credit line, the edge ticker. */
+/* --ga-glass and --ga-halo: see the token block at the top */
+.hud-strip { background: var(--ga-glass); box-shadow: 0 0 0 1px rgba(255, 255, 255, .14); -webkit-backdrop-filter: blur(8px) saturate(.6); backdrop-filter: blur(8px) saturate(.6); text-shadow: var(--ga-halo); }
+#hud-x { background: var(--ga-glass-x, rgba(4, 10, 13, .2)); box-shadow: 0 0 0 1px rgba(255, 255, 255, .14); -webkit-backdrop-filter: blur(8px) saturate(.6); backdrop-filter: blur(8px) saturate(.6); }
+#hud .hud-strip, #hud .hud-strip > .pbtn { text-shadow: var(--hud-halo); }
+@media (prefers-reduced-transparency: reduce) { .hud-strip, #hud-x { background: rgba(4, 10, 13, .8); } }
+@media (max-width: 899px) {
+  #b-back { width: 44px; padding: 0; font-size: 0; } #b-back::before { content: '‹'; font-size: 22px; }
+}
+/* the place card: hidden until asked for; on phones it sits under the HUD, clear of the stick and the row */
+body.p-card-off #card { display: none; }
+#c-close { float: right; margin: -4px -8px 0 6px; width: 44px; height: 44px; padding: 0; background: none; border-color: transparent; font-size: 16px; }
+@media (max-width: 899px) {
+  #card { top: calc(var(--p-top) + 56px); bottom: auto; max-height: 40vh; background: rgba(4, 10, 13, .72); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
+  body.p-has-tabs #card, body.p-sheet-on #card, body.p-sheet-on.p-has-tabs #card { bottom: auto; }
+}
+/* credit: the required attribution, one tiny line on the very bottom edge (above the home bar), under the edge ticker; no box */
+#credit { bottom: env(safe-area-inset-bottom, 0px); height: var(--p-credit-h, 14px); min-height: 0; padding: 0 calc(8px + var(--p-r)) 0 calc(8px + var(--p-l));
+  font-size: 9px; line-height: 14px; background: none; color: #d8dde6; text-shadow: var(--ga-halo); text-align: center; max-width: none; }
+#credit.open { position: fixed; bottom: env(safe-area-inset-bottom, 0px); z-index: 8; height: auto; background: rgba(4, 10, 13, .9); line-height: 1.4; padding-top: 6px; padding-bottom: 6px; }
+/* play.css caps header/nav/footer at 1100 px; the Drone View chrome runs edge to edge */
+#hud, #credit, #p-sheet-dock, #p-ticker-edge { max-width: none; }
+@media (min-width: 900px) {
+  #hud { left: 50%; right: auto; transform: translateX(-50%); width: min(620px, calc(100vw - 20px)); }
+  #card { top: calc(var(--p-top) + 64px); }
+  #keys { bottom: calc(var(--p-row-b, 40px) + 52px); right: 10px; text-shadow: var(--ga-halo); }
+}
+/* the site-wide badge toast (play.js) would sit on the flight controls: Drone View keeps it off (badges still count) */
+body[data-pl-nohud] .pl-toast { display: none !important; }
+/* Drone View UI v2 (UI2-LEAD): one shared halo for all chrome text of 10 px and up, the HUD lane's solid 2 px outline
+   (measured >= 7.6:1 at letter edges over white); the credit line moves to the 10 px step with a box tall enough for it. */
+:root { --ga-halo: var(--hud-halo); }
+#credit { font-size: 10px; line-height: 16px; height: 16px; overflow: hidden; }

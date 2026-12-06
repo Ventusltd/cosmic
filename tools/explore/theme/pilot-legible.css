@@ -1,0 +1,37 @@
+/* Drone View legibility layer (UI2 lane LEGIBILITY, KERNING-23; for UI2-LEAD). Loaded LAST (inject.py PILOT_MODULE_ORDER
+   ends with 'legible'; pilot.html tags it last). Tokens live once in pilot.css :root. This file maps module literals onto them,
+   so that every piece of Drone View chrome uses one type scale (10 / 12 / 13 / 15, inputs 16) in the GridAtlas monospace, and
+   every control gets the same two-tone focus ring. When a module's own CSS adopts the tokens, delete its line here. */
+
+/* ---- one type family for the chrome (nav, dark and lightning used system-ui) */
+#hud, #p-sheet, #p-sheet-dock, #card, #credit, #note, #keys, .p-hud-sub, .p-stick, .p-nav, .p-dark-row, .p-dark-btn, .p-dark-chip, .p-lightning,
+.p-ticker, .p-ticker-host { font-family: var(--ga-mono); }
+
+/* ---- one type scale. micro 10: captions, meta, credit, badges */
+#credit, .cap, .read dt, .tape, .p-sheet-h, .p-sheet-row-t small, .p-ticker-panel b.p-ticker-near,
+.p-ukpn-head, .p-nav-cap, .p-vicinity-cap, .p-goto-attr { font-size: var(--ga-fs-micro); }
+/* chrome 12: everything a person taps or reads in a row (was 11 or 14 in eight modules) */
+.pbtn, .p-hud-status .p-hud-sub, .p-sheet-dim, .p-sheet-row, .p-sheet-btn, .p-sheet-cat, .p-darkfx-cap, .p-dark-btn, .p-dark-status,
+.p-goto-chipt, .p-modes-btn, .p-repd-chip, .p-repd-btn, .p-repd-name, .p-nav, .p-ticker-cmeta, .p-ticker-cnote, .p-subfind-dim,
+.p-subfind-rank, .p-subfind-meta, .p-ukpn-sub, .p-ukpn-dim, .p-vicinity-meta, .p-lightning-h { font-size: var(--ga-fs-chrome); }
+/* read 13: the HUD numerals */
+#b-hudx dd { font-size: var(--ga-fs-read); }
+/* title 15: sheet and card headings, the subfind call to action if it ever shows */
+#card h1, #p-sheet h2, .p-lightning-title, .p-subfind-hudbtn { font-size: var(--ga-fs-title); }
+/* input 16 (iOS focus zoom) */
+#p-sheet input:not([type=checkbox]):not([type=radio]):not([type=range]), #p-sheet select, #p-sheet textarea { font-size: var(--ga-fs-input); }
+@media (max-width: 420px) { .p-modes-btn { font-size: var(--ga-fs-chrome); } }
+
+/* ---- colour: the module greys and accents onto the palette (contrast >= 4.5:1 on --ga-panel-bg) */
+.p-ukpn-sub, .p-ukpn-dim, .p-subfind-dim, .p-ticker-cmeta, .p-ticker-cnote, .p-vicinity-meta { color: var(--ga-dim); }
+.p-ukpn-head { color: var(--ga-ukpn); }
+#credit { color: var(--ga-text); }
+
+/* ---- two-tone focus ring for EVERY focusable control (modules set single-tone cyan, amber, yellow or white rings,
+   and some inputs set outline:none). White 2 px ring with a black band either side: one tone always reaches 3:1,
+   over cloud-bright and night-dark imagery alike. !important because this is an accessibility floor, not a style. */
+:focus-visible { outline: 2px solid var(--ga-ring-in) !important; outline-offset: 2px !important;
+  box-shadow: 0 0 0 6px var(--ga-ring-out) !important; }
+/* inside scrolling sheets an outer ring is clipped: draw it inside instead */
+#p-sheet :focus-visible, .p-ticker :focus-visible { outline-offset: -4px !important; box-shadow: inset 0 0 0 6px var(--ga-ring-out) !important; }
+#pv:focus-visible { outline-offset: -4px !important; box-shadow: inset 0 0 0 6px var(--ga-ring-out) !important; }

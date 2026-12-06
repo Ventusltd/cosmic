@@ -243,16 +243,15 @@
   function buildUI() {
     var html = '<div class="p-modes-bar" role="group" aria-label="Ground view">' + ORDER.map(function (n) {
       var lab = n === 'sat' ? SAT_INFO.label : SRC[n].label, tit = n === 'sat' ? SAT_INFO.title : SRC[n].title;
-      return '<button type="button" class="p-modes-btn" data-p-mode="' + n + '" aria-pressed="false" title="' + PILOT.esc(tit) + ' view (M)">' + lab + '</button>';
+      return '<button type="button" class="p-modes-btn" data-p-mode="' + n + '" aria-pressed="false" title="' + PILOT.esc(tit) + ' view">' + lab + '</button>';
     }).join('') + '<button type="button" class="p-modes-btn p-modes-relief" data-p-relief="1" aria-pressed="true" title="Terrain relief shading on the map">RELIEF</button>' +
-      '<button type="button" class="p-modes-btn p-modes-cr" data-p-credits="1" aria-label="Map and imagery credits" title="Credits">©</button></div>';
+      '</div>';   // no © button here (DUPLICATES.md #6): Credits is one panel in the command layer, plus the #credit line
     ui = PILOT.hud('top:modes', html);
     if (!ui) return;
     ui.addEventListener('click', function (e) {
       var b = e.target.closest ? e.target.closest('button') : null; if (!b) return;
       if (b.hasAttribute('data-p-mode')) choose(b.getAttribute('data-p-mode'));
       else if (b.hasAttribute('data-p-relief')) setRelief(!shadeOn);
-      else if (b.hasAttribute('data-p-credits')) { panelBody(true); if (PILOT.openPanel) PILOT.openPanel('credits'); }
     });
     syncUI();
   }
@@ -277,15 +276,11 @@
     changed();
   }
 
-  // ---- S12: M cycles the views
-  D.addEventListener('keydown', function (e) {
-    if (e.target && /INPUT|TEXTAREA|SELECT/.test(e.target.tagName) || e.target.isContentEditable) return;
-    if (e.ctrlKey || e.metaKey || e.altKey) return;
-    if (e.key === 'm' || e.key === 'M') {
-      var m = PILOT.mode ? PILOT.mode() : cur, i = ORDER.indexOf(m);
-      choose(ORDER[(i + 1) % ORDER.length]); e.preventDefault();
-    }
-  });
+  // ---- S12: M cycles the views (core keymap)
+  PILOT.key('m', 'cycle views', function () {
+    var m = PILOT.mode ? PILOT.mode() : cur, i = ORDER.indexOf(m);
+    choose(ORDER[(i + 1) % ORDER.length]);
+  }, { owner: 'modes', el: '.p-modes-bar' });
 
   // ---- S15: credits panel, every source with its link and where in the estate it came from
   var panelEl = null;
@@ -301,7 +296,7 @@
       return '<section><h3>' + PILOT.esc(r.h) + '</h3><p>' + PILOT.esc(r.t) + '</p><p class="p-modes-ref">Source in the estate: ' + PILOT.esc(r.ref) + '</p><ul>' +
         r.links.map(function (l) { return '<li><a href="' + PILOT.esc(l[1]) + '" target="_blank" rel="noopener noreferrer">' + PILOT.esc(l[0]) + '</a></li>'; }).join('') + '</ul></section>';
     }).join('') + (foot && foot.textContent ? '<section><h3>All credits on screen now</h3><p>' + PILOT.esc(foot.textContent) + '</p></section>' : '') + '</div>';
-    panelEl = PILOT.panel('credits', html, { title: 'Credits', icon: '©', open: false }) || panelEl;
+    panelEl = PILOT.panel('credits', html, { title: 'Credits', icon: '©' }) || panelEl;   // no open:false: a refresh must not close it
   }
 
   // ---- S19: short crossfade between views (none under reduced motion) + status line
@@ -332,8 +327,9 @@
     var S = st(s);
     if (PILOT.offline) return s.label + ' offline';
     if (S.dead) return s.label + ' unavailable';
-    return s.label + ' z' + lastZ + (S.inflight ? ' · ' + S.inflight + ' loading' : '') + (held ? ' · paused' : '')
-      + (m === 'street' ? ' · map tiles, not street-level photography' : '');   // screening limit beside the view (review finding 3)
+    // normal "MAP z14 · 3 loading" text is gone (DUPLICATES.md: the view control already shows the view); the line
+    // speaks only when tiles are held, and keeps the STREET screening limit beside the view (review finding 3)
+    return [held ? s.label + ' tiles paused' : '', m === 'street' ? 'map tiles, not street-level photography' : ''].filter(Boolean).join(' · ');
   }
   PILOT.onFrame(function (dt, now) {
     if (now - statusT < 250) return; statusT = now;
@@ -369,6 +365,8 @@
     var want = ORDER.indexOf(h) >= 0 ? h : ORDER.indexOf(ls) >= 0 ? ls : DEFAULT;
     buildUI();
     choose(want, true);
+    panelBody(true);   // the Credits panel exists from the start, so the command layer can list it (no tab: panelTabs decides)
   }
+  if (PILOT.on) PILOT.on('panel', function (d) { if (d && d.open && d.name === 'credits') panelBody(true); });   // fresh on every open
   if (PILOT.ready) PILOT.ready(restore); else restore();
 })();
