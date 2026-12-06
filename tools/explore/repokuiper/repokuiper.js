@@ -17,7 +17,7 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&
 const fmt = (n) => n.toLocaleString('en-GB');
 const RM = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-let D = null, NF = 0, NB = 0, ready = false;
+let D = null, NF = 0, NB = 0, ready = false, given = false;   // given: d.polar places (the root is no ring)
 let fpar, fdepth, fth, fdr, fom, fx, fy, fr, fpath, fkids, fnfiles;   // folders
 let bfo, bth, bdr, bom, bx, by, brw, bcol, breach, bentry, bout, bin;  // bodies
 let fsub, fcol, fsmall, frep, erep;                                          // level of detail per folder
@@ -51,6 +51,10 @@ const omega = (rel) => W0 / Math.sqrt(0.15 + rel);
 function prepare(d) {
   D = d; NF = d.folders.length; NB = d.files.length;
   const [FI, FS] = d.band || [0.04, 0.34];
+  // optional: a page that draws another estate law computes each place itself, as [theta, d / R_parent] per folder
+  // and per file (d.polar = {folders, files}); those orbits stand still. Without d.polar nothing below changes.
+  const PF = d.polar && d.polar.folders, PB = d.polar && d.polar.files;
+  given = !!PF;
   fpar = new Int32Array(NF); fdepth = new Int32Array(NF); fth = new Float64Array(NF); fdr = new Float64Array(NF);
   fom = new Float64Array(NF); fx = new Float64Array(NF); fy = new Float64Array(NF); fr = new Float64Array(NF);
   fpath = []; fkids = []; fnfiles = new Int32Array(NF);
@@ -60,6 +64,7 @@ function prepare(d) {
     if (p < 0) { fr[i] = R0; fpath.push(''); continue; }
     fdepth[i] = fdepth[p] + 1; fr[i] = fr[p] * CR;
     fth[i] = key2th(k); fdr[i] = CI + CS * Math.sqrt(key2u(k)); fom[i] = omega(fdr[i]);
+    if (PF) { fth[i] = PF[i][0]; fdr[i] = PF[i][1]; fom[i] = 0; }
     fpath.push(fpath[p] ? fpath[p] + '/' + name : name); fkids[p].push(i);
   }
   bfo = new Int32Array(NB); bth = new Float64Array(NB); bdr = new Float64Array(NB); bom = new Float64Array(NB);
@@ -71,6 +76,7 @@ function prepare(d) {
     const f = d.files[i];
     bfo[i] = f[1]; fnfiles[f[1]]++;
     bth[i] = key2th(f[2]); bdr[i] = FI + FS * Math.sqrt(key2u(f[2])); bom[i] = omega(bdr[i]);
+    if (PB) { bth[i] = PB[i][0]; bdr[i] = PB[i][1]; bom[i] = 0; }
     const sq = Math.sqrt(Math.max(1, f[3]));
     brw[i] = IDX ? R0 * 0.006 * Math.min(7, Math.max(0.6, sq / 20)) : fr[f[1]] * 0.018 * Math.min(4, Math.max(0.45, sq / 8));
     bcol.push((d.roles[f[4]] || ['', '', '#4c5a65'])[2]);
@@ -213,11 +219,11 @@ function draw() {
     const sx = SX(fx[i], fy[i]), sy = SY(fx[i], fy[i]);
     if (sx + R < 0 || sx - R > W || sy + R < 0 || sy - R > H) continue;
     if (R > big6 && i !== focus) continue;
-    if (i !== focus) { g.moveTo(sx + R, sy); g.arc(sx, sy, R, 0, TAU); }
+    if (i !== focus && !(given && i === 0)) { g.moveTo(sx + R, sy); g.arc(sx, sy, R, 0, TAU); }
     if (i > 0 && R > (showNames ? 26 : 60) && labels < 120) { labels++; flabels.push(i, sx, sy, R); }
   }
   g.stroke();
-  if (focus >= 0 && fr[focus] * s >= 3) {
+  if (focus >= 0 && fr[focus] * s >= 3 && !(given && focus === 0)) {
     const sx = SX(fx[focus], fy[focus]), sy = SY(fx[focus], fy[focus]);
     g.globalAlpha = 0.55; g.strokeStyle = '#00ffff'; g.beginPath(); g.arc(sx, sy, fr[focus] * s, 0, TAU); g.stroke();
   }
