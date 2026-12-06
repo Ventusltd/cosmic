@@ -18,9 +18,15 @@ source tags, never from imagery.
   - a section is 'seen' when its v7 way is tagged power=line and neither a location tag (underground/underwater/
     subsea/tunnel) nor a tunnel tag puts it below ground, or when it is power=cable with an above-ground location tag
     (overground/overhead/surface/bridge) and no tunnel tag (visible, but no towers: markers go on power=line only);
-    every other release section is 'hidden' (cables, and lines recorded underground). Tower markers go only on 'seen' sections
-    whose release points are the source way's own nodes, vertex i on node i (within 1e-5 degrees, i.e. rounding); for the rest the
-    release geometry no longer sits on the source nodes, so no markers are drawn (counted in --report).
+    every other release section is 'hidden' (cables, and lines recorded underground). Tower points (the `nodes` bit) go only
+    on 'seen' power=line sections (a) whose source way carries no line=* tag (line=busbar / bay / substation / internal is
+    plant inside a compound: seen and drawn as its route, never a tower line) and (b) whose release points are the source
+    way's own nodes, vertex i on node i (within 1e-5 degrees, i.e. rounding), EXCEPT an end vertex that the release moved
+    onto a substation's own point: the release joins lines to substations there, so that end is where the line lands, not a
+    line point. Such ends are recorded per section in `ends` (1 = first vertex, 2 = last, 3 = both) and never carry a tower.
+    Measured on the pinned files (lane N4): every vertex that is off its node is such an end (66 kV 948, 132 kV 5,709,
+    275 kV 3,306, 400 kV 3,999 of them); no interior vertex is off its node in any voltage. A section with any other vertex
+    off its node gets no tower points (counted in --report).
   - a substation (v9 feature i is v7 feature i: same count, identical coordinates and voltage, checked) is 'seen' when
     tagged location=outdoor; 'hidden' when tagged location=indoor/underground, layer < 0 or building=* (not "no");
     otherwise 'seen' when at least one 'seen' section ends within ARRIVE_M of it (the substation nearest that end),
@@ -132,6 +138,7 @@ def build_seen(gg: str, ga: str, ref: str, ga_ref: str = GA_PIN) -> tuple[str, d
         if x['geometry']['coordinates'] != y['geometry']['coordinates'] or x['properties'].get('voltage') != y['properties'].get('voltage'):
             sys.exit(f'substation {i}: v7 and v9 differ (coordinates or voltage)')
     subs = [(y['geometry']['coordinates'][1], y['geometry']['coordinates'][0]) for y in b]
+    on_sub = {(round(lo, 7), round(la, 7)) for la, lo in subs}   # the release's substation points, as [lon, lat] like a vertex
     cell: dict = {}
     for i, (la, lo) in enumerate(subs):
         cell.setdefault((math.floor(la * 100), math.floor(lo * 100)), []).append(i)
@@ -151,8 +158,9 @@ def build_seen(gg: str, ga: str, ref: str, ga_ref: str = GA_PIN) -> tuple[str, d
     for k in KINDS:
         p7, p9 = V7.format(k=k), V9.format(k=k)
         A = feats(gg, sha, p7); B = feats(ga, ga_sha, p9)
-        seen, nodes = [], []
-        c = {'sections': len(A), 'seen': 0, 'hidden': 0, 'not_recorded': 0, 'marker_sections': 0, 'marker_points': 0, 'seen_off_nodes': 0, 'line_tagged_underground': 0}
+        seen, nodes, ends = [], [], []
+        c = {'sections': len(A), 'seen': 0, 'hidden': 0, 'not_recorded': 0, 'marker_sections': 0, 'marker_points': 0, 'seen_off_nodes': 0, 'line_tagged_underground': 0,
+             'plant_sections': 0, 'landed_ends': 0}
         for x, y in zip(A, B):
             px = x['properties']; pw = px.get('power'); loc = str(px.get('location') or '').lower()
             tun = bool(px.get('tunnel')) and str(px.get('tunnel')).lower() != 'no'
@@ -163,12 +171,26 @@ def build_seen(gg: str, ga: str, ref: str, ga_ref: str = GA_PIN) -> tuple[str, d
                 c['cable_tagged_above_ground'] = c.get('cable_tagged_above_ground', 0) + 1
             n7 = [q for pt in parts(x['geometry']) for q in pt]; pts9 = parts(y['geometry']); n9 = [q for pt in pts9 for q in pt]
             # vertex i must be source node i (same number): a vertex is a line point, not a tower, so a point that has
-            # moved off its own node is not evidence of anything (See Through study: 10.4% of release vertices differ)
-            on = len(n7) == len(n9) and all(max(abs(q[0] - r[0]), abs(q[1] - r[1])) <= NODE_TOL * 1.01 for q, r in zip(n9, n7))
-            seen.append(1 if sv else 0); nodes.append(1 if on else 0)
+            # moved off its own node is not evidence of anything. The one exception is an END vertex the release moved onto a
+            # substation's own point: the line lands there (recorded in `ends`, never a tower point).
+            e, on = 0, len(n7) == len(n9)
+            if on:
+                for i, (q, r) in enumerate(zip(n9, n7)):
+                    if max(abs(q[0] - r[0]), abs(q[1] - r[1])) <= NODE_TOL * 1.01:
+                        continue
+                    if i in (0, len(n9) - 1) and (round(q[0], 7), round(q[1], 7)) in on_sub:
+                        e |= 1 if i == 0 else 2
+                    else:
+                        on = False; break
+            if not on:
+                e = 0
+            plant = pw == 'line' and bool(str(px.get('line') or '').strip())   # busbar / bay / ...: conductors inside a compound
+            seen.append(1 if sv else 0); nodes.append(1 if (on and not plant) else 0); ends.append(e)
             c['seen' if sv else 'hidden'] += 1
-            if sv and pw == 'line' and on:
-                c['marker_sections'] += 1; c['marker_points'] += sum(len(pt) for pt in pts9)
+            if sv and plant:
+                c['plant_sections'] += 1
+            elif sv and pw == 'line' and on:
+                c['marker_sections'] += 1; c['marker_points'] += sum(len(pt) for pt in pts9) - bin(e).count('1'); c['landed_ends'] += bin(e).count('1')
             elif sv and pw == 'line':
                 c['seen_off_nodes'] += 1
             for pt in pts9:
@@ -177,7 +199,7 @@ def build_seen(gg: str, ga: str, ref: str, ga_ref: str = GA_PIN) -> tuple[str, d
                     if s >= 0:   # only a section tagged as an overhead line counts as "an overhead line arrives"
                         arrive[s][0 if (sv and pw == 'line') else 1] += 1
         rep['sections'][k] = c
-        rows.append(f"    '{k}': {{ n: {len(A)}, seen: '{b64bits(seen)}', nodes: '{b64bits(nodes)}' }}")
+        rows.append(f"    '{k}': {{ n: {len(A)}, seen: '{b64bits(seen)}', nodes: '{b64bits(nodes)}', ends: '{b64two(ends)}' }}")
     vals, why = [], []
     for i, x in enumerate(a):
         t = sub_tag(x['properties'])

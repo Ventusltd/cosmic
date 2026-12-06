@@ -77,7 +77,7 @@
     var vs = voltages(v).sort(function (a, b) { return b - a; }), seen = {};
     var t = vs.map(function (x) { var k = x >= 1000 ? +(x / 1000).toFixed(1) : x / 1000; return k; })
       .filter(function (k) { if (seen[k]) return false; seen[k] = 1; return true; });
-    return t.length ? t.join(' / ') + ' kV' : 'voltage not mapped';
+    return t.length ? t.join(' / ') + ' kV' : 'voltage not stated';
   }
   function approxM(la1, lo1, la2, lo2) { var x = (lo2 - lo1) * Math.cos((la1 + la2) * 0.5 * rad) * 111320, y = (la2 - la1) * 111320; return Math.sqrt(x * x + y * y); }
 
@@ -95,7 +95,8 @@
       parts.forEach(function (c) {
         if (!c || c.length < 2) return;
         var L = { name: pr.name || '', op: pr.operator || '', v: pr.voltage || '', kind: kind, s: at, n: c.length, cs: cll.length / 2, cn: 0,
-                  pl: P.lines3d ? P.lines3d.classify(kind, pr, fi, fs.length, release) : 0 };   // LINES3D: place | source << 2 | seen << 4 | nodes 64 (PILOT.seen)
+                  pl: P.lines3d ? P.lines3d.classify(kind, pr, fi, fs.length, release) : 0,   // LINES3D: place | source << 2 | seen << 4 | nodes 64 (PILOT.seen)
+                  ends: P.lines3d && P.lines3d.endsOf ? P.lines3d.endsOf(kind, fi, fs.length, release) : 0 };   // 1 / 2: the first / last point lands on a substation
         var li = lines.length; lines.push(L);
         for (var i = 0; i < c.length; i++) {
           ll[at * 2] = c[i][1]; ll[at * 2 + 1] = c[i][0];
@@ -121,7 +122,8 @@
     var owner = new Int32Array(at); lines.forEach(function (L, li) { for (var i = L.s; i < L.s + L.n; i++) owner[i] = li; });
     var cowner = new Int32Array(cll.length / 2); lines.forEach(function (L, li) { for (var i = L.cs; i < L.cs + L.cn; i++) cowner[i] = li; });
     var place = new Uint8Array(lines.length); lines.forEach(function (L, li) { place[li] = L.pl; });
-    LN[kind] = { lines: lines, ll: ll, ok: segOK, owner: owner, cowner: cowner, place: place, fine: fine,
+    var endv = new Uint8Array(at); lines.forEach(function (L) { if (L.ends & 1) endv[L.s] = 1; if (L.ends & 2) endv[L.s + L.n - 1] = 1; });   // landed ends: no tower marker
+    LN[kind] = { lines: lines, ll: ll, ok: segOK, owner: owner, cowner: cowner, place: place, endv: endv, fine: fine,
                  cll: new Float32Array(cll), cok: cOK, coarse: coarse, stamp: new Uint32Array(at), cstamp: new Uint32Array(cll.length / 2) };
     attachLines();
     return lines.length;
@@ -306,9 +308,10 @@
         if (L3) {
           // WP15B: the points of the 450 m copy are not the source way's own nodes, so no tower marker is ever asked
           // for on it (bit 64 cleared), however this voltage came to that copy: by height, or by the law when the
-          // mapped vertices do not fit. jb.ends: the far end of each stroke when the law drew a run in fewer strokes.
+          // mapped vertices do not fit. Lk.endv (N4): landed ends of the mapped copy, no marker there. jb.ends: the far end
+          // of each stroke when the law drew a run in fewer strokes.
           var own = jb.coarse ? Lk.cowner : Lk.owner, plc = Lk.place;
-          L3.strokeKind(g, v, k, segs, ll, jb.coarse ? function (s) { return plc[own[s]] & ~64; } : function (s) { return plc[own[s]]; }, K[k].col, function (x1, y1, x2, y2, s) { pts.push(x1, y1, x2, y2, s); }, now, jb.ends);   // coarse points are not source nodes: no tower markers
+          L3.strokeKind(g, v, k, segs, ll, jb.coarse ? function (s) { return plc[own[s]] & ~64; } : function (s) { return plc[own[s]]; }, K[k].col, function (x1, y1, x2, y2, s) { pts.push(x1, y1, x2, y2, s); }, now, jb.coarse ? null : Lk.endv, jb.ends);   // coarse points are not source nodes: no tower markers
         } else {
         // dark casing for contrast on imagery, then the voltage colour
         g.beginPath();
@@ -679,9 +682,8 @@
     var Lk = LN[kind], out = []; if (!Lk || !P.lines3d) return out;
     Lk.lines.forEach(function (L, li) {
       if (!P.lines3d.towerOK(L.pl)) return;
-      var pts = Lk.ll.subarray(L.s * 2, (L.s + L.n) * 2);
-      if (box) { var hit = false; for (var i = 0; i < pts.length && !hit; i += 2) hit = pts[i] >= box.s && pts[i] <= box.n && pts[i + 1] >= box.w && pts[i + 1] <= box.e; if (!hit) return; }
-      out.push({ id: 'grid-' + kind + '-' + li, kind: kind, kv: +kind, name: L.name, seen: 'seen', pts: pts });
+      if (box) { var hit = false, ll = Lk.ll; for (var i = L.s * 2, e = (L.s + L.n) * 2; i < e && !hit; i += 2) hit = ll[i] >= box.s && ll[i] <= box.n && ll[i + 1] >= box.w && ll[i + 1] <= box.e; if (!hit) return; }
+      out.push({ id: 'grid-' + kind + '-' + li, kind: kind, kv: +kind, name: L.name, seen: 'seen', ends: L.ends | 0, pts: Lk.ll.subarray(L.s * 2, (L.s + L.n) * 2) });   // the view is made only for a section in the box
     });
     return out;
   }
