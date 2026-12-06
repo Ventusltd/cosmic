@@ -14,6 +14,12 @@
    PILOT.overview()  flies up to frame the whole GB network (north up, pitched down) and resolves on arrival;
    PILOT.overview.back() returns to where the visitor was. VIEW > Whole network and the Z key toggle the two.
 
+   Never lost (B04, review R3 item 1): the return pose is saved the moment the camera first climbs past 25 km (v.lod 3 to
+   4) by any means (pinch, keys, stick, overview), and it is the pose where that climb began, not the 25 km point. It is
+   never overwritten while high and is dropped once the camera is back below 25 km. While high it shows as a ring
+   "You were here" on the ground (tap it to go back) and as one chip "Back down" above the command row, which exists in
+   the DOM only while the camera is above 25 km. With no saved pose (a #view=network link) the chip reads "Fly down".
+
    Data: the GridAtlas atlas-v9 release files the grid module already uses (OpenStreetMap contributors, ODbL), through
    P.data.fetchJSON (memoised, so no second download); fetched only once the view first climbs to v.lod 4 or the
    whole network is asked for. Illustrative network model from public data; not live; not a connection study.
@@ -29,10 +35,30 @@
   var COL = { '400': '#0054ff', '275': '#ff0000' }, GLOW = { '400': 'rgba(0,84,255,0.28)', '275': 'rgba(255,0,0,0.26)' };
   var LVL = { 4: { step: 1500, minLen: 300 }, 5: { step: 6000, minLen: 1500 } };
   var GB = { s: 49.9, n: 59.0, w: -7.6, e: 1.8 };   // mainland GB, Orkney and the islands the 400/275 kV network reaches
-  var HIGH = 100000;                                // above this the VIEW button offers "Back down"
+  var HIGH = 25000;                                 // v.lod 4: above this the return pose is held and "Back down" is offered
   var rad = Math.PI / 180, R_E = 6378137;
   var esc = P.esc || function (s) { return String(s == null ? '' : s); };
   var NET = {}, NODES = null, state = 'idle', backTo = null;
+  // anchor: the pose where the current climb began (follows the camera while low unless it only rises straight up)
+  var anchor = null, beenHigh = false, wasLow = true, savedAt = 0, noSave = false;   // noSave: a #view=network link has no place to go back to
+  function poseNow() { var c = P.camLL && P.camLL(); return c && isFinite(c.lat) ? { lat: c.lat, lon: c.lon, agl: c.agl, hdg: c.hdg, pitch: c.pitch } : null; }
+  function angDiff(a, b) { return Math.abs(((a - b) % 360 + 540) % 360 - 180); }
+  function trackPose() {
+    var c = poseNow(); if (!c) return;
+    if (c.agl < HIGH) {
+      if (beenHigh) { backTo = null; beenHigh = false; anchor = null; }   // back down by any route: the saved pose has done its job
+      else if (backTo && Date.now() - savedAt > 12000 && approxM(backTo.lat, backTo.lon, c.lat, c.lon) > Math.max(300, 0.1 * c.agl)) backTo = null;   // a climb asked for but never made
+      if (!anchor || approxM(anchor.lat, anchor.lon, c.lat, c.lon) > Math.max(100, 0.05 * c.agl) || c.agl < anchor.agl * 1.02) anchor = c;
+      else if (angDiff(anchor.hdg, c.hdg) > 1 || Math.abs(anchor.pitch - c.pitch) > 0.02) { anchor.hdg = c.hdg; anchor.pitch = c.pitch; }   // turned on the spot while climbing
+      wasLow = true;
+    } else {
+      if (wasLow && !backTo && !noSave) { backTo = anchor || c; savedAt = Date.now(); }
+      noSave = false;   // first crossing of 25 km going up: never overwritten while high
+      if (backTo) beenHigh = true;
+      wasLow = false;
+    }
+  }
+  function saveNow() { var c = poseNow(); if (!backTo && c && c.agl < HIGH) { trackPose(); backTo = anchor || c; savedAt = Date.now(); } }
 
   function approxM(la1, lo1, la2, lo2) { var x = (lo2 - lo1) * Math.cos((la1 + la2) * 0.5 * rad) * 111320, y = (la2 - la1) * 111320; return Math.sqrt(x * x + y * y); }
   function volts(v) { var o = []; String(v == null ? '' : v).split(/[;,:]/).forEach(function (t) { var x = parseFloat(t); if (x > 0) o.push(x); }); return o; }
@@ -129,9 +155,9 @@
   var layer = {
     id: 'zoom-wide', title: 'Whole network: 400/275 kV lines and major substations (OSM via GridAtlas)', order: 29, visible: true, wide: true,
     _drawn: [],
-    draw: function (g, v) {
+    draw: function (g, v, now) {
       this._drawn = []; stats.segs = 0; stats.nodes = 0; stats.labels = 0; stats.lod = v.lod || 0;
-      if ((v.lod || 0) < 4) return;
+      if ((v.lod || 0) < 4) { ringAt = null; return; }
       var t0 = performance.now();
       load();
       // dark grid on: dark ground plus a graticule, unless a wire-ground layer (pilot-horizon.js, coversGrid) draws it
@@ -171,6 +197,7 @@
           for (var z = 0; z < lab.length && z < 60; z++) if (P.label(S.name[lab[z].i], lab[z].x, lab[z].y, { pri: 30, d: lab[z].d, r: 4, group: 'zoom-wide', key: 'zw:' + lab[z].i })) stats.labels++;
         }
       }
+      drawRing(g, v, now);
       stats.ms = stats.ms * 0.9 + (performance.now() - t0) * 0.1;
     },
     pick: function (sx, sy, v) {
@@ -202,7 +229,7 @@
   function overview(o) {
     o = o || {};
     var c = P.camLL && P.camLL();
-    if (c && c.agl < HIGH) backTo = { lat: c.lat, lon: c.lon, agl: c.agl, hdg: c.hdg, pitch: c.pitch };
+    if (o.save === false) { noSave = true; backTo = null; } else saveNow();
     load();
     var alt = fitAlt(), lat = (GB.n + GB.s) / 2 - 0.8, lon = (GB.e + GB.w) / 2;
     var dist = alt / Math.tan(PITCH);   // stand south of the centre so the view axis meets it (aimed a little south:
@@ -217,9 +244,23 @@
     o = o || {};
     if (!backTo) return Promise.resolve(null);
     var b = backTo, c = P.camLL && P.camLL(), ratio = Math.max(1, (c ? c.agl : 1) / Math.max(15, b.agl));
+    P.emit('zoomout:back', { lat: b.lat, lon: b.lon, agl: b.agl, hdg: b.hdg });
     return P.flyTo(b.lat, b.lon, { alt: b.agl, dist: 0, hdg: b.hdg, pitch: b.pitch, fast: false, beacon: false, label: 'Back down',
       source: 'overview-back', duration: o.duration || Math.min(7, 2.6 + 0.5 * Math.log(ratio)), instant: o.instant }).then(function (r) { sync(true); return r; });
   };
+  // no saved pose (#view=network link): fly down to the ground under the view centre, or WP19's star pose when it exists
+  overview.down = function (o) {
+    o = o || {};
+    if (backTo) return overview.back(o);
+    if (typeof overview.starPose === 'function') { try { var sp = overview.starPose(); if (sp && isFinite(sp.lat)) return P.flyTo(sp.lat, sp.lon, sp); } catch (e) {} }
+    var c = P.camLL && P.camLL(); if (!c) return Promise.resolve(null);
+    var reach = Math.min(c.agl * 3, c.agl / Math.tan(Math.max(0.2, -c.pitch))), q = P.fromLatLon(c.lat, c.lon), h = c.hdg * rad;
+    var ll = P.toLatLon(q[0] + Math.sin(h) * reach, q[1] + Math.cos(h) * reach);
+    return P.flyTo(ll[0], ll[1], { alt: 1500, dist: 2500, hdg: c.hdg, fast: false, beacon: false, label: 'Fly down', source: 'overview-back',
+      duration: o.duration || 5, instant: o.instant }).then(function (r) { sync(true); return r; });
+  };
+  overview.saved = function () { return backTo ? { lat: backTo.lat, lon: backTo.lon, agl: backTo.agl, hdg: backTo.hdg, pitch: backTo.pitch } : null; };
+  overview.ring = function () { return ringAt && backTo && high() ? { x: ringAt.x, y: ringAt.y, r: ringAt.r } : null; };   // tests
   overview.fitAlt = fitAlt;
   overview.box = GB;
   P.overview = overview;
@@ -228,6 +269,51 @@
 
   function high() { var c = P.camLL && P.camLL(); return !!(c && c.agl > HIGH); }
   function toggle() { if (high() && backTo) overview.back(); else overview(); }
+
+  // ---- "You were here" ring on the ground at the saved pose (drawn by the wide layer, so only above 25 km)
+  var ringAt = null;   // last drawn screen position {x, y, r}
+  function drawRing(g, v, now) {
+    ringAt = null;
+    if (!backTo) return;
+    var p = proj(v, backTo.lat, backTo.lon); if (!p || p.x < -40 || p.y < -40 || p.x > v.w + 40 || p.y > v.h + 40) return;
+    var pulse = v.reduced ? 0 : (Math.sin((now || 0) / 500) + 1) * 0.5, r = 11 + pulse * 3;
+    g.beginPath(); g.arc(p.x, p.y, r, 0, Math.PI * 2);
+    g.lineWidth = 4; g.strokeStyle = 'rgba(0,0,0,0.7)'; g.stroke();
+    g.lineWidth = 2; g.strokeStyle = '#00ffff'; g.stroke();
+    g.beginPath(); g.arc(p.x, p.y, 2.5, 0, Math.PI * 2); g.fillStyle = '#00ffff'; g.fill();
+    ringAt = { x: p.x, y: p.y, r: Math.max(22, r + 8) };
+    if (P.label) P.label('You were here', p.x, p.y, { pri: 200, r: r + 2, color: '#00ffff', group: 'zoom-back', key: 'zoom-back', at: 'above' });
+  }
+  function ringHit(sx, sy) { return !!(ringAt && backTo && high() && Math.hypot(sx - ringAt.x, sy - ringAt.y) <= ringAt.r); }
+  // a tap on the ring goes back down; it is taken before the core's pick (no card, no tap chip)
+  (function () {
+    var cv = D.getElementById('pv'); if (!cv) return;
+    var dn = null;
+    D.addEventListener('pointerdown', function (e) { dn = e.target === cv ? { x: e.clientX, y: e.clientY, t: Date.now(), id: e.pointerId } : null; }, true);
+    D.addEventListener('pointerup', function (e) {
+      var d = dn; dn = null;
+      if (!d || e.target !== cv || e.pointerId !== d.id || Date.now() - d.t > 600 || Math.hypot(e.clientX - d.x, e.clientY - d.y) > 8) return;
+      var r = cv.getBoundingClientRect();
+      if (ringHit(e.clientX - r.left, e.clientY - r.top)) { e.stopPropagation(); overview.back(); }
+    }, true);
+  })();
+
+  // ---- chip "Back down" / "Fly down": in the DOM only while above 25 km, bottom band above the command row
+  var chip = null;
+  function chipSync() {
+    var up = high();
+    if (!up) { if (chip && chip.parentNode) chip.parentNode.removeChild(chip); return; }
+    if (!chip) {
+      chip = D.createElement('button'); chip.type = 'button'; chip.id = 'p-zoom-back'; chip.className = 'pbtn p-zoom-back';
+      chip.addEventListener('click', function (e) { e.stopPropagation(); overview.down(); });
+    }
+    var t = backTo ? 'Back down' : 'Fly down';
+    if (chip.textContent !== t) {
+      chip.textContent = t;
+      chip.setAttribute('aria-label', backTo ? 'Back down: return to where you were (Z)' : 'Fly down to the ground under the view');
+    }
+    if (!chip.parentNode) D.body.appendChild(chip);
+  }
 
   // ---- VIEW > Whole network (one row; it reads "Back down" while high). No new floating chrome.
   var row = null, rowT = null, rowS = null, lastHigh = null;
@@ -249,6 +335,7 @@
   function sync(force) {
     if (!row) return;
     var h = high() && !!backTo;
+    chipSync();
     if (!force && h === lastHigh) return;
     lastHigh = h;
     rowT.textContent = h ? 'Back down' : 'Whole network';
@@ -259,7 +346,13 @@
   if (P.ready) P.ready(function () { setTimeout(mount, 0); });
   W.addEventListener('load', function () { setTimeout(mount, 0); });
   var fr = 0;
-  if (P.onFrame) P.onFrame(function () { if (++fr % 20 === 0) { if (!row) mount(); sync(false); } });
+  if (P.onFrame) P.onFrame(function () {
+    trackPose();
+    if (++fr % 20 === 0) { if (!row) mount(); sync(false); }
+    if (!!(chip && chip.parentNode) !== high()) chipSync();   // the chip comes and goes with the 25 km line, frame-exact
+  });
+  // a climb asked for by zoom keeps the pose where it began, even before the frame loop sees the crossing
+  if (P.on) P.on('zoom', function (d) { if (d && d.target >= HIGH) saveNow(); });
 
   // ---- keys: Z whole network / back down; - and = step the height
   if (P.key) {
@@ -271,5 +364,5 @@
   }
 
   // ---- share link: #view=network opens on the whole network
-  if (/[#&?]view=network\b/.test(location.hash + location.search) && P.ready) P.ready(function () { setTimeout(function () { overview({ instant: true }); }, 50); });
+  if (/[#&?]view=network\b/.test(location.hash + location.search + ' ' + (P.startURL || '')) && P.ready) P.ready(function () { setTimeout(function () { overview({ instant: true, save: false }); }, 50); });
 })();

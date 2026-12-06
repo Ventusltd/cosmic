@@ -1,3 +1,11 @@
 /* Pilot module "zoomout" (APOGEE-71): the VIEW > Whole network row reuses the sheet's .p-sheet-row; only the card text here. */
 .p-zoom-card p { margin: 0 0 6px; }
 .p-zoom-dim { opacity: .72; font-size: 12px; }
+/* B04 "Back down" chip: only in the DOM while the camera is above 25 km; bottom band, centred above the command row
+   (outside the central 60 percent), 44 px, dark like the rest of the chrome. Hidden while the sheet is open. */
+.p-zoom-back { position: fixed; z-index: 8; left: 50%; transform: translateX(-50%);
+  bottom: calc(var(--p-row-b, 44px) + var(--p-row-h, 44px) + 8px); min-height: 44px; height: 44px; max-width: 120px; padding: 0 16px;
+  border-radius: 22px; background: rgba(4, 10, 13, .82); color: #00ffff; border: 1px solid rgba(0, 255, 255, .55);
+  font: 600 14px/1 var(--ga-mono, ui-monospace, Menlo, monospace); letter-spacing: .02em; white-space: nowrap; }
+body.p-sheet-open .p-zoom-back, body.p-panel-open .p-zoom-back { visibility: hidden; }
+@media (min-width: 900px) { .p-zoom-back { bottom: calc(var(--p-row-b, 44px) + var(--p-row-h, 44px) + 12px); } }
