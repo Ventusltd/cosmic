@@ -455,7 +455,16 @@
   }
   PILOT.card = function (o) { return showCard(o || null, false); };
   var noteT = 0;
-  PILOT.note = function (text, ms) { var n = $('note'); n.textContent = String(text); n.hidden = false; clearTimeout(noteT); noteT = setTimeout(function () { n.hidden = true; }, ms || 5000); };
+  // PILOT.note(text, ms, act): ms 0 = stays until dismissed (a close button is added); act {label, run} adds one action button
+  // (B09: "The tour places could not be loaded... Retry"). Without act and with ms > 0 it behaves as before.
+  PILOT.note = function (text, ms, act) {
+    var n = $('note'); n.textContent = String(text); n.hidden = false; clearTimeout(noteT);
+    function btn(label, aria, fn) { var b = D.createElement('button'); b.type = 'button'; b.className = 'note-btn'; b.textContent = label; if (aria) b.setAttribute('aria-label', aria);
+      b.addEventListener('click', function (e) { e.stopPropagation(); try { fn(); } catch (x) { warnOnce('note action', x); } }); n.appendChild(b); return b; }
+    if (act && act.label && typeof act.run === 'function') btn(act.label, null, act.run).setAttribute('data-note-act', '');
+    if (ms === 0) btn('\u00d7', 'Dismiss', function () { n.hidden = true; }).setAttribute('data-note-close', '');
+    else noteT = setTimeout(function () { n.hidden = true; }, ms || 5000);
+  };
 
   // ---- HUD slots (W01-S16)
   var slots = {};
@@ -1010,6 +1019,7 @@
   // ---- steer hook (W09 request): a module flies continuously; any user input hands control back
   var steerFn = null;
   function userTook() { cancelFlight('cancelled'); if (steerFn) { steerFn = null; PILOT.emit('steer:cancel', {}); } }
+  PILOT.flying = function () { return !!flight || !!steerFn; };   // a flight or a follow owns the camera (B09: no update line then)
   PILOT.steer = function (fn) { steerFn = typeof fn === 'function' ? fn : null; if (steerFn) cancelFlight('cancelled'); return !!steerFn; };
   function steerStep(dt) {
     var r; try { r = steerFn(dt); } catch (e) { warnOnce('steer', e); r = null; }
@@ -1277,12 +1287,35 @@
   resize(); W.addEventListener('resize', resize);
   if (W.visualViewport) W.visualViewport.addEventListener('resize', resize);   // iOS toolbars and standalone launch change 100dvh without a window resize
   credits();
-  fetch('places.json').then(function (r) { if (!r.ok) throw new Error('places.json ' + r.status); return r.json(); }).then(function (d) {
-    if (!d.places || !d.places.length) throw new Error('no places');
+  // B09 (review R5 item 3): the app always starts. places.json is only the place tour: grid data, GO, SUBS and find do not need
+  // it. It is fetched with an 8 s deadline, twice (the second 1.5 s later). If both fail the flight begins anyway, at the
+  // address pose or at the place a normal start picks first (London), and a note that stays offers Retry, which fills the
+  // tour without restarting the flight.
+  var PLACES_START = [51.5072, -0.1276];
+  function loadPlaces() {
+    function once() { return fetchAny('places.json', { timeout: 8000, cache: false }, 'json').then(function (d) { if (!d || !d.places || !d.places.length) throw new Error('no places'); return d; }); }
+    return once().catch(function () { return new Promise(function (r) { setTimeout(r, 1500); }).then(once); });
+  }
+  function nearestPlace() {
+    var c = camLL(), best = 0, bd = Infinity;
+    DATA.places.forEach(function (p, i) { var dy = p.lat - c.lat, dx = (p.lon - c.lon) * Math.cos(c.lat * RAD), d = dx * dx + dy * dy; if (d < bd) { bd = d; best = i; } });
+    return best;
+  }
+  function placesFailed(e) {
+    warnOnce('places', e);
+    PILOT.note('The tour places could not be loaded. The grid still works.', 0, { label: 'Retry', run: function () {
+      PILOT.note('Loading the tour places\u2026', 8000);
+      loadPlaces().then(function (d) {
+        DATA = d; idx = nearestPlace(); P = DATA.places[idx];   // the tour continues from the nearest place; the flight is not restarted
+        $('note').hidden = true; PILOT.emit('places', { count: DATA.places.length });
+      }, placesFailed);
+    } });
+  }
+  loadPlaces().then(function (d) {
     DATA = d; begin(pick());
-  }).catch(function (e) {
+  }, function (e) {
     var at = atParam(params());
-    PILOT.note('Pilot could not load its places (' + e.message + ').' + (at ? '' : ''), 9000);
-    if (at && !isReady) begin({ at: at });
+    if (!isReady) begin({ at: at || PLACES_START });
+    placesFailed(e);
   });
 })();
