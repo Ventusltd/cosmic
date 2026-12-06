@@ -1025,8 +1025,9 @@
   /*LAW:END*/
   PILOT.law = LAW;
   var flyS = { speed: 0, cruise: 0 }, flyI = { thr: 0, yaw: 0, agl: 0, boost: false, reduced: REDUCED, steer: false, dt: 0 };   // reused every frame: no garbage
-  // a hover: no flight, no steer, no cruise, nothing held on the stick or the rail, no height change under way, speed 0
-  function hovering() { return !flight && !steerFn && !cruise && !input.thr && !input.lift && zoomT == null && !settle && Math.abs(cam.speed) < 0.05; }
+  // a hover: no flight, no steer, no cruise, the stick asking for no speed (a thumb turning on the spot may wobble), the
+  // rail at rest, no height change under way, speed 0
+  function hovering() { return !flight && !steerFn && !cruise && !input.lift && zoomT == null && !settle && Math.abs(cam.speed) < 0.05 && !LAW.frac(input.thr, input.yaw); }
   PILOT.hovering = hovering;
 
   // ---- frame loop

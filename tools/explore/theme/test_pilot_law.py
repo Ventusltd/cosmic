@@ -276,6 +276,14 @@ def test_c_at_321_m_he_can_stop_and_the_turns_stay_on_the_spot(browser, url):
         d = (here['hdg'] - turn[-1]['hdg'] + 360) % 360
         assert d > 150, f'turned {d:.0f} degrees'
         assert _moved_m(here, turn[-1]) < 0.01 and abs(here['z'] - turn[-1]['z']) < 0.2
+        # a real thumb wobbles: hard over with a quarter of the disc forward is still a turn on the spot, and the strip does not flicker
+        t1 = pg.evaluate('performance.now()')
+        _push(pg, -0.25, 0.95); pg.wait_for_timeout(2000)
+        fwd = pg.evaluate('PILOT.stick.axes().thr')
+        pg.mouse.up(); pg.wait_for_timeout(200)
+        wob = [x for x in _rec(pg) if x['t'] > t1 + 60]
+        assert fwd > 0, 'the thumb did ask for a little forward'
+        assert all(x['v'] == 0 and x['spd'] == 'HOVER' for x in wob) and _moved_m(here, wob[-1]) < 0.01, 'a wobble while turning stays a hover'
         assert not errs, errs
     finally:
         ctx.close()

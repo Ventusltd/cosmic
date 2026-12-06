@@ -194,6 +194,11 @@ await ok("C: at 321 m he can stop, and the turns stay on the spot", async () => 
   assert.ok(turn.every(x => x.v === 0 && x.spd === 'HOVER'), 'turn on the spot: ' + JSON.stringify(turn.find(x => !(x.v === 0 && x.spd === 'HOVER'))));
   const d = (here.hdg - turn.at(-1).hdg + 360) % 360; assert.ok(d > 150, 'turned ' + d);
   assert.ok(moved(here, turn.at(-1)) < 0.01);
+  // a real thumb wobbles: hard over with a quarter of the disc forward is still a turn on the spot, and the strip does not flicker
+  const t1 = h.pg.now; h.push(-0.25, 0.95); h.pg.run(2); const fwd = h.P.stick.axes().thr; h.lift(); h.pg.run(0.2);
+  const wob = h.rec.filter(x => x.t > t1 + 40);
+  assert.ok(fwd > 0, 'the thumb did ask for a little forward');
+  assert.ok(wob.every(x => x.v === 0 && x.spd === 'HOVER') && moved(here, wob.at(-1)) < 0.01, 'wobble: ' + JSON.stringify(wob.find(x => !(x.v === 0 && x.spd === 'HOVER'))));
   console.log(`     stop ${ts.toFixed(2)} s, ${moved(at0, here).toFixed(0)} m travelled; then turned ${d.toFixed(0)} degrees at 0 km/h`);
 });
 await ok('keys: W is the same law, release is a hover, S is the brake, the wheel is capped', async () => {
