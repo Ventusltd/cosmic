@@ -16,7 +16,9 @@ export function suite(name) {
         console.log(`  FAIL ${what}`); throw e;
       }
     },
-    skip(why) { skipped++; console.log(`  skip ${why}`); },
+    /** Something could not be tested here (no data, no node). HEADLESS_NOSKIP=1 makes that a failure: a gate on a
+        machine that has the data should not go green on a skip. */
+    skip(why) { if (process.env.HEADLESS_NOSKIP === '1') { console.log(`  FAIL skipped: ${why}`); throw new Error('skipped, and HEADLESS_NOSKIP=1: ' + why); } skipped++; console.log(`  skip ${why}`); },
     note(text) { notes.push(text); if (!quiet) console.log(`  note ${text}`); },
     seconds() { return (performance.now() - t0) / 1000; },
     /** Last line: the count and the wall time. Pass the pages so promise rejections nobody handled are seen first. */

@@ -198,6 +198,9 @@ export class Shot {
   count(q) { return this.select(q).length; }
   strokes(q = {}) { return this.select({ ...q, op: 'strokes' }); }
   fills(q = {}) { return this.select({ ...q, op: 'fills' }); }
+  /** Strokes that draw a line: at least one lineTo segment in an open subpath. A closed outline, a box or an arc round a
+      pin is not one. This is what "a line in a voltage's colour" means in a check. */
+  lineStrokes(q = {}) { return this.strokes(q).filter(c => (c.line || 0) > 0); }
   texts(q = {}) { return this.select({ ...q, op: q.op || 'fillText' }); }
   /** Line segments stroked (lineTo count and rectangle sides), all paths together. */
   segments(q = {}) { return this.strokes(q).reduce((n, c) => n + (c.n || 0), 0); }

@@ -6,8 +6,12 @@
 //
 // Here the same steps: the page as it loads, every GRID row switched off by its own switch, the two places reached by
 // the core's instant flight at 230 m, and the suite's own PROBE and LAYERS run unchanged. Then the recorder goes
-// further than a count of operations can: no layer strokes or fills anything in any voltage's colour, on any canvas
-// the page draws to, and nothing is asked of the network for a grid file after the switches go off.
+// further than a count of operations can, on every canvas the page draws to:
+//   - the grid's own layers (the suite's LINE_LAYERS list) make no drawing call at all;
+//   - no layer whatever strokes a LINE in a voltage's colour (a line is a stroke with lineTo segments in an open path);
+//   - nothing is asked of the network for a grid file after the switches go off.
+// What "GRID off" does not forbid (coordinator's ruling, RELAY-1959): a filled pin of a data layer. A battery pin of
+// REPD or the landmarks may share a hue with a voltage; it is not grid ink, and is listed in a note, not failed.
 // Real atlas-v9 files from the local GridAtlas clone (GA_MIRROR); skipped with a plain message when absent.
 // Run: node tools/explore/theme/headless/test_h17_grid_off.mjs
 import fs from 'node:fs';
@@ -40,14 +44,22 @@ for (const [name, s] of Object.entries(r.spots)) {
   t.ok(`${name}: no draw operation in any voltage colour, any grid layer (twin's count)`, () => assert.deepEqual(s.kv_coloured_ops, {}));
   t.ok(`${name}: the grid-type layers make no call at all in four frames`, () => assert.deepEqual(s.rec, {}));
 }
-// beyond the twin: any layer, any canvas, each voltage's own colour and its hue
+// beyond the twin: every canvas, the grid's own layers by name, and line strokes by hue from any layer
+const LINE_LAYERS = new RegExp((/^LINE_LAYERS\s*=\s*r'([^']+)'/m.exec(py) || [])[1] || '^(places|grid|grid-subs|lines3d[-\\w]*|darkfx|darkfx-nodes|dark-grid|dark-halo|zoom-wide)$|highway|tower|pylon|catenar', 'i');
 for (const [name, p] of [['central London street', SPEC.A], ['tour place', r.tour_place]]) {
   page.wait(p => PILOT.flyTo(p.lat, p.lon, { alt: 230, instant: true }).then(() => 1, () => 0), { lat: p.lat, lon: p.lon });
   const s = page.frames(6).shot();
-  t.ok(`${name}: nothing in a voltage's hue from any layer, on any canvas`, () => {
-    for (const [k, c] of Object.entries(KV_COLOURS)) { const hit = s.select({ hue: [c, 18], op: 'ink', canvas: 'any', covered: 'any' }); assert.equal(hit.length, 0, `${k} kV hue drawn by ${[...new Set(hit.map(x => x.layer + ' ' + x.op + ' ' + x.color))].join(', ')}`); }
+  t.ok(`${name}: the grid's own layers make no drawing call, on any canvas`, () => {
+    const hit = s.select({ layer: LINE_LAYERS, op: 'ink', canvas: 'any', covered: 'any', minAlpha: 0 });
+    assert.equal(hit.length, 0, `drawn by ${[...new Set(hit.map(x => x.layer + ' ' + x.op + ' ' + (x.color || '')))].slice(0, 6).join(', ')}`);
     return 'layers that drew: ' + Object.keys(s.byLayer()).join(', ');
   });
+  t.ok(`${name}: no layer strokes a line in a voltage's colour`, () => {
+    for (const [k, c] of Object.entries(KV_COLOURS)) { const hit = s.lineStrokes({ hue: [c, 18], canvas: 'any', covered: 'any' }); assert.equal(hit.length, 0, `a ${k} kV-coloured line stroked by ${[...new Set(hit.map(x => x.layer + ' ' + x.color + ' (' + x.line + ' segments)'))].join(', ')}`); }
+  });
+  const pins = [];
+  for (const [k, c] of Object.entries(KV_COLOURS)) for (const x of s.select({ hue: [c, 18], op: 'ink', canvas: 'any', covered: 'any' })) if (!(x.line > 0) && !LINE_LAYERS.test(x.layer)) pins.push(`${x.layer} ${x.op} ${x.color} (near ${k} kV)`);
+  if (pins.length) t.note(`${name}: marks of data layers that share a voltage's hue, not grid ink: ${[...new Set(pins)].join(', ')}`);
 }
 const t0 = page.now; page.sleep(3000); page.frames(4);
 t.ok('with everything off no grid file is asked for again', () => assert.deepEqual(page.requests(/grid_.*\.geojson/).filter(q => q.t > t0).map(q => q.url), []));

@@ -8,7 +8,8 @@
      color     the style as a browser serialises it ('#rrggbb', or 'rgba(r, g, b, a)' when not opaque), or 'gradient' / 'pattern'
      rgb, a    the colour as numbers and the effective alpha (style alpha x globalAlpha)
      lw        line width in CSS pixels;  dash  true when a line dash is set;  comp  the composite operation if not source-over
-     n         line segments in the path (lineTo and the sides of rect);  on  those that cross the canvas rectangle
+     n         line segments in the path (lineTo and the sides of rect);  on  pieces with length inside the canvas rectangle
+     line      the lineTo segments of open subpaths: a polyline (a power line) has them, a closed outline or an arc (a pin, a box) has none
      len       length in CSS pixels of the parts inside the canvas;  box  [x0, y0, x1, y1] of the whole path in CSS pixels
      area      for fills: polygon area in CSS px^2 (not clipped);  pts  the path points (kept when __headless.keepPoints)
      text, x, y, font   for text;   src  for images
@@ -81,9 +82,9 @@
   function PathData() { this.subs = []; this.cur = null; this.n = 0; this.arcs = 0; this.curves = 0; this.rects = 0; }
   var PD = PathData.prototype;
   PD.move = function (x, y) { this.cur = [x, y]; this.subs.push(this.cur); };
-  PD.line = function (x, y, counted) { if (!this.cur) { this.move(x, y); return; } this.cur.push(x, y); if (counted !== false) this.n++; };
+  PD.line = function (x, y, counted) { if (!this.cur) { this.move(x, y); return; } this.cur.push(x, y); if (counted !== false) { this.n++; this.cur.nl = (this.cur.nl || 0) + 1; } };
   PD.close = function () { var c = this.cur; if (!c || c.length < 4) return; var x = c[0], y = c[1]; c.push(x, y); c.closed = true; this.move(x, y); };
-  PD.clone = function () { var p = new PathData(); p.subs = this.subs.map(function (s) { var c = s.slice(); if (s.closed) c.closed = true; return c; }); p.cur = p.subs[p.subs.length - 1] || null; p.n = this.n; p.arcs = this.arcs; p.curves = this.curves; p.rects = this.rects; return p; };
+  PD.clone = function () { var p = new PathData(); p.subs = this.subs.map(function (s) { var c = s.slice(); if (s.closed) c.closed = true; if (s.nl) c.nl = s.nl; return c; }); p.cur = p.subs[p.subs.length - 1] || null; p.n = this.n; p.arcs = this.arcs; p.curves = this.curves; p.rects = this.rects; return p; };
   // path builders shared by the context (points go through the current transform) and Path2D (identity)
   function builders(proto, tf) {
     proto.moveTo = function (x, y) { if (!isFinite(x) || !isFinite(y)) return; var q = tf(this, +x, +y); this._p.move(q[0], q[1]); };
@@ -128,7 +129,7 @@
     this._p = src && src._p ? src._p.clone() : new PathData();
   }
   builders(Path2D.prototype, function (self, x, y) { return [x, y]; });
-  Path2D.prototype.addPath = function (o) { if (!o || !o._p) return; var P = this._p; o._p.subs.forEach(function (s) { var c = s.slice(); if (s.closed) c.closed = true; P.subs.push(c); }); P.cur = P.subs[P.subs.length - 1] || null; P.n += o._p.n; P.arcs += o._p.arcs; P.curves += o._p.curves; P.rects += o._p.rects; };
+  Path2D.prototype.addPath = function (o) { if (!o || !o._p) return; var P = this._p; o._p.subs.forEach(function (s) { var c = s.slice(); if (s.closed) c.closed = true; if (s.nl) c.nl = s.nl; P.subs.push(c); }); P.cur = P.subs[P.subs.length - 1] || null; P.n += o._p.n; P.arcs += o._p.arcs; P.curves += o._p.curves; P.rects += o._p.rects; };
   G.Path2D = Path2D;
 
   // Cohen-Sutherland: the part of a segment inside [0,W]x[0,H]; returns its length (0 when outside)
@@ -146,10 +147,11 @@
   }
   // summary of a path in CSS pixels: k = device px per CSS px; m = optional transform applied now (Path2D)
   function measure(P, k, W, H, m, wantArea) {
-    var on = 0, len = 0, x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity, area = 0, pts = HL.keepPoints ? [] : null, pieces = 0;
+    var on = 0, len = 0, x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity, area = 0, pts = HL.keepPoints ? [] : null, pieces = 0, line = 0;
     var r2 = function (v) { return Math.round(v * 100) / 100; };
     for (var s = 0; s < P.subs.length; s++) {
       var a = P.subs[s], px = 0, py = 0, fx = 0, fy = 0, sub = pts ? [] : null, sh = 0;
+      if (!a.closed && a.nl) line += a.nl;
       for (var i = 0; i < a.length; i += 2) {
         var x = a[i], y = a[i + 1];
         if (m) { var tx = m[0] * x + m[2] * y + m[4]; y = m[1] * x + m[3] * y + m[5]; x = tx; }
@@ -162,9 +164,10 @@
       if (wantArea && a.length >= 6) { sh += px * fy - fx * py; area += Math.abs(sh) / 2; }
       if (sub && sub.length >= 4) pts.push(sub);
     }
-    // n: counted line segments (lineTo, sides of rect); pieces: every drawn piece (arcs and curves are polylines here);
+    // n: counted line segments (lineTo, sides of rect); line: those in OPEN subpaths (a polyline, not a closed outline);
+    // pieces: every drawn piece (arcs and curves are polylines here);
     // on: pieces with some length inside the canvas rectangle (touching a corner is not enough); len: that length
-    var out = { n: P.n, pieces: pieces, on: on, len: r2(len), box: x1 >= x0 ? [r2(x0), r2(y0), r2(x1), r2(y1)] : null };
+    var out = { n: P.n, line: line, pieces: pieces, on: on, len: r2(len), box: x1 >= x0 ? [r2(x0), r2(y0), r2(x1), r2(y1)] : null };
     if (P.arcs) out.arcs = P.arcs; if (P.curves) out.curves = P.curves; if (P.rects) out.rects = P.rects;
     if (wantArea) out.area = r2(area);
     if (pts) out.pts = pts;

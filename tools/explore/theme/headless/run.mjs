@@ -1,15 +1,16 @@
 // Run the headless tests: every test_*.mjs in this folder, each in its own node process, with a wall-time table.
-//   node tools/explore/theme/headless/run.mjs [--strict] [name ...]        another tree: PILOT_THEME=<its theme folder>
+//   node tools/explore/theme/headless/run.mjs [--strict] [--no-skip] [name ...]        another tree: PILOT_THEME=<its theme folder>
 // --strict sets HEADLESS_STRICT=1: a check of a feature this tree does not have yet fails instead of xfail.
+// --no-skip sets HEADLESS_NOSKIP=1: a test that had to skip (no GridAtlas clone) fails instead of passing empty.
 // Exit 0 when every file exits 0. No browser, no slot, no network.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 
-const HERE = path.dirname(fileURLToPath(import.meta.url)), args = process.argv.slice(2), strict = args.includes('--strict'), want = args.filter(a => !a.startsWith('--'));
+const HERE = path.dirname(fileURLToPath(import.meta.url)), args = process.argv.slice(2), strict = args.includes('--strict'), noskip = args.includes('--no-skip'), want = args.filter(a => !a.startsWith('--'));
 const files = fs.readdirSync(HERE).filter(f => /^test_.*\.mjs$/.test(f)).sort().filter(f => !want.length || want.some(w => f.includes(w)));
-const env = { ...process.env, HEADLESS_QUIET: process.env.HEADLESS_QUIET || '1', ...(strict ? { HEADLESS_STRICT: '1' } : {}) }, rows = [], t0 = performance.now();
+const env = { ...process.env, HEADLESS_QUIET: process.env.HEADLESS_QUIET || '1', ...(strict ? { HEADLESS_STRICT: '1' } : {}), ...(noskip ? { HEADLESS_NOSKIP: '1' } : {}) }, rows = [], t0 = performance.now();
 let bad = 0;
 for (const f of files) {
   const s = performance.now(), r = spawnSync(process.execPath, [path.join(HERE, f)], { env, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });

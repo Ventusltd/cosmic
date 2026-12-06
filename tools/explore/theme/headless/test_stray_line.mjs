@@ -1,13 +1,22 @@
 // Ported from the browser: with every GRID layer off, nothing of the grid is drawn over London (owner addendum 5).
 //
-// Browser twin: test_pilot_lines3d.py::test_places_layer_obeys_grid_toggles_over_london (WP15), and T2's repro
-// test_repro_places_ignores_grid_toggles.py. Owner's phone, 15:45: with every GRID layer switched off a blue 400 kV
-// line stayed on screen over central London. It was the core 'places' layer, which ignored the switches.
+// Browser twin: test_pilot_lines3d.py::test_places_layer_obeys_grid_toggles_over_london (WP15, as WP15B left it), and
+// T2's repro test_repro_places_ignores_grid_toggles.py. Owner's phone, 15:45: with every GRID layer switched off a blue
+// 400 kV line stayed on screen over central London. It was the core 'places' layer, which ignored the switches.
 //
-// Same steps as the twin: 390 x 844, reduced motion, the lines3d fixture through ?ga=, the tour place London reached by
-// PILOT.flyToPlace(0, { instant: true }), then stroke() and fill() calls counted inside the grid-type layers over
-// eight frames. Here the count comes from the recording context; the twin's own in-page counter (COUNT in the Python
-// file) is run as well and must give the same numbers. Run: node tools/explore/theme/headless/test_stray_line.mjs
+// Same steps as the twin: 390 x 844, reduced motion, the tour place London reached by PILOT.flyToPlace(0, { instant:
+// true }), then stroke() and fill() calls counted inside the grid-type layers over eight frames. Here the count comes
+// from the recording context; the twin's own in-page counter (COUNT in the Python file) is run as well and must give
+// the same numbers.
+//   1. every switch off, the lines3d fixture served through ?ga=: nothing of the grid is drawn;
+//   2. control, as the twin has it since WP15B: 400 kV on and no GridAtlas file reachable, so the tour place's own
+//      extract is all there is, and the places layer strokes its 400 kV route;
+//   3. since WP15B (owner addendum 17): 400 kV on and the grid module holding the complete 400 kV file, the places layer
+//      leaves the drawing to it. A tree without that change (pilot.js has no gridHas()) reports this one as xfail;
+//   4. T2's repro: the panel's rows clicked off one by one, then the places layer must stop.
+// "Nothing of the grid" is the coordinator's ruling in RELAY-1959: the grid's own layers make no call and no layer
+// strokes a line in a voltage's colour; a filled pin of a data layer is not grid ink.
+// Run: node tools/explore/theme/headless/test_stray_line.mjs
 import fs from 'node:fs';
 import path from 'node:path';
 import { openPage, THEME } from './pilot-headless.mjs';
@@ -18,9 +27,14 @@ const t = suite('stray line (GRID off over London)');
 const LAYERS = ['places', 'grid', 'grid-subs', 'lines3d-beacons'];
 const twinFile = path.join(THEME, 'test_pilot_lines3d.py');
 const COUNT = fs.existsSync(twinFile) ? twinBlock(fs.readFileSync(twinFile, 'utf8'), 'COUNT') : null;
+const defers = /function gridHas\(/.test(fs.readFileSync(path.join(THEME, 'pilot.js'), 'utf8'));
+// the grid's own layers, as the owner-rules suite lists them (LINE_LAYERS in test_highway_rules.py)
+const GRID_LAYERS = /^(places|grid|grid-subs|lines3d[-\w]*|darkfx|darkfx-nodes|dark-grid|dark-halo|zoom-wide)$|highway|tower|pylon|catenar/i;
+const KV = { 400: '#0054ff', 275: '#ff0000', 132: '#00cc00', 66: '#b200ff' };
 
-function london(on) {
-  const page = openPage({ storage: { 'p-grid-on': on }, ga: CAMBRIDGE_FX });
+// fixture: the lines3d suite's files through ?ga= (true), or no GridAtlas file reachable at all (false)
+function london(on, fixture = true) {
+  const page = openPage({ storage: { 'p-grid-on': on }, ...(fixture ? { ga: CAMBRIDGE_FX } : {}) });
   page.until(() => window.PILOT && PILOT.layer('places') && window.__pilot && PILOT.places().length, { what: 'the tour places' });
   assert.equal(page.eval(() => PILOT.places()[0].name), 'London');
   page.eval(() => { PILOT.flyToPlace(0, { instant: true }).catch(() => 0); return true; });
@@ -42,16 +56,20 @@ const got = t.ok('all GRID layers off: zero stroke and fill calls in places, gri
 });
 if (COUNT) t.ok("the twin's own counter, run here, agrees", () => assert.deepEqual(off.wait(`(${COUNT})`, LAYERS), got));
 else t.skip('test_pilot_lines3d.py has no COUNT block in this tree: the twin counter is not run');
-t.ok('nothing in a voltage colour from any layer at all', () => {
-  const s = off.frame(), kv = ['#0054ff', '#ff0000', '#00cc00', '#b200ff'];
-  for (const c of kv) assert.equal(s.count({ colour: c, op: 'ink' }), 0, `${c} drawn by ${JSON.stringify(s.byLayer({ colour: c }))}`);
+t.ok("the grid's own layers make no drawing call of any kind, on any canvas", () => {
+  const hit = off.frame().select({ layer: GRID_LAYERS, op: 'ink', canvas: 'any', covered: 'any', minAlpha: 0 });
+  assert.equal(hit.length, 0, 'drawn by ' + [...new Set(hit.map(x => x.layer + ' ' + x.op + ' ' + (x.color || '')))].slice(0, 6).join(', '));
+});
+t.ok("no layer strokes a line in a voltage's colour", () => {
+  const s = off.frame();
+  for (const [k, c] of Object.entries(KV)) { const hit = s.lineStrokes({ hue: [c, 18], canvas: 'any', covered: 'any' }); assert.equal(hit.length, 0, `a ${k} kV-coloured line stroked by ${[...new Set(hit.map(x => x.layer + ' ' + x.color))].join(', ')}`); }
 });
 t.ok('the page made no request for a grid file', () => assert.deepEqual(off.requests(/grid_.*\.geojson/).map(r => r.url), []));
 
-// 2. control: 400 kV on, and the counter sees the places route again
-const on = london({ ...GRID_ALL_OFF, 400: true });
-t.ok('control, 400 kV on: no assumed towers', () => assert.equal(on.eval(() => __pilot.towers()), 0));
-const ctl = t.ok('control, 400 kV on: the places layer strokes its 400 kV route', () => {
+// 2. control (the twin since WP15B): 400 kV on, no GridAtlas file reachable; the places layer strokes its own 400 kV route
+const on = london({ ...GRID_ALL_OFF, 400: true }, false);
+t.ok('control, 400 kV on, no GridAtlas file reachable: no assumed towers', () => assert.equal(on.eval(() => __pilot.towers()), 0));
+const ctl = t.ok('control: the places layer strokes its 400 kV route', () => {
   const g = inkOver8(on, ['places']); assert.ok(g.places >= 1, JSON.stringify(g)); return g;
 });
 if (COUNT) t.ok("the twin's own counter agrees on the control", () => assert.deepEqual(on.wait(`(${COUNT})`, ['places']), ctl));
@@ -59,8 +77,18 @@ t.ok('and it is the 400 kV colour, on screen', () => {
   const s = on.frame(); assert.ok(s.onScreen({ layer: 'places', colour: '#0054ff' }) > 0, JSON.stringify(s.byColour({ layer: 'places' })));
   return `${s.strokes({ layer: 'places', colour: '#0054ff' }).length} strokes, ${s.onScreen({ layer: 'places', colour: '#0054ff' })} segments on screen`;
 });
+t.ok('the 400 kV file was asked for and no host answered (so the extract is all there is)', () => {
+  const r = on.requests(/grid_400kv\.geojson/); assert.ok(r.length >= 1 && r.every(x => x.outcome !== 'ok'), JSON.stringify(r.map(x => x.outcome))); return `${r.length} requests, all failed`;
+});
 
-// 3. T2's repro, by the real switches: the panel's rows are clicked off one by one, then the places layer must stop
+// 3. since WP15B: with the complete 400 kV file in the grid module, the places layer leaves the drawing to it
+const both = london({ ...GRID_ALL_OFF, 400: true });
+both.until(() => PILOT.layer('grid')._api.state['400'].state === 'ready', { idle: 100, frames: 300, what: 'the fixture 400 kV file' });
+both.frames(4);
+t.ok('400 kV on and the grid module holds the complete file: the places layer draws no 400 kV route of its own', () => assert.deepEqual(inkOver8(both, ['places']), { places: 0 }),
+  { unless: defers ? undefined : 'not built yet: WP15B (owner addendum 17: the places layer defers to the grid module)' });
+
+// 4. T2's repro, by the real switches: the panel's rows are clicked off one by one, then the places layer must stop
 const sw = openPage({ url: '?offline=1' });
 sw.until(() => PILOT.debug().ready && !PILOT.debug().flight, { what: 'ready' });
 sw.frames(6);
@@ -77,4 +105,4 @@ sw.frames(2);
 t.ok('after the switches: zero calls from the places layer', () => assert.deepEqual(inkOver8(sw, ['places']), { places: 0 }));
 t.ok('and the grid and substation layers are not visible', () => assert.deepEqual(sw.eval(() => ['grid', 'grid-subs'].map(i => PILOT.layer(i).visible !== false)), [false, false]));
 
-await t.done(off, on, sw);
+await t.done(off, on, both, sw);

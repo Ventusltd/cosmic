@@ -5,12 +5,17 @@
 // in each voltage's colour inside grid-type layers at three heights: central London after gridatlas.navigate (street),
 // 35 km over the Thames estuary (regional), and after VIEW > Whole network (national).
 //
-// Part A runs the twin's own in-page code (PROBE, LAYERS, NAV, SUBS_COUNT, read from the suite's file in this tree and
-// run unchanged) and holds it to the twin's verdicts: all four at street height, 400 and 275 kV above, 132 and 66 kV
-// above "not built yet" (xfail), at least 5,000 substations counted by the app.
-// Part B asks what the rule means and the twin cannot tell: with all four voltages switched on, is each one's LINE
+// Part A runs the twin's own in-page code (PROBE, LAYERS, NAV, SUBS_COUNT, read from the suite's file and run
+// unchanged) on the page as it loads, where 400 and 275 kV are switched on and 132 and 66 kV are off. It holds the
+// probe to what is sound: 400 and 275 kV are drawn at all three heights and a line layer is among the layers that drew
+// them; the national view is 150 km or more up; the app counts at least 5,000 substations. For 132 and 66 kV the probe's
+// answer is reported, not asserted: they are switched off, and the probe counts any call in a voltage's colour, so it
+// has passed on substation squares (132 kV) and on the tour-place layer's amber substation boxes (66 kV) with no line
+// on screen. A tree that stops drawing those boxes (WP15B) turns the browser's "66 kV draws at street height" red
+// without any line having changed.
+// Part B asks what the rule means and the probe cannot tell: with all four voltages switched on, is each one's LINE
 // stroked at each height, and how much of it is on screen? The recorder knows the layer and the segments, so a
-// substation square in a voltage's colour does not pass for a line. Part A's notes say when that is all the twin saw.
+// substation square in a voltage's colour does not pass for a line.
 // Real atlas-v9 files from the local GridAtlas clone (GA_MIRROR); skipped with a plain message when absent.
 // Run: node tools/explore/theme/headless/test_h13_voltages.mjs
 import fs from 'node:fs';
@@ -42,9 +47,9 @@ t.ok('gridatlas.navigate reached central London', () => { assert.equal(r.nav.err
 for (const h of HEIGHTS) {
   const o = ops(h);
   for (const k of KVS) {
-    const pending = h !== 'street' && (k === '132' || k === '66'), by = (r[h].twin.kv || {})[k] || {};
-    t.ok(`twin's probe: ${k} kV draws at ${h} height`, () => { assert.ok(o[k] > 0, 'no draw operation in its colour (the probe saw: ' + Object.entries(o).filter(x => x[1]).map(x => x[0] + ' kV').join(', ') + ')'); return `${o[k]} operations by ${Object.keys(by).join(', ')}`; }, { unless: pending ? unless : undefined });
-    if (o[k] > 0 && !Object.keys(by).some(l => LINES.test(l))) t.note(`${k} kV at ${h} height passes the twin on ${Object.keys(by).join(' and ')} alone: no line layer drew in that colour (it is switched ${r.state.grid[k] ? 'on' : 'off'})`);
+    const by = (r[h].twin.kv || {})[k] || {}, layers = Object.keys(by), line = layers.some(l => LINES.test(l));
+    if (r.state.grid[k]) t.ok(`as loaded, ${k} kV (switched on) is drawn at ${h} height, by a line layer`, () => { assert.ok(o[k] > 0 && line, `the probe saw ${o[k]} operations by ${layers.join(', ') || 'no layer'}`); return `${o[k]} operations by ${layers.join(', ')}`; });
+    else t.note(`as loaded, ${k} kV is switched off; the twin's probe at ${h} height: ${o[k] > 0 ? `"draws", ${o[k]} operations by ${layers.join(' and ')}${line ? '' : ': no line layer, marks that share its colour'}` : '"does not draw"'}`);
   }
 }
 t.ok('national height is the whole-network view (150 km or more)', () => { assert.ok(r.national.cam.agl >= 150000); return (r.national.cam.agl / 1000).toFixed(1) + ' km'; });
@@ -59,16 +64,24 @@ page.until(() => ['400', '275', '132', '66'].every(k => PILOT.layer('grid')._api
 const poses = { street: () => page.wait(`(function (a) { return (${rules.NAV})(a); })`, [SPEC.A, { speed: 'hyper' }, 30000], { idle: 30 }),
   regional: () => page.wait(a => PILOT.flyTo(a.lat, a.lon, { alt: 35000, instant: true, pitch: -0.9 }).then(() => 1, () => 0), SPEC.REGIONAL),
   national: () => page.wait(() => PILOT.overview().then(() => 1, () => 0), { idle: 30 }) };
+// what there is to draw: the voltage's mapped points that fall on screen, by the core's own projection of the grid
+// module's data, inside the box the core hands the layers for that height (view.bbox below 25 km, the whole visible
+// ground, view.wide, from 25 km up)
+const mapped = k => page.eval(k => {
+  const v = window.__headless.view, L = PILOT.layer('grid')._api.lines(k), ll = L ? L.ll : [], b = v.lod >= 4 ? v.wide : v.bbox; let box = 0, on = 0;
+  for (let i = 0; i < ll.length; i += 2) if (ll[i] >= b.s && ll[i] <= b.n && ll[i + 1] >= b.w && ll[i + 1] <= b.e) { box++; const q = v.project(ll[i], ll[i + 1], 0); if (q && q.x >= 0 && q.x <= v.w && q.y >= 0 && q.y <= v.h) on++; }
+  return { box, on };
+}, k);
 const table = {};
 for (const h of HEIGHTS) {
   poses[h](); page.until(() => !PILOT.debug().flight, { idle: 30, what: 'the flight to end' }); page.sleep(1200);
   const s = page.frames(6).shot(); table[h] = {};
   for (const k of KVS) {
-    const q = { hue: [hueOf(k), 18], layer: LINES }, n = s.segments(q), on = s.onScreen(q), by = Object.fromEntries(Object.entries(s.byLayer(q)).map(([l, o]) => [l, `${o.segs} (${o.on} on screen)`]));
-    table[h][k] = { segments: n, onScreen: on };
-    const pending = h !== 'street' && (k === '132' || k === '66');
-    t.ok(`all four on: the ${k} kV line is stroked at ${h} height (${Math.round(s.cam.agl).toLocaleString('en-GB')} m)`, () => { assert.ok(n > 0, 'no line layer strokes it (layers that stroked: ' + Object.keys(s.byLayer({ op: 'strokes' })).join(', ') + ')'); return `${n} segments, ${on} on screen, by ${JSON.stringify(by)}`; }, { unless: pending ? unless : undefined });
-    if (n > 0 && on === 0) t.note(`${k} kV at ${h} height is stroked but none of its ${n} segments crosses the screen from this pose: a count of draw operations calls that drawn`);
+    const q = { hue: [hueOf(k), 18], layer: LINES }, n = s.segments(q), on = s.onScreen(q), by = Object.fromEntries(Object.entries(s.byLayer(q)).map(([l, o]) => [l, `${o.segs} (${o.on} on screen)`])), there = mapped(k);
+    table[h][k] = { segments: n, onScreen: on, mappedPointsOnScreen: there.on };
+    const pending = h !== 'street' && (k === '132' || k === '66'), where = `${h} height (${Math.round(s.cam.agl).toLocaleString('en-GB')} m)`;
+    if (!there.on) { t.note(`all four on, ${k} kV at ${where}: none of its mapped points is on screen from this pose, so there is nothing to ask for (${n} segments stroked, ${on} on screen)`); continue; }
+    t.ok(`all four on: the ${k} kV line is stroked on screen at ${where}, where ${there.on.toLocaleString('en-GB')} of its mapped points are in view`, () => { assert.ok(on > 0, 'no line layer strokes it on screen (layers that stroked: ' + Object.keys(s.byLayer({ op: 'strokes' })).join(', ') + ')'); return `${n} segments, ${on} on screen, by ${JSON.stringify(by)}`; }, { unless: pending ? unless : undefined });
   }
 }
 if (process.env.HEADLESS_JSON) fs.writeFileSync(process.env.HEADLESS_JSON, JSON.stringify({ test: 'h13', theme: THEME, twin: Object.fromEntries(HEIGHTS.map(h => [h, ops(h)])), lines: table }, null, 1));

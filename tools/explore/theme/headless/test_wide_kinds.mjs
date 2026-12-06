@@ -109,7 +109,8 @@ for (const [k, la, lo, agl, pitch] of CASES) {
   const by = hueBy(on, col), n = on.onScreen(hue);
   table.push({ view: 'default', kv: k, agl, lod: on.view.lod, mode: on.mode, on: n, onBy: by, offBy: hueBy(off, col) });
   t.ok(`default view (${on.mode}), ${where}: switched on, it is stroked on screen`, () => { assert.ok(n > 0, 'nothing in its hue from any layer (layers that drew: ' + Object.keys(on.byLayer()).join(', ') + ')'); return `${n} pieces by ${JSON.stringify(by)}`; }, { unless });
-  t.ok(`default view, ${where}: switched off, no layer strokes it`, () => assert.deepEqual(off.strokes(hue).filter(c => c.on > 0).map(c => c.layer + ' ' + c.color), []));
+  // a line: lineTo segments in an open path. A pin of a data layer may share the hue (RELAY-1959); it is not a voltage's line
+  t.ok(`default view, ${where}: switched off, no layer strokes a line in its colour`, () => assert.deepEqual(off.lineStrokes(hue).filter(c => c.on > 0).map(c => c.layer + ' ' + c.color), []));
 }
 
 // ---------------------------------------------------------------- C. off from the start: never fetched, never drawn
