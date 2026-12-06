@@ -1166,6 +1166,8 @@ OSM_TILES = re.compile(r'tile\.openstreetmap\.org', re.I)
 CARTO = re.compile(r'basemaps\.cartocdn\.com', re.I)
 FIFTY_MILES_KM = 80.467                             # owner addendum 10: one named constant
 MACH1_MS = 1235 / 3.6                               # 343 m/s
+SHORT_LEG_SPEED_CAP_MS = None                       # RELAY-1841: no speed cap at or under 50 miles (coordinator's working rule; the
+                                                    # owner may overrule: set this to a speed in m/s, for example MACH1_MS)
 
 
 def band_lum(png, y0f, y1f):
@@ -1837,8 +1839,13 @@ def test_h21_long_leg_supersonic_short_leg_low(sc):
         verdict('H21 over 50 miles: climb and exceed Mach 1; under 50 miles stay low', sc['_size'], [chk('a long jump ran', False, 'WP12', built=built, err=b.get('err'))]); return
     checks = [chk(f'long leg ({d_long:.0f} km > {FIFTY_MILES_KM} km) climbs (peak >= 10 km)', b.get('maxAlt', 0) >= 10000, 'WP12', built=built, peak_m=round(b.get('maxAlt', 0))),
               chk('long leg exceeds Mach 1 (343 m/s)', (b.get('maxV') or 0) > MACH1_MS, 'WP12', built=built, max_speed_ms=b.get('maxV')),
-              chk(f'short leg ({d_hop:.1f} km) stays low (peak <= 1,500 m) and subsonic', (hop.get('maxAlt') or 1e9) <= 1500 and (hop.get('maxV') or 0) <= MACH1_MS, 'WP12', built=built,
-                  peak_m=round(hop.get('maxAlt') or 0), max_speed_ms=hop.get('maxV')),
+              # Coordinator's ruling, RELAY-1841 (INDEX.md point 17): the owner asked for supersonic speed over 50 miles and
+              # for no cap under it, so the short leg is checked for height only. A working rule the owner may overrule
+              # with a cap: set SHORT_LEG_SPEED_CAP_MS (one line).
+              chk(f'short leg ({d_hop:.1f} km) stays low (peak <= 1,500 m)' + ('' if SHORT_LEG_SPEED_CAP_MS is None else f' and under {SHORT_LEG_SPEED_CAP_MS:.0f} m/s'),
+                  (hop.get('maxAlt') or 1e9) <= 1500 and (SHORT_LEG_SPEED_CAP_MS is None or (hop.get('maxV') or 0) <= SHORT_LEG_SPEED_CAP_MS), 'WP12', built=built,
+                  peak_m=round(hop.get('maxAlt') or 0), max_speed_ms=hop.get('maxV'),
+                  speed_rule='no speed cap at or under 50 miles: coordinator\'s working rule (RELAY-1841), which the owner may overrule'),
               chk('the 50 mile threshold is one named constant in the theme', built, 'WP12', built=built, files=fifty_mile_constant())]
     verdict('H21 over 50 miles: climb and exceed Mach 1; under 50 miles stay low', sc['_size'], checks)
 
