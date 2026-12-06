@@ -10,7 +10,8 @@
    Two thumbs (UI2-LEAD: turning and climbing must work at once):
      LEFT thumb, lower left: the disc (#joy). Floating origin: the touch-down point is the centre, so the first touch never
      jumps (FEEL finding 2); deflection is the drag from there.
-     - disc: push up = fly forward faster, pull down = slow down; left / right = turn. Let go = coast briefly and settle into
+     - disc: the thumb is the velocity (the core's speed law, PILOT.law, lane N1): push up = fly forward, further = faster,
+       up to the top speed for this height; pull down = stop; left / right = turn. Let go = coast briefly and settle into
        a hover (RELEASE below). Pitch stays on drag-to-look over the map and the arrow keys, bounded at level (PITCH_UP_MAX).
      RIGHT thumb, lower right (#p-stick-r, still inside #p-bl so it counts in the bl zone and keeps the focus order):
      - rail (#joy-rail, a thin line): slide up = climb, down = descend; springs back to "hold height".
@@ -18,14 +19,14 @@
      - optional forward / brake buttons (on by default; PILOT.stick.buttons(false) hides them, remembered). Their glyphs are
        a navigation arrowhead (forward) and a stop square (brake), never the rail's thin climb chevrons (flight test F01).
        The core flies forward only, so "brake" never reverses.
-     - FAST (#p-fast): a toggle, off <-> on (level 1): FAST on is the transit cruise (the speed holds while it is on). While
-       FAST is on, holding full speed at the level's top speed for FAST_UP_S steps to the next level (2, 3); slowing below
-       the level under it steps back. Releasing the stick hovers with FAST on too (no latched speed once you let go);
-       FAST off also settles into a hover. Tapping FAST on still starts the core's level cruise (N1's speed law). Keys unchanged: F cycles, Shift+F off.
+     - FAST (#p-fast): hold to boost (owner addendum 19; lane N1). While it is held the stick's top speed is higher; let
+       it go and the speed is the plain law again. It never latches, has no levels on the stick and flies nothing by itself:
+       the core owns the hold (pointer, Enter, the F key) and says so with its 'boost' event. A FAST press that moved
+       nothing (no forward input while it was held) gets one line of help. A core without PILOT.boost keeps the old tap.
    RELEASE = HOVER (addendum 9; flight tester F01: 77 m/s still held 2.5 s after release, FAST off left 216 km/h). Base
      rule from the owner's site world (globalgrid2050 solar-design-studio/202609262041-site-world views.mjs:21-26, study
      reports/GIFTS.md): the thumb is the velocity; let go and it stops and holds height. Momentum is only a short settle on
-     top, never a drift: when forward input ends (disc, buttons, or the W / S keys), FAST on or off, the speed holds for
+     top, never a drift: when forward input ends (disc, buttons, or the W / S keys), FAST held or not, the speed holds for
      COAST_S, then eases to zero on a half-cosine (no jerk at either end) over settleSeconds(v) = clamp(SETTLE_BASE_S +
      v / SETTLE_MPS, SETTLE_MIN_S, SETTLE_MAX_S). Worst case at rest by COAST_S + SETTLE_MAX_S = 1.3 s; from 77 m/s 1.03 s,
      about 45 m of travel.
@@ -62,10 +63,11 @@
    Look: thin ring, faint knob, no fill. Everything brightens only while touched or focused (see pilot-stick.css).
    One-time hint (localStorage 'p-stick-hint'): PILOT.note (top of the screen, under the HUD, never over the controls) on
    the first touch or keyboard focus, never at rest.
-   Reduced motion: no transitions, climb/descend capped at 60 percent, no automatic FAST level steps, no feel. No vibration.
+   Reduced motion: no transitions, climb/descend capped at 60 percent, no feel; the core's law caps the speed at six tenths
+   and gives FAST nothing. No vibration.
    Drives the core's input path, never a copy of its physics:
      - PILOT.stickInput({yaw, thr, lift}) (the core hook in INTEGRATE.md): values go straight into the core's stick and
-       btnState channels, so acceleration, the height-scaled climb rate, the FAST height floor and userTook() stay the
+       btnState channels, so the speed law, the height-scaled climb rate and userTook() stay the
        core's. Momentum: the values sent ease in to the stick's position (TAU_IN); turning eases out (TAU_OUT); the rail
        stops at once on release (hold height), and the throttle's ease out is the settle.
      - the settle writes the speed through PILOT.setSpeed and PILOT.cam.speed; the feel nudges PILOT.cam.z by centimetres
@@ -81,8 +83,7 @@
   P.module('stick', { version: '3', owner: 'GIMBAL-38 + WP28' });
 
   var MAXV = [140, 400, 1000, 2500];   // m/s top speed per FAST level (CONTRACT.md section 3)
-  var DEAD = 0.18,   // about 9 px of a 120 px disc: thumb wobble while turning no longer changes the held speed
-      FAST_UP_S = 1.1,   // hold full speed this long at a level's top to step up (was 0.6 s; FEEL finding 4)
+  var DEAD = 0.18,   // about 9 px of a 120 px disc: thumb wobble while turning never becomes forward speed
       HINT_KEY = 'p-stick-hint', FB_KEY = 'p-stick-fb';
   // momentum: time constants (s) for the values sent to the core to follow the stick
   var TAU_IN = { yaw: 0.18, thr: 0.2, lift: 0.12 }, TAU_OUT = 0.07;
@@ -137,11 +138,11 @@
   var oldKnob = $('knob'); if (oldKnob) oldKnob.parentNode.removeChild(oldKnob);
 
   var help = el('p', { id: 'p-stick-help', hidden: '' },
-    'Disc: up to fly forward faster, down to slow down, left and right to turn; let go to hover. Right-hand rail: up to climb, down to descend. ' +
-    'Arrow button: hold to speed up; square button: hold to brake to a hover. ' +
-    'Keys: W and S speed, A and D turn, E climb, Q descend, F fast mode.');
+    'Disc: push up to fly forward, further is faster; pull down to stop; left and right to turn; let go to hover. Right-hand rail: up to climb, down to descend. ' +
+    'Arrow button: hold to fly forward; square button: hold to brake to a hover. FAST: hold while you fly to go faster. ' +
+    'Keys: W forward, S brake, A and D turn, E climb, Q descend, hold F for fast.');
   var joy = el('div', { id: 'joy', 'class': 'p-stick-joy', role: 'application', tabindex: '0',
-    'aria-label': 'Flight stick: left and right turn, up and down speed, let go to hover. Climb and descend: the rail on the right, or E and Q',
+    'aria-label': 'Flight stick: left and right turn, up to fly forward, let go to hover. Climb and descend: the rail on the right, or E and Q',
     'aria-describedby': 'p-stick-help', 'aria-keyshortcuts': 'W S A D E Q' });
   var disc = el('div', { 'class': 'p-stick-disc', 'data-p-decor': '' });
   var knob = el('div', { id: 'knob', 'class': 'p-stick-knob', 'aria-hidden': 'true' });
@@ -157,7 +158,7 @@
 
   var col = el('div', { 'class': 'p-stick-col' });
   var fwdB = el('button', { id: 'p-stick-fwd', type: 'button', 'class': 'p-stick-btn p-stick-hold', 'data-dir': '1',
-    'aria-label': 'Forward: hold to fly forward faster', 'aria-keyshortcuts': 'W', title: 'Hold to fly forward faster' });
+    'aria-label': 'Forward: hold to fly forward', 'aria-keyshortcuts': 'W', title: 'Hold to fly forward' });
   var backB = el('button', { id: 'p-stick-back', type: 'button', 'class': 'p-stick-btn p-stick-hold', 'data-dir': '-1',
     'aria-label': 'Brake: hold to slow down to a hover', 'aria-keyshortcuts': 'S', title: 'Hold to brake to a hover' });
   var fastB = $('p-fast');
@@ -167,7 +168,8 @@
   }
   fastB.classList.add('p-stick-btn', 'p-stick-fast');
   fastB.setAttribute('aria-keyshortcuts', 'F');
-  fastB.title = 'Fast mode on or off (F steps levels, Shift+F off)';
+  var holdFast = typeof P.boost === 'function';   // the core's FAST is hold to boost (lane N1); an older core keeps the tap
+  fastB.title = holdFast ? 'Hold while you fly to go faster' : 'Fast mode on or off';
   col.appendChild(fwdB); col.appendChild(fastB); col.appendChild(backB);
   right.appendChild(col); right.appendChild(rail);
 
@@ -322,15 +324,7 @@
   W.addEventListener('keyup', function (e) { kbKey(e, false); });
   function thrHeld() { return axes.thr !== 0 || kb.w || kb.s; }
 
-  // FAST levels follow full speed while FAST is on (never switches FAST on or off by itself; off under reduced motion)
-  var upHold = 0, nFrame = 0, held = false;
-  function fastSteps(dt) {
-    if (reduced() || !P.setFast || !axes.thr) { upHold = 0; return; }
-    var l = P.fast ? P.fast() : 0, v = cam.speed || 0;
-    if (l > 0 && l < 3 && axes.thr > 0.6 && v >= MAXV[l] * 0.97) { upHold += dt; if (upHold > FAST_UP_S) { upHold = 0; P.setFast(l + 1); } }
-    else upHold = 0;
-    if (l > 1 && axes.thr < -0.2 && v < MAXV[l - 1] * 0.97) P.setFast(l - 1);
-  }
+  var nFrame = 0, held = false;
 
   // ---- feel (addendum 11): measured motion -> canvas transform, edge shade, hover drift
   var auto = false; try { auto = !!W.navigator.webdriver && W.localStorage.getItem('p-feel') !== '1'; } catch (e) {}
@@ -409,30 +403,40 @@
     else if (held) settleStart('release');
     held = h;
     ease(dt); send(false);
-    fastSteps(dt);
+    if (boostOn && (axes.thr > 0 || cam.speed > 0.5)) boostFlew = true;   // stick, button or the W key
     settleStep(dt);
     var c = measure(dt);
     feelStep(dt, c);
   });
 
-  // FAST: the core's button is a 0-1-2-3 cycle; here a tap is off <-> on. A capture listener on #p-bl runs before the
-  // core's own click handler on the button and stops it (keys F / Shift+F still go to the core unchanged).
+  // FAST is hold to boost (owner addendum 19): the core holds it (pointer, Enter, the F key) and emits 'boost'. Here:
+  // the label, the pressed look, and one line of help for a press that moved nothing. A tap switches nothing on. The
+  // levels are an API of the core for modules and tests; if one is set the label shows it (F1 to F3).
+  var boostOn = false, boostFlew = false;
+  var FAST_HELP = 'FAST is held, not switched on: push the stick forward and hold FAST to go faster.';
   function syncFast(lv) {
-    var l = lv == null ? (P.fast ? P.fast() : 0) : lv;
+    var l = lv == null ? (P.fast ? P.fast() : 0) : lv, on = l > 0 || boostOn;
     fastB.textContent = '';   // the visible label is CSS (attr(data-label)) with a two-tone halo; the name is aria-label
     fastB.setAttribute('data-label', l ? 'F' + l : 'FAST');
-    fastB.setAttribute('aria-pressed', l ? 'true' : 'false');
+    fastB.setAttribute('aria-pressed', on ? 'true' : 'false');
     fastB.setAttribute('data-level', String(l));
-    fastB.setAttribute('aria-label', l ? 'Fast mode on, level ' + l + ' of 3. Tap for off' : 'Fast mode off. Tap for on');
+    fastB.setAttribute('aria-label', !holdFast ? (l ? 'Fast mode on, level ' + l + ' of 3. Tap for off' : 'Fast mode off. Tap for on')
+      : 'Fast: hold while you fly to go faster, let go for normal speed');
   }
   P.on('fast', function (d) {
     var l = d && d.level; syncFast(l);
-    if (l > 0) settleCancel('fast'); else if (!thrHeld()) settleStart('fast off');   // the core emits after setting its cruise
+    if (l > 0) settleCancel('fast'); else if (!thrHeld()) settleStart('fast off');
   });
-  bl.addEventListener('click', function (e) {
+  P.on('boost', function (d) {
+    boostOn = !!(d && d.on);
+    if (boostOn) { boostFlew = axes.thr > 0 || cam.speed > 0.5; used(); }
+    else if (!boostFlew && !busy() && P.note) P.note(FAST_HELP, 4500);
+    syncFast();
+  });
+  bl.addEventListener('click', function (e) {   // capture: runs before any click handler on the button itself
     if (e.target !== fastB && !fastB.contains(e.target)) return;
     e.stopPropagation(); e.preventDefault();
-    if (P.setFast) P.setFast(P.fast() > 0 ? 0 : 1);
+    if (!holdFast && P.setFast) P.setFast(P.fast() > 0 ? 0 : 1);
     used();
   }, true);
   syncFast();
@@ -492,8 +496,8 @@
   D.addEventListener('visibilitychange', function () { if (D.hidden) releaseAll(); });
 
   // ---- one-time hint: on first use (touch or keyboard focus), through the core's own note; never at rest
-  var HINT = 'Flight stick, left thumb: up faster, down slower, sideways to turn; let go and you hover. ' +
-    'Right thumb: slide the rail to climb or descend; FAST on or off.';
+  var HINT = 'Flight stick, left thumb: push up to fly, further is faster; sideways to turn; let go and you hover. ' +
+    'Right thumb: slide the rail to climb or descend; hold FAST to go faster.';
   var hinted = false;
   function used() {
     if (hinted) return false; hinted = true;
