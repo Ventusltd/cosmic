@@ -1,4 +1,7 @@
 /* Pilot module "darkfx" (DARK GRID 2, NOCTILUCENT-27): caption for the dark Pilot effects. Prefix p-darkfx-. */
-.p-darkfx-cap { display: inline-block; max-width: 100%; color: #b9c8e6; font-size: 11px; line-height: 1.35; letter-spacing: .01em; text-shadow: 0 0 6px rgba(80,140,255,.35); }
+/* WP13 (always dark, owner addendum 7): GridAtlas readout text with the HUD's dark halo, so the caption reads over bright
+   imagery too (it measured 1.2 to 1 over satellite with only a blue glow). */
+.p-darkfx-cap { display: inline-block; max-width: 100%; color: #e4f7f7; font-size: 11px; line-height: 1.35; letter-spacing: .01em;
+  text-shadow: var(--ga-halo, 0 0 3px #000, 0 1px 2px #000), 0 0 1px #000, 0 0 2px #000; }
 .p-darkfx-cap b { color: #dff6ff; font-weight: 600; }
-@media (prefers-reduced-motion: reduce) { .p-darkfx-cap { text-shadow: none; } }
+

@@ -24,7 +24,7 @@
   if (P.module) P.module('sheet', { version: '1', owner: 'GANGWAY-46' });
   var esc = P.esc;
   var MENU = 'menu', MENU_TITLE = 'MENU';
-  var CATS = [['go', 'GO', 'Search, places and SatNav'], ['view', 'VIEW', 'Base map and dark grid'], ['subs', 'SUBS', 'Find substations and UKPN secondaries'],
+  var CATS = [['go', 'GO', 'Search, places and SatNav'], ['view', 'VIEW', 'Grid Highway, base map and dark grid'], ['subs', 'SUBS', 'Find substations and UKPN secondaries'],
     ['grid', 'GRID', 'Grid lines, REPD sites, vicinity and lightning'], ['more', 'MORE', 'News, credits and about']];
   var cat = 'go';
   // groups of the home view, in order. Panels not named here and not hidden go under "More".

@@ -26,7 +26,7 @@
   P.module('zoomout', { version: '1', owner: 'APOGEE-71' });
 
   var KINDS = ['400', '275'];
-  var COL = { '400': '#4080ff', '275': '#ff4d4d' }, GLOW = { '400': 'rgba(64,128,255,0.28)', '275': 'rgba(255,77,77,0.26)' };
+  var COL = { '400': '#0054ff', '275': '#ff0000' }, GLOW = { '400': 'rgba(0,84,255,0.28)', '275': 'rgba(255,0,0,0.26)' };
   var LVL = { 4: { step: 1500, minLen: 300 }, 5: { step: 6000, minLen: 1500 } };
   var GB = { s: 49.9, n: 59.0, w: -7.6, e: 1.8 };   // mainland GB, Orkney and the islands the 400/275 kV network reaches
   var HIGH = 100000;                                // above this the VIEW button offers "Back down"

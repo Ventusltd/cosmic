@@ -1,13 +1,17 @@
-/* Pilot MAP / SATELLITE / STREET ground modes, terrain relief and attribution (Pilot-200 W03, BASEMAP-46).
+/* Pilot MAP (CARTO dark, light) / SATELLITE ground modes, terrain relief and attribution (Pilot-200 W03, BASEMAP-46).
    Plain script, no libraries, no CDN. Builds only on the window.PILOT contract v1 (registerMode, setMode, hud,
    panel, credit, hash, ground, on/emit). Nothing is stored on disk; the tile cache is memory-bounded.
 
    Ground sources (exactly as the estate's GridAtlas gives them; no other hosts):
-   - MAP: CARTO dark_all raster, credit "© OpenStreetMap contributors · © CARTO"
-     (Ventusltd/gridatlas atlas/labs/lightning-grid/map-view.mjs, source 'carto-dark').
-   - STREET: OpenStreetMap standard tiles, credit "© OpenStreetMap contributors"
-     (Ventusltd/gridatlas ui/site/atlas-v9.mjs and release-manifest id 'openstreetmap-standard-tiles').
-     Polite use per the OSM tile policy: at most 2 requests in flight, zoom <= 16, browser cache only.
+   - MAP (dark, the Map default): CARTO dark_all raster, credit "© OpenStreetMap contributors · © CARTO", exactly as
+     GridAtlas draws it (Ventusltd/gridatlas@9d855697c18b00d1f5314476dc6e4814467992c8
+     atlas/labs/lightning-grid/map-view.mjs lines 28-31, source 'carto-dark'; file sha256
+     dbfa03f92f15db02496f25c57ebb3bd2a2f3db568ccc980f4522880608393d5e).
+   - LIGHT (Map, light, a comparison only; owner addenda 6 to 8): CARTO light_all raster on the same host, path
+     pattern and credit as the dark style, drawn dimmed by pilot-view.js under the always-dark chrome; the bare ground
+     beyond the tiles stays dark. GridAtlas itself uses no lighter CARTO style (checked at gridatlas@98b5004c: only
+     dark_all and the dark-matter GL style): this URL follows CARTO's own naming beside dark_all, not GridAtlas.
+   - The OpenStreetMap standard tiles (STREET) were removed (owner addendum 8: CARTO colours, as GridAtlas).
    - SAT: the core's built-in 'sat' ground (Esri World Imagery + AWS Terrain Tiles) with the core's credits.
    Terrain: the map mesh sits on PILOT.ground() (core's AWS Terrain Tiles); relief shading is computed from it. */
 (function () {
@@ -17,20 +21,20 @@
 
   // ---- S01: sources
   var SRC = {
-    map: { title: 'Map', label: 'MAP', url: 'https://basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png',
+    map: { title: 'Map, dark', label: 'MAP', url: 'https://basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png',
            credit: '© OpenStreetMap contributors · © CARTO', maxIn: 4, zmax: 18, bg: '#0e0e10',
            ref: 'gridatlas atlas/labs/lightning-grid/map-view.mjs (carto-dark)',
            links: [['OpenStreetMap copyright', 'https://www.openstreetmap.org/copyright'], ['CARTO attributions', 'https://carto.com/attributions']] },
-    street: { title: 'Street', label: 'STREET', url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-           credit: '© OpenStreetMap contributors', maxIn: 2, zmax: 16, bg: '#f2efe9',
-           ref: 'gridatlas ui/site/atlas-v9.mjs (openstreetmap-standard-tiles)',
-           links: [['OpenStreetMap copyright', 'https://www.openstreetmap.org/copyright']] }
+    light: { title: 'Map, light', label: 'LIGHT', url: 'https://basemaps.cartocdn.com/light_all/{z}/{x}/{y}.png',
+           credit: '© OpenStreetMap contributors · © CARTO', maxIn: 4, zmax: 18, bg: '#0b0e14',   // bare ground stays dark: GridAtlas map background (ventusv8.css .map-container)
+           ref: 'CARTO light_all beside gridatlas carto-dark (atlas/labs/lightning-grid/map-view.mjs); not in GridAtlas',
+           links: [['OpenStreetMap copyright', 'https://www.openstreetmap.org/copyright'], ['CARTO attributions', 'https://carto.com/attributions']] }
   };
   var SAT_INFO = { label: 'SAT', title: 'Satellite', credit: 'Imagery: Esri, Maxar, Earthstar Geographics',
                    ref: 'core pilot.js built-in (globalgrid2050 energy-transition-simulator overlay.html)',
                    links: [['Esri World Imagery', 'https://www.arcgis.com/home/item.html?id=10df2279f9684e4a9f6a7f08febac2a9']] };
   var TERRAIN = { credit: 'Terrain: AWS Terrain Tiles (open)', link: ['AWS Terrain Tiles (Registry of Open Data)', 'https://registry.opendata.aws/terrain-tiles/'] };
-  var ORDER = ['map', 'sat', 'street'];
+  var ORDER = ['map', 'sat', 'light'];   // light last: key M meets it after the views it had before
   var DEFAULT = 'sat';
 
   // ---- S02: slippy tile maths
@@ -174,7 +178,7 @@
       g.save();
       g.fillStyle = s.bg; g.fillRect(0, 0, v.w, v.h);
       var S = st(s);
-      if (PILOT.offline || S.dead) { drawGrid(g, v, name === 'street'); g.restore(); drawn = 0; return; }
+      if (PILOT.offline || S.dead) { drawGrid(g, v, false); g.restore(); drawn = 0; return; }
       var c = v.cam, phone = v.w < 600, z = zoomFor(c.agl, c.pitch, s.zmax), N = phone ? 4 : 6, R = phone ? 1 : 2;
       // look point: where the view axis meets the ground (bounded), so the sharp block sits where the eye is
       var down = Math.max(0.12, Math.sin(-c.pitch)), reach = Math.min(c.agl > 20000 ? c.agl * 1.5 : 4000, Math.max(0, c.agl) / down * 0.8);
@@ -238,7 +242,7 @@
     syncUI(); panelBody(); emitStatus();
   }
 
-  // ---- S11: MAP · SAT · STREET switch + S17 RELIEF toggle, in the top HUD row
+  // ---- S11: MAP · SAT · LIGHT switch + S17 RELIEF toggle, in the top HUD row
   var ui = null;
   function buildUI() {
     var html = '<div class="p-modes-bar" role="group" aria-label="Ground view">' + ORDER.map(function (n) {
@@ -329,7 +333,7 @@
     if (S.dead) return s.label + ' unavailable';
     // normal "MAP z14 · 3 loading" text is gone (DUPLICATES.md: the view control already shows the view); the line
     // speaks only when tiles are held, and keeps the STREET screening limit beside the view (review finding 3)
-    return [held ? s.label + ' tiles paused' : '', m === 'street' ? 'map tiles, not street-level photography' : ''].filter(Boolean).join(' · ');
+    return [held ? s.label + ' tiles paused' : '', ''].filter(Boolean).join(' · ');
   }
   PILOT.onFrame(function (dt, now) {
     if (now - statusT < 250) return; statusT = now;
@@ -362,7 +366,7 @@
     var h = PILOT.hash ? PILOT.hash('mode') : null, ls = null, rl = PILOT.hash ? PILOT.hash('relief') : null;
     try { ls = localStorage.getItem('pilot.mode'); if (rl == null && localStorage.getItem('pilot.relief') === '0') rl = '0'; } catch (e) {}
     if (rl === '0') shadeOn = false;
-    var want = ORDER.indexOf(h) >= 0 ? h : ORDER.indexOf(ls) >= 0 ? ls : DEFAULT;
+    var want = ORDER.indexOf(h) >= 0 ? h : ORDER.indexOf(ls) >= 0 && ls !== 'light' ? ls : DEFAULT;   // never opens on the light comparison (owner addendum 7)
     buildUI();
     choose(want, true);
     panelBody(true);   // the Credits panel exists from the start, so the command layer can list it (no tab: panelTabs decides)

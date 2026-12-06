@@ -1,0 +1,55 @@
+/* Pilot modules "highway" and "view" (HWY DARKSCADA / PYLON-52, folded by WP13 / SV-1): Grid Highway styling. GridAtlas SCADA palette (values from
+   Ventusltd/gridatlas@9d855697c18b00d1f5314476dc6e4814467992c8 atlas/releases/202608300453-atlas-v9/ventusv8.css,
+   sha256 1d4be1b676666192183e772562f8cb7ee91e0c6e2ee8919f5f9d6d257f59a8b4: #000 page (line 1), #0a0a0a header and
+   #333 border (line 4), #00ffff readouts (line 5), #0b0e14 map (line 9), #050505 panel and #444 border (line 11),
+   #66ccff key titles (line 19), 'Courier New' monospace). GridAtlas is the colour reference (owner addendum 7).
+   Highway styling only under html.p-highway-on; the always-dark rules below apply in every view. */
+html.p-highway-on, html.p-highway-on body { background: #000; }
+html.p-highway-on #pv { background: #0b0e14; }
+
+/* HUD strip: the same see-through glass, SCADA cyan monospace readouts */
+html.p-highway-on #hud .ro, html.p-highway-on #hud #h-tape { font-family: 'Courier New', ui-monospace, monospace; color: #00ffff; }
+html.p-highway-on #hud .rt { color: #66ccff; }
+
+/* the permanent honesty line under the HUD strip: thin, see-through, never takes taps */
+.p-highway-tag { margin: 2px auto 0; padding: 0 8px; max-width: 100%; box-sizing: border-box; text-align: center;
+  font: 600 10px/1.3 'Courier New', ui-monospace, monospace; letter-spacing: .3px; color: rgba(0, 255, 255, .82);
+  text-shadow: 0 0 3px #000, 0 0 6px #000; pointer-events: none; white-space: normal; text-wrap: balance; }   /* wraps on phones: never cut the words 'not live' */
+.p-highway-tag[hidden] { display: none; }
+
+/* SCADA readout in the HUD details (#hud-x status slot) */
+#hud-x .p-hud-status .p-hud-sub[data-key="highway"] { order: 0; }
+.p-highway-scada { font-family: 'Courier New', ui-monospace, monospace; color: #00ffff; background: rgba(5, 5, 5, .55);
+  border: 1px solid #444; border-radius: 6px; padding: 6px 8px; text-align: left; }
+.p-highway-h { margin: 0 0 4px; padding-bottom: 4px; border-bottom: 1px solid #222; font: 800 10px/1.2 -apple-system, system-ui, sans-serif;
+  letter-spacing: 2px; text-transform: uppercase; color: #fff; }
+.p-highway-dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; font-size: 12px; }
+.p-highway-dl > div { display: contents; }
+.p-highway-dl dt { color: #66ccff; font-weight: 700; font-size: 10px; letter-spacing: 1px; align-self: center; }
+.p-highway-dl dd { margin: 0; color: #00ffff; overflow-wrap: anywhere; }
+.p-highway-dl small { color: #7a9aa6; font-size: 10px; }
+.p-highway-sw { display: inline-block; width: 9px; height: 9px; margin-right: 5px; border-radius: 2px; vertical-align: -1px; box-shadow: 0 0 5px currentColor; }
+.p-highway-note { margin: 5px 0 0; font-size: 10px; line-height: 1.3; color: #9fb8c0; }
+
+/* VIEW: the one view control (pilot-view.js). Grid Highway | Satellite | Map, and under Map one row of Map styles
+   (Dark | Light | Street tiles); GridAtlas dock pill style, 44 px. */
+.p-view-row { display: flex; gap: 4px; margin: 0 0 4px; }
+.p-view-r { flex: 1 1 0; min-width: 0; min-height: 44px; padding: 0 4px; border: 1px solid #367078; border-radius: 6px; background: #081820ed; color: #e4f7f7;
+  font: 600 var(--ga-fs-chrome, 12px)/1.1 var(--ga-mono, ui-monospace, monospace); cursor: pointer; overflow-wrap: anywhere; }
+.p-view-r[aria-checked="true"] { background: #12404a; border-color: #9cdbff; color: #00ffff; }
+.p-view-r[aria-checked="true"]::after { content: ' \2022'; }
+.p-view-dark[hidden] { display: none; }
+.p-view-styles { margin-top: 2px; }
+.p-view-styles[hidden] { display: none; }
+.p-view-styles .p-view-r { min-height: 44px; font-size: 11px; }
+.p-view-dark[aria-checked="true"] .p-sheet-row-t { color: #00ffff; }
+.p-view-help { margin: 4px 0 0; }
+/* one view control only: the ground buttons of pilot-modes.js (MAP · SAT · STREET) give way to the row above; RELIEF stays */
+html.p-view-ready .p-modes-bar [data-p-mode] { display: none; }
+.p-view-r small { display: block; margin-top: 2px; font-size: 9px; font-weight: 400; color: #7a9aa6; letter-spacing: .3px; }
+
+/* Always dark (owner addendum 7 rule 2): no view or Map style turns the interface light. Under the Light comparison
+   the see-through chrome takes more of the GridAtlas panel colour, so it stays dark over light tiles. */
+html, body, #pv { background-color: #000; }
+html.p-view-light { --ga-glass: rgba(5, 5, 5, .62); --ga-glass-ctl: rgba(5, 5, 5, .66); --ga-glass-x: rgba(5, 5, 5, .7); --ga-glass-read: rgba(5, 5, 5, .86); }
+@media (prefers-reduced-motion: reduce) { .p-highway-tag, .p-highway-scada { transition: none; } }

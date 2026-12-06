@@ -113,7 +113,7 @@ const finite = h => (Number.isFinite(h) ? h : 0);
 
   // ---- S03 state
   var S = {
-    on: false, km: 2, ground: 'dim', fx: null,
+    on: false, km: 2, ground: 'dim', fx: null, mask: true, quiet: false,   // mask/quiet: set by the Grid Highway (pilot-highway.js)
     c: { lat: 0, lon: 0 }, R: 2000, lastState: null, near: null, nearT: 0, haloT: 0, focusT: 0,
     halos: { subs: [], ukpn: [], repd: [] }, gridOn: null, gridOnT: 0, msGround: 0, msGrid: 0, msMask: 0
   };
@@ -200,6 +200,7 @@ const finite = h => (Number.isFinite(h) ? h : 0);
     id: 'dark-ground', title: 'DARK GRID ground', order: 1, visible: false,
     draw: function (g, v) {
       var t0 = performance.now();
+      if (S.ground === 'none') return;   // Grid Highway over satellite: the ground is composed by pilot-horizon.js (view:compose)
       if (S.ground === 'wire') {
         g.fillStyle = '#020507'; g.fillRect(0, 0, v.w, v.h);
         var hz = P.layer && P.layer('horizon');
@@ -425,7 +426,7 @@ const finite = h => (Number.isFinite(h) ? h : 0);
     renderStatus();
   }
   function renderStatus() {
-    if (!S.on) { P.hud('status:dark', null); return; }
+    if (!S.on || S.quiet) { P.hud('status:dark', null); return; }
     var n = S.near, auto = S.R > S.km * 1000 + 1;
     var focus = 'Focus ' + S.km + ' km' + (auto ? ' (auto ' + fmtD(S.R) + ')' : '');
     var near = '—';
@@ -455,23 +456,27 @@ const finite = h => (Number.isFinite(h) ? h : 0);
     S.on = on;
     if (on) { LINE_KINDS.forEach(function (k) { if (ready[k]) ingest(k); }); if (P.camLL) { var c = P.camLL(); S.R = effR(c); S.c = focusCentre(c, S.R); } S.haloT = S.nearT = S.focusT = 0; }
     LAYERS.forEach(function (l) { l.visible = on; });
+    maskLayer.visible = on && S.mask;   // the Grid Highway turns the focus vignette off: never a tiny square
     if (P.setLayerVisible) P.setLayerVisible('dark-ground', on);   // core refreshes credits
     D.documentElement.classList.toggle('p-dark-on', on);
     if (!on) { S.near = null; lastFocus = null; }
     writeHash(); render(); emitState(true);
   }
   function setRadius(km) { if (RADII.indexOf(km) < 0) return; S.km = km; writeHash(); render(); emitState(true); }
-  function setGround(gm) { S.ground = gm === 'wire' ? 'wire' : 'dim'; wire.key = ''; writeHash(); render(); emitState(true); }
+  function setGround(gm) { S.ground = gm === 'wire' ? 'wire' : gm === 'none' ? 'none' : 'dim';   // 'none': glow only, the imagery shows (Grid Highway)
+    wire.key = ''; writeHash(); render(); emitState(true); }
   P.on('dark:set', function (d) {
     if (!d) return;
     if (d.km != null) setRadius(+d.km);
     if (d.ground) setGround(d.ground);
+    if (d.mask != null) { S.mask = !!d.mask; maskLayer.visible = S.on && S.mask; }
+    if (d.quiet != null) { S.quiet = !!d.quiet; renderStatus(); }
     if (d.on != null) set(!!d.on);
   });
   P.key('k', 'dark grid', function () { set(!S.on); }, { owner: 'dark', el: '.p-dark-btn' });
   // test hook (QA): numbers only, no internals to mutate
   P.on('dark:debug', function (q) {
-    if (q && typeof q.reply === 'function') q.reply({ on: S.on, km: S.km, R: S.R, ground: S.ground, c: S.c, near: S.near,
+    if (q && typeof q.reply === 'function') q.reply({ on: S.on, km: S.km, R: S.R, ground: S.ground, mask: S.mask, quiet: S.quiet, c: S.c, near: S.near,
       lines: Object.keys(LN).filter(function (k) { return LN[k] && LN[k].n; }).map(function (k) { return [k, LN[k].n]; }),
       halos: { subs: S.halos.subs.length, ukpn: S.halos.ukpn.length, repd: S.halos.repd.length },
       ms: { ground: +S.msGround.toFixed(2), grid: +S.msGrid.toFixed(2), mask: +S.msMask.toFixed(2) } });

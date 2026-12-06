@@ -37,7 +37,7 @@
     33: { H: 9, top: 11, span: 120, a: 600, w: 1.3 }
   };
   Object.keys(GEO).forEach(function (k) { var g = GEO[k]; g.sag = g.span * g.span / (8 * g.a); });
-  var COL = { 400: '#4080ff', 275: '#ff4d4d', 132: '#33e666', 66: '#ffab2e', 33: '#d9d9d9', u: '#6f7782' };   // u: voltage unknown, neutral grey (lead decision 7)
+  var COL = { 400: '#0054ff', 275: '#ff0000', 132: '#00cc00', 66: '#b200ff', 33: '#d9d9d9', u: '#6f7782' };   // u: voltage unknown, neutral grey (lead decision 7)
   // beacon column height (m) and core width (px) by class; scaled with height above ground so it stays visible
   var BEACON = { 400: { h: 260, w: 4.2 }, 275: { h: 200, w: 3.6 }, 132: { h: 130, w: 2.8 }, 66: { h: 80, w: 2.2 }, 33: { h: 45, w: 1.6 }, u: { h: 45, w: 1.2 } };
   // depth bands for line width: [max distance m, width factor]

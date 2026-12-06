@@ -25,7 +25,7 @@
   var esc = P.esc || function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); };
 
   var KV = [400, 275, 132, 66, 33];
-  var KV_COL = { 400: '#4080ff', 275: '#ff4d4d', 132: '#33e666', 66: '#ffab2e', 33: '#d9d9d9', u: '#8a93a3', ukpn: '#35e6bb' };
+  var KV_COL = { 400: '#0054ff', 275: '#ff0000', 132: '#00cc00', 66: '#b200ff', 33: '#d9d9d9', u: '#8a93a3', ukpn: '#35e6bb' };
   var RADII = [5, 10, 25];
   var LIMIT = 20, NAMED_MAX = 8, UKPN_N = 200, UKPN_DEFAULT_KM = 10, RKEY = 'p-subfind-recent';
   // Link receiver: GridAtlas on its own domain. The Pipeline News format names the old address (header); PILOT.data.gaLink

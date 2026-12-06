@@ -21,15 +21,15 @@
   var OSM_LINK = '<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap contributors</a>';
   // colours: 400/275/132 as pilot.js KV (from the owner's pylons-real.js); 66 kV and substations added here
   var K = {
-    '400': { file: 'grid_400kv.geojson', col: '#4080ff', n: 4106, mb: 1.47, title: '400 kV lines', line: true },
-    '275': { file: 'grid_275kv.geojson', col: '#ff4d4d', n: 2935, mb: 1.02, title: '275 kV lines', line: true },
-    '132': { file: 'grid_132kv.geojson', col: '#33e666', n: 6227, mb: 2.84, title: '132 kV lines', line: true },
-    '66': { file: 'grid_66kv.geojson', col: '#ffab2e', n: 1171, mb: 0.60, title: '66 kV lines', line: true },
+    '400': { file: 'grid_400kv.geojson', col: '#0054ff', n: 4106, mb: 1.47, title: '400 kV lines', line: true },
+    '275': { file: 'grid_275kv.geojson', col: '#ff0000', n: 2935, mb: 1.02, title: '275 kV lines', line: true },
+    '132': { file: 'grid_132kv.geojson', col: '#00cc00', n: 6227, mb: 2.84, title: '132 kV lines', line: true },
+    '66': { file: 'grid_66kv.geojson', col: '#b200ff', n: 1171, mb: 0.60, title: '66 kV lines', line: true },
     subs: { file: 'grid_substations.geojson', col: '#f2f2f2', n: 5800, mb: 1.19, title: 'Substations 33 kV+', line: false }
   };
   var ORDER = ['400', '275', '132', '66', 'subs'];
   var CLS = [400, 275, 132, 66, 33];
-  var CLS_COL = { 400: '#4080ff', 275: '#ff4d4d', 132: '#33e666', 66: '#ffab2e', 33: '#d9d9d9' };
+  var CLS_COL = { 400: '#0054ff', 275: '#ff0000', 132: '#00cc00', 66: '#b200ff', 33: '#d9d9d9' };
   var UNK_COL = '#6f7782';  // LINES3D (lead decision 7): voltage not mapped draws neutral grey, never the 33 kV class
   var CELL = 10;            // index cells of 0.1 degree
   var COARSE_M = 450;       // vertex spacing kept at high LOD
