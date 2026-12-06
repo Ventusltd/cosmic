@@ -381,11 +381,12 @@ export class Page {
     }
     throw new Error(`headless: the promise did not settle in ${frames} frames (${(frames * FRAME_MS / 1000).toFixed(1)} s of page time). ${this.state()}`);
   }
-  /** Run frames until cond (function or expression, evaluated in the page) is truthy. Returns the frames it took. */
-  until(cond, { frames = 1800, what = '' } = {}) {
+  /** Run frames until cond (function or expression, evaluated in the page) is truthy. Returns the frames it took.
+      idle: ms of page time to let pass between frames with nothing drawn (waiting for a load is then cheap). */
+  until(cond, { frames = 1800, what = '', idle = 0 } = {}) {
     const src = '!!' + this._src(cond) + '()';
-    for (let i = 0; i <= frames; i++) { if (this._run(src)) return i; this._frame(); }
-    throw new Error(`headless: not true after ${frames} frames (${(frames * FRAME_MS / 1000).toFixed(1)} s of page time): ${what || String(cond)}. ${this.state()}`);
+    for (let i = 0; i <= frames; i++) { if (this._run(src)) return i; if (idle > 0) this.sleep(idle); this._frame(); }
+    throw new Error(`headless: not true after ${frames} frames (${(this.now / 1000).toFixed(1)} s of page time): ${what || String(cond)}. ${this.state()}`);
   }
   state() {
     let dbg = ''; try { dbg = this._run('window.PILOT && PILOT.debug ? JSON.stringify(PILOT.debug()) : "no PILOT"'); } catch (e) { dbg = 'debug threw: ' + e.message; }
