@@ -10,7 +10,7 @@
    Modules (theme/pilot-<name>.js) draw through PILOT.addLayer, steer through PILOT.flyTo and talk through PILOT.on/emit.
 
    Licence: Apache-2.0 for this file, with the grants noted per item (see theme/LICENSE-MANIFEST.md). Reused from the owner's own code (Ventus Ltd):
-   - lattice(), attach(), KV and the vertex/infill tower rules. Originally CERN-OHL-S-2.0 (Ventusltd/globalgrid2050@9a12d0e24526a90dc1c75ac7d372c95e58d0c8ad energy-transition-simulator/202610290235/mod/pylons-real.js). Ventus Ltd additionally licenses this material under Apache-2.0 to the extent it holds the rights, effective 2026-12-05. Third-party material is excluded.
+   - lattice(), attach(), KV (the vertex/infill tower rules that came with them are no longer used). Originally CERN-OHL-S-2.0 (Ventusltd/globalgrid2050@9a12d0e24526a90dc1c75ac7d372c95e58d0c8ad energy-transition-simulator/202610290235/mod/pylons-real.js). Ventus Ltd additionally licenses this material under Apache-2.0 to the extent it holds the rights, effective 2026-12-05. Third-party material is excluded.
      The text came via Ventusltd/kuiper-belt@2b2d48dac5d132a2be9f127c430af5837c12e8c9 see-through/202610050356/model.js:150-167
      (Apache-2.0; the crossarm callback at lines 55-57 here equals model.js:163-165). Adapted to this renderer; tower
      shapes and sag are ESTIMATED by voltage class there and here. Owner addendum 5 (2026-12-06 15:45): no tower is drawn
@@ -467,7 +467,7 @@
       var k = D.createElement('code'); k.textContent = f.key;
       li.appendChild(a); li.appendChild(k); ul.appendChild(li);
     });
-    $('c-ctx').textContent = (P.lines || []).length + ' grid line runs and ' + (P.subs || []).length + ' substations within 6 km (OpenStreetMap, ODbL). Towers: assumed at mapped vertices, infill and shape estimated.';
+    $('c-ctx').textContent = (P.lines || []).length + ' grid line runs and ' + (P.subs || []).length + ' substations within 6 km (OpenStreetMap, ODbL). Tower markers only at the mapped points of sections tagged as overhead lines; none assumed.';
   }
   function showCard(o, internal) {
     var el = $('card');
@@ -899,17 +899,19 @@
     if (!sv || !(k in sv)) return k === '400' || k === '275' || k === 'subs';
     return !!sv[k];
   }
+  // Owner addendum 17: where the grid module holds GridAtlas's complete file for a voltage, that is drawn, not this extract.
+  function gridHas(k) { var gl = PILOT.layer('grid'), api = gl && gl._api; return !!(api && (k === 'subs' ? api.subs && api.subs() : api.lines && api.lines(k))); }
   function drawPlaces(g, v, now) {
     var high = v.lod >= 3, onK = { subs: gridOn('subs') };   // from high up the grid module draws the network
     routes.forEach(function (rt) {   // one clean route per voltage colour, at ground level; nothing above it
       if (high) return;
-      if (!(rt.kv in onK)) onK[rt.kv] = gridOn(rt.kv);
-      if (!onK[rt.kv]) return;
+      if (!(rt.kv in onK)) onK[rt.kv] = gridOn(rt.kv) && !gridHas(rt.kv);
+      if (!onK[rt.kv]) return;   // off in GRID, or the grid module already draws GridAtlas's complete data for this voltage
       cx.strokeStyle = KV[rt.kv].col; cx.globalAlpha = .85; cx.lineWidth = 2; cx.beginPath();
       for (var i = 1; i < rt.pts.length; i++) line3(rt.pts[i - 1], rt.pts[i]);
       cx.stroke(); cx.globalAlpha = 1;
     });
-    if (!onK.subs) return;
+    if (!onK.subs || gridHas('subs')) return;
     subs.forEach(function (s) {
       var gz = ground(s.p[0], s.p[1]), sz = 30;
       cx.strokeStyle = '#ffae00'; cx.lineWidth = 1.5; cx.beginPath();

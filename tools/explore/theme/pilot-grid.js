@@ -95,7 +95,7 @@
       parts.forEach(function (c) {
         if (!c || c.length < 2) return;
         var L = { name: pr.name || '', op: pr.operator || '', v: pr.voltage || '', kind: kind, s: at, n: c.length, cs: cll.length / 2, cn: 0,
-                  pl: P.lines3d ? P.lines3d.classify(kind, pr, fi, fs.length, release) : 0 };   // LINES3D: place (0 not recorded, 1 overhead, 2 cable) | source << 2
+                  pl: P.lines3d ? P.lines3d.classify(kind, pr, fi, fs.length, release) : 0 };   // LINES3D: place | source << 2 | seen << 4 | nodes 64 (PILOT.seen)
         var li = lines.length; lines.push(L);
         for (var i = 0; i < c.length; i++) {
           ll[at * 2] = c[i][1]; ll[at * 2 + 1] = c[i][0];
@@ -123,31 +123,42 @@
     var place = new Uint8Array(lines.length); lines.forEach(function (L, li) { place[li] = L.pl; });
     LN[kind] = { lines: lines, ll: ll, ok: segOK, owner: owner, cowner: cowner, place: place, fine: fine,
                  cll: new Float32Array(cll), cok: cOK, coarse: coarse, stamp: new Uint32Array(at), cstamp: new Uint32Array(cll.length / 2) };
+    attachLines();
     return lines.length;
   }
 
   // ---- S05 pack substations
   function packSubs(gj) {
+    var subsRelease = base().indexOf(REL) >= 0 && !/[?&]ga=/.test(location.search);
     var fs = ((gj && gj.features) || []).filter(function (f) { return f.geometry && f.geometry.type === 'Point'; }), n = fs.length;
-    var S = { n: n, lat: new Float64Array(n), lon: new Float64Array(n), cls: new Uint16Array(n), unk: new Uint8Array(n), name: [], op: [], volt: [], named: new Uint8Array(n), idx: new Map() };
+    var S = { n: n, lat: new Float64Array(n), lon: new Float64Array(n), cls: new Uint16Array(n), unk: new Uint8Array(n), seen: new Uint8Array(n), name: [], op: [], volt: [], named: new Uint8Array(n), idx: new Map() };
     fs.forEach(function (f, i) {
       var c = f.geometry.coordinates, pr = f.properties || {}, vs = voltages(pr.voltage);
       S.lat[i] = c[1]; S.lon[i] = c[0];
       S.cls[i] = vs.length ? clsOf(Math.max.apply(null, vs)) : 33;   // no voltage: ranked with the lowest class for level of detail only
       S.unk[i] = vs.length ? 0 : 1;                                  // ...but drawn, carded and reported as "voltage unknown"
+      S.seen[i] = P.lines3d ? P.lines3d.subCode(i, n, subsRelease, pr) : 0;   // PILOT.seen: 0 not recorded, 1 seen, 2 hidden
       S.named[i] = pr.name ? 1 : 0;
       S.name.push(pr.name || 'Substation (unnamed in OSM)'); S.op.push(pr.operator || ''); S.volt.push(pr.voltage || '');
       addCell(S.idx, ckey(c[1], c[0]), i);
     });
     S.lname = S.name.map(function (s, i) { return S.named[i] ? s.toLowerCase() : ''; });
     S.lop = S.op.map(function (s) { return s.toLowerCase(); });
-    SB = S; return n;
+    SB = S;
+    if (P.lines3d && P.lines3d.attachSubs) P.lines3d.attachSubs({ code: function (i) { return SB && i < SB.n ? SB.seen[i] : 0; },
+      near: function (la, lo) { var r = endSub(la, lo); return r && r.d <= 100 ? r.i : -1; } });
+    return n;
   }
 
   // ---- S03 lazy loader
+  // A failed file is not asked for again at once (T1: it was re-requested ~3 times a second, which can shut the pinned
+  // fallback host by its rate limit): wait 2, 4, 8 ... up to 60 s between automatic attempts. A Retry (the panel or
+  // the core data:retry) or the browser coming back online asks at once.
+  function backoffMs(n) { return Math.min(60000, 1000 * Math.pow(2, Math.max(1, n))); }
   function load(kind, retry) {
     var s = st[kind];
     if (s.p && !retry) return s.p;
+    if (!retry && s.state === 'failed' && Date.now() < (s.until || 0)) return s.fp;
     if (P.offline) { s.state = 'offline'; renderToggles(); return Promise.reject(new Error('offline')); }
     s.state = 'loading'; s.err = ''; renderToggles();
     // retry bypasses the in-page memo only; no cache-busting query, so a saved offline pack (sw.js, exact URL) still answers
@@ -155,12 +166,14 @@
     var t0 = performance.now();
     s.p = P.data.fetchJSON(url, { cache: !retry, timeout: 30000 }).then(function (gj) {
       s.count = kind === 'subs' ? packSubs(gj) : packLines(kind, gj);
-      s.state = 'ready'; s.ms = Math.round(performance.now() - t0);
+      s.state = 'ready'; s.ms = Math.round(performance.now() - t0); s.fails = 0; s.until = 0; s.fp = null;
       renderToggles(); refreshFind(); P.emit('grid:ready', { kind: kind, count: s.count });
       if (TEST) console.log('[grid] ' + kind + ' ' + s.count + ' features in ' + s.ms + ' ms');
       return s.count;
     }, function (e) {
-      s.state = 'failed'; s.err = (e && e.message) || 'failed'; s.p = null; renderToggles();
+      s.state = 'failed'; s.err = (e && e.message) || 'failed'; s.p = null;
+      s.fails = (s.fails || 0) + 1; s.until = Date.now() + backoffMs(s.fails);
+      s.fp = Promise.reject(e); s.fp.catch(function () {}); renderToggles();
       P.note('Could not load ' + K[kind].title + ' (offline?). Try again from the Grid panel.', 5000);
       throw e;
     });
@@ -204,7 +217,7 @@
         var L3 = P.lines3d && P.lines3d.active() ? P.lines3d : null;
         if (L3) {
           var own = useCoarse ? Lk.cowner : Lk.owner, plc = Lk.place;
-          L3.strokeKind(g, v, k, segs, ll, function (s) { return plc[own[s]]; }, K[k].col, function (x1, y1, x2, y2, s) { pts.push(x1, y1, x2, y2, s); }, now);
+          L3.strokeKind(g, v, k, segs, ll, useCoarse ? function (s) { return plc[own[s]] & ~64; } : function (s) { return plc[own[s]]; }, K[k].col, function (x1, y1, x2, y2, s) { pts.push(x1, y1, x2, y2, s); }, now);   // coarse points are not source nodes: no tower markers
         } else {
         // dark casing for contrast on imagery, then the voltage colour
         g.beginPath();
@@ -257,7 +270,7 @@
         for (var i = 0; i < a.length; i++) {
           var s = a[i]; if (S.cls[s] < minC) continue;
           var p = v.project(S.lat[s], S.lon[s], null); if (!p || p.x < -20 || p.y < -20 || p.x > v.w + 20 || p.y > v.h + 20) continue;
-          dr.push({ i: s, x: p.x, y: p.y, d: p.d, c: S.cls[s], u: S.unk[s], la: S.lat[s], lo: S.lon[s] });   // c/u/la/lo: LINES3D beacons (u = voltage unknown)
+          dr.push({ i: s, x: p.x, y: p.y, d: p.d, c: S.cls[s], u: S.unk[s], seen: S.seen[s], la: S.lat[s], lo: S.lon[s] });   // c/u/la/lo: LINES3D beacons (u = voltage unknown)
         }
       });
       var nMax = P.budget ? P.budget.caps(v).nodes : 3000;   // PERF: node markers by level of detail
@@ -306,6 +319,8 @@
       title: S.name[i], lat: S.lat[i], lon: S.lon[i], id: 'grid-sub-' + i, cap: u ? 'SUBSTATION · VOLTAGE UNKNOWN' : 'SUBSTATION ' + c + ' kV CLASS',
       html: '<div class="p-grid-card"><p><b>' + esc(kvText(S.volt[i])) + '</b>' + (S.op[i] ? ' · ' + esc(S.op[i]) : ' · operator not mapped') + '</p>' +
         '<p class="p-grid-dim">' + S.lat[i].toFixed(5) + ', ' + S.lon[i].toFixed(5) + '</p>' +
+        '<p class="p-grid-dim" data-p-seen="' + ['not recorded', 'seen', 'hidden'][S.seen[i] & 3] + '">Seen from above: ' + ['not recorded', 'seen', 'hidden'][S.seen[i] & 3] +
+        ' (from OpenStreetMap tags and the mapped lines that arrive, not from imagery).</p>' +
         flyBtn(S.lat[i], S.lon[i], S.name[i], c) + srcLine('subs') + '</div>'
     };
   }
@@ -514,6 +529,21 @@
     }, function (e) { d.reply([], { loaded: false, state: 'error', error: String(e && e.message || e) }); });
   });
 
+  // ---- seen sections for the pylon module (N4, pilot-pylons.js): for each section PILOT.seen calls 'seen' whose drawn
+  // points are the source way's own nodes, its voltage and its mapped points. Points, not towers: a vertex is a line point.
+  function seenPoints(kind, box) {
+    var Lk = LN[kind], out = []; if (!Lk || !P.lines3d) return out;
+    Lk.lines.forEach(function (L, li) {
+      if (!P.lines3d.towerOK(L.pl)) return;
+      var pts = Lk.ll.subarray(L.s * 2, (L.s + L.n) * 2);
+      if (box) { var hit = false; for (var i = 0; i < pts.length && !hit; i += 2) hit = pts[i] >= box.s && pts[i] <= box.n && pts[i + 1] >= box.w && pts[i + 1] <= box.e; if (!hit) return; }
+      out.push({ id: 'grid-' + kind + '-' + li, kind: kind, kv: +kind, name: L.name, seen: 'seen', pts: pts });
+    });
+    return out;
+  }
+  // pilot-lines3d.js loads after this module, so attach once data is packed (packLines calls this)
+  function attachLines() { if (P.lines3d && P.lines3d.attachLines) P.lines3d.attachLines({ seenPoints: seenPoints, on: function (k) { return !!on[k]; } }); }
+
   // ---- wire up
   P.addLayer(lineLayer); P.addLayer(subLayer);
   body = P.panel('grid', panelHtml(), { title: 'Grid', icon: 'kV' });
@@ -527,7 +557,9 @@
   }
   if (P.ready) P.ready(start); else start();
   // DATA-1: the core 'all hosts failed' message has one Retry; it reloads every switched-on layer that failed
-  if (P.on) P.on('data:retry', function () { if (P.offline) return; ORDER.forEach(function (k) { if (on[k] && st[k].state === 'failed') load(k, true).catch(function () {}); }); });
+  function retryFailed() { if (P.offline) return; ORDER.forEach(function (k) { if (on[k] && st[k].state === 'failed') load(k, true).catch(function () {}); }); }
+  if (P.on) P.on('data:retry', retryFailed);
+  W.addEventListener('online', retryFailed);   // the network came back: ask once, at once
   // test hooks (on the layer objects, not globals)
   lineLayer._api = { src: src, load: load, nearest: nearest, findSubs: findSubs, findLines: findLines, jumpLine: jumpLine, setOn: setOn, state: st, on: on,
                      subs: function () { return SB; }, lines: function (k) { return LN[k]; }, endSub: endSub, lineCard: lineCard, subCard: subCard, kvText: kvText };
