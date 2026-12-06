@@ -373,6 +373,7 @@
     fb.textContent = l ? 'FAST ' + l : 'FAST'; fb.setAttribute('aria-pressed', l || boost ? 'true' : 'false'); fb.setAttribute('data-level', l);
     PILOT.emit('fast', { level: l });
   }
+  if (PILOT.event) PILOT.event('boost', { owner: 'core', kind: 'fact', payload: '{on}' });   // declared where the core keeps a list of its events (B08)
   function setBoost(on) {
     on = !!on; if (on === boost) return boost;
     boost = on; fb.setAttribute('aria-pressed', on || fast ? 'true' : 'false');
