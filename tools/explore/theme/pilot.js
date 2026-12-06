@@ -92,7 +92,7 @@
   var tiles = {}, nTiles = 0, dems = {}, satOK = false, demOK = false, satTried = false;
   var towers = [], routes = [], subs = [], target = null;   // towers: mapped towers only (none in places.json); routes: flat lines            // target: { lat, lon, label } beacon of the last flyTo
   var lat0 = 0, lon0 = 0, kx = 111320, originVer = 0;
-  var FASTV = [140, 400, 1000, 2500], fast = 0, cruise = 0, settle = false, timeScale = 1;
+  var FASTV = [140, 400, 1000, 2500], fast = 0, boost = false, cruise = 0, settle = false, timeScale = 1;
   // ZOOMOUT (APOGEE-71): climb to ~1000 km to see the whole GB transmission network; zoomT = height above ground the
   // camera eases to (log scale: pinch, Ctrl+wheel, -/= keys); hiK widens the view a little near the top.
   var MAXALT = 1000000, zoomT = null, hiK = 1;
@@ -358,21 +358,37 @@
   PILOT.setSpeed = function (mps) { cancelFlight('cancelled'); cruise = clamp(+mps || 0, 0, FASTV[fast]); };
   Object.defineProperty(PILOT, '_timeScale', { get: function () { return timeScale; }, set: function (v) { timeScale = clamp(+v || 1, 0.1, 50); } });
 
-  // ---- FAST MODE (W01-S07..S10)
+  // ---- FAST (W01-S07..S10). Owner addendum 19: FAST is hold to boost. It never latches, and nothing flies or climbs by
+  // itself: while FAST is held (the button, Enter on it, or the F key) the stick's top speed is higher (LAW.cap below);
+  // let go and it is the plain law again. The levels stay as an API for modules and tests (contract section 4): a level
+  // only raises what PILOT.setSpeed may ask for; it no longer starts a cruise of its own.
   var fb = D.createElement('button');
   fb.type = 'button'; fb.id = 'p-fast'; fb.className = 'pbtn'; fb.textContent = 'FAST'; fb.setAttribute('aria-pressed', 'false');
-  fb.setAttribute('aria-label', 'Fast mode: tap to step up the speed level (off, 1, 2, 3)');
+  fb.setAttribute('aria-label', 'Fast: hold while you fly to go faster, let go for normal speed');
   D.body.appendChild(fb);
   function setFast(l) {
     l = clamp(Math.round(+l || 0), 0, 3); fast = l;
-    if (l > 0) { cancelFlight('cancelled'); cruise = FASTV[l]; settle = false; }
+    if (l > 0) { cancelFlight('cancelled'); settle = false; }
     else { cruise = Math.min(cruise, 60); if (camLL().agl > 1500) settle = true; }
-    fb.textContent = l ? 'FAST ' + l : 'FAST'; fb.setAttribute('aria-pressed', l ? 'true' : 'false'); fb.setAttribute('data-level', l);
+    fb.textContent = l ? 'FAST ' + l : 'FAST'; fb.setAttribute('aria-pressed', l || boost ? 'true' : 'false'); fb.setAttribute('data-level', l);
     PILOT.emit('fast', { level: l });
   }
-  fb.addEventListener('click', function () { setFast((fast + 1) % 4); });
+  function setBoost(on) {
+    on = !!on; if (on === boost) return boost;
+    boost = on; fb.setAttribute('aria-pressed', on || fast ? 'true' : 'false');
+    PILOT.emit('boost', { on: on });
+    return boost;
+  }
+  fb.addEventListener('pointerdown', function (e) { if (e.button > 0) return; try { fb.setPointerCapture(e.pointerId); } catch (x) {} setBoost(true); });
+  ['pointerup', 'pointercancel', 'lostpointercapture', 'blur'].forEach(function (n) { fb.addEventListener(n, function () { setBoost(false); }); });
+  fb.addEventListener('keydown', function (e) { if (e.key === 'Enter' && !e.repeat) setBoost(true); });
+  fb.addEventListener('keyup', function (e) { if (e.key === 'Enter') setBoost(false); });
+  fb.addEventListener('click', function (e) { e.preventDefault(); });   // a tap switches nothing on: FAST is held
+  fb.addEventListener('contextmenu', function (e) { e.preventDefault(); });   // a long press on a phone opens no menu
+  W.addEventListener('blur', function () { setBoost(false); });
   PILOT.setFast = setFast;
   PILOT.fast = function () { return fast; };
+  PILOT.boost = function (on) { return on == null ? boost : setBoost(on); };
 
   // ---- HUD + card
   var HDG = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
@@ -391,8 +407,9 @@
     $('h-alt').textContent = gk ? Math.round(c.agl) + ' m' : '~' + Math.round(cam.z) + ' m';
     $('h-alt').title = gk ? 'Height above ground' : 'Terrain not loaded: height above sea level, ground unknown';
     $('h-gnd').textContent = gk ? Math.round(cam.z - c.agl) + ' m AMSL · you ' + Math.round(cam.z) + ' m AMSL' : 'unknown (terrain not loaded)';
-    $('h-spd').textContent = Math.round(cam.speed * 3.6) + ' km/h';
-    $('h-spd').setAttribute('data-fast', fast ? String(fast) : '');   // FAST shows as colour here; the level is on #p-fast
+    var hov = !flight && !steerFn && !cruise && !input.thr && !input.lift && zoomT == null && !settle && Math.abs(cam.speed) < 0.05;
+    $('h-spd').textContent = hov ? 'HOVER' : Math.round(cam.speed * 3.6) + ' km/h';   // release means hover, and the strip says so (addendum 19)
+    $('h-spd').setAttribute('data-fast', fast ? String(fast) : boost ? '1' : '');   // FAST shows as colour here; the level is on #p-fast
     $('h-pos').textContent = c.lat.toFixed(5) + ', ' + c.lon.toFixed(5);
     $('h-near').textContent = n ? n.n + ' · ' + fmtD(n.d) : '—';
     var tape = $('h-tape'), s = '';
@@ -954,6 +971,57 @@
     flushLabels(view, now);
   }
 
+  // ======== speed law (N1; owner addenda 9, 19 and 20). Pure: test_pilot_law.mjs runs this block exactly as shipped ========
+  // The thumb is the velocity (the owner's site world, views.mjs:19-34): speed = top speed at this height x curve(stick).
+  // Let go and the target is zero. Built for the survey window of addendum 20 first (about 10 km on a side):
+  //   stick alone     a quarter of the height per second (233 m: 58 m/s, 210 km/h, a helicopter's), never over V_MAX
+  //                   (the window takes 40 s); near the ground the top speed is V_MIN, FAST or not;
+  //   FAST held       twice that, and always under the FAST floor of the core (2.5 s of travel, FLOOR_V and FLOOR_K), so
+  //                   no speed the stick can reach lifts the aircraft (the window never takes under 20 s);
+  //   above 5 km      K_FAR of the height per second: the ground in view still takes a minute to cross, and the
+  //                   whole-country view stays pannable for the cost of one Math.max;
+  //   reduced motion  REDUCED_K of the plain law, no boost.
+  // The stick's own dead zone and soft square are in pilot-stick.js. frac() adds the fine zone: a fifth of the travel is
+  // about 3 percent of the top speed (walking pace at 180 m), half the travel about a fifth, the rim all of it. A thumb
+  // pushed sideways turns on the spot (TURN_LOCK). Pulling back is the brake: the core never flies backwards.
+  /*LAW:BEGIN*/
+  var LAW = (function () {
+    var L = { WINDOW_M: 10000, K: 0.25, V_MIN: 10, V_MAX: 250, K_FAR: 0.05, BOOST: 2, FLOOR_V: 160, FLOOR_K: 0.38, H_MIN: 15,
+              CURVE: 1.5, TURN_LOCK: 0.25, TAU_UP: 0.4, TAU_DOWN: 0.25, STOP_S: 0.8, REDUCED_K: 0.6 };
+    // top speed in m/s at a height above ground in m
+    L.cap = function (agl, boost, reduced) {
+      var h = Math.max(L.H_MIN, +agl || 0), v = Math.max(Math.min(L.K * h, L.V_MAX), L.K_FAR * h);
+      if (reduced) return Math.max(L.V_MIN, v) * L.REDUCED_K;
+      if (boost) v = Math.min(L.BOOST * v, Math.max(L.FLOOR_V, L.FLOOR_K * h));
+      return Math.max(L.V_MIN, v);
+    };
+    // share of the top speed for a stick position; thr and yaw are -1..1
+    L.frac = function (thr, yaw) {
+      var t = Math.abs(+thr || 0) - L.TURN_LOCK * Math.abs(+yaw || 0);
+      return thr > 0 && t > 0 ? Math.pow(Math.min(1, t), L.CURVE) : 0;
+    };
+    L.target = function (agl, thr, yaw, boost, reduced) { return L.cap(agl, boost, reduced) * L.frac(thr, yaw); };
+    // one frame towards the target. The rate never falls under top / STOP_S, so the speed lands: from any speed the
+    // stick can reach, a hover in under a second at every height.
+    L.slew = function (v, target, top, dt) {
+      var d = target - v, tau = Math.abs(target) > Math.abs(v) ? L.TAU_UP : L.TAU_DOWN;
+      var a = Math.max(Math.abs(d) / tau, top / L.STOP_S) * Math.max(0, +dt || 0);
+      return Math.abs(d) <= a ? target : v + (d > 0 ? a : -a);
+    };
+    // the user's speed for this frame: s = { speed, cruise }, i = { thr, yaw, agl, boost, reduced, steer, dt }.
+    // Returns true when it set the speed; false leaves a module's cruise (PILOT.setSpeed, a steer, the wheel) to the core.
+    L.step = function (s, i) {
+      var top = L.cap(i.agl, false, i.reduced);
+      if (i.thr) { s.cruise = 0; s.speed = L.slew(s.speed, L.target(i.agl, i.thr, i.yaw, i.boost, i.reduced), top, i.dt); return true; }
+      if (!s.cruise && !i.steer) { s.speed = L.slew(s.speed, 0, top, i.dt); return true; }
+      return false;
+    };
+    return L;
+  })();
+  /*LAW:END*/
+  PILOT.law = LAW;
+  var flyS = { speed: 0, cruise: 0 }, flyI = { thr: 0, yaw: 0, agl: 0, boost: false, reduced: REDUCED, steer: false, dt: 0 };   // reused every frame: no garbage
+
   // ---- frame loop
   function frame(now) {
     var raw = Math.min(0.1, Math.max(0, (now - last) / 1000)); last = now; frameNo++;
@@ -963,12 +1031,11 @@
     if (flight) flyStep(raw * timeScale);
     else {
       if (steerFn) steerStep(dt);
-      var vmax = steerFn ? FASTV[3] : FASTV[fast];
-      if (agl0 > 5000) vmax = Math.max(vmax, agl0 * 0.5);   // ZOOMOUT: the ground keeps moving at a readable rate high up
       cam.yaw += input.yaw * dt * 0.9;
       cam.pitch = clamp(cam.pitch + input.pitch * dt * 0.7, -1.45, 0.3);
-      if (input.thr) { cam.speed = clamp(cam.speed + input.thr * dt * Math.max(30, vmax * 0.25), 0, vmax); cruise = cam.speed; }
-      else {   // eased speed change: capped acceleration, exponential settle, and a small linear term so it lands
+      flyS.speed = cam.speed; flyS.cruise = cruise; flyI.thr = input.thr; flyI.yaw = input.yaw; flyI.agl = agl0; flyI.boost = boost; flyI.steer = !!steerFn; flyI.dt = dt;
+      if (LAW.step(flyS, flyI)) { cam.speed = flyS.speed; cruise = flyS.cruise; }   // stick or keys: the speed law; nothing held and nothing commanded: stop and hover
+      else {   // a module's cruise (PILOT.setSpeed, a steer, the wheel): capped acceleration, exponential settle, and a small linear term so it lands
         var df = cruise - cam.speed, dv = df * Math.min(1, dt * (fast || cam.speed > 150 ? 1.1 : 1.5)), amax = 600 * dt;
         if (Math.abs(dv) < 80 * dt) dv = clamp(df, -80 * dt, 80 * dt);
         cam.speed += clamp(dv, -amax * 1.5, amax); }
@@ -1104,7 +1171,7 @@
   PILOT.keyHint('drag to look'); PILOT.keyHint('wheel speed');
   PILOT.key(['n', ']'], 'next place', function () { D.body.classList.remove('p-card-off'); flyToPlace(idx + 1); }, { caps: 'N or ]', el: '#b-next', owner: 'core' });
   PILOT.key(['p', '['], 'previous place', function () { D.body.classList.remove('p-card-off'); flyToPlace(idx - 1); }, { caps: 'P or [', el: '#b-prev', owner: 'core' });
-  PILOT.key('f', 'fast mode (Shift+F off)', function (e) { setFast(e.shiftKey ? 0 : (fast + 1) % 4); }, { el: '#p-fast', owner: 'core' });
+  PILOT.key('f', 'fast (hold)', function (on) { setBoost(on); }, { hold: true, el: '#p-fast', owner: 'core' });
   PILOT.key('h', 'card', function () { PILOT.tour.card(); }, { el: '#b-card', owner: 'core' });
   PILOT.key('i', 'flight details', function () { flipHudX(); }, { el: '#b-hudx', owner: 'core' });
   // Esc is one binding; steps that belong to a module (the command sheet going back to its home view, say) join it
@@ -1166,7 +1233,7 @@
   cv.addEventListener('pointercancel', function () { down = null; });
   cv.addEventListener('wheel', function (e) {
     if (e.ctrlKey || e.metaKey) { zoomBy(Math.exp(clamp(e.deltaY, -120, 120) * 0.012)); e.preventDefault(); return; }   // ZOOMOUT: pinch / Ctrl+wheel = height
-    var vm = Math.max(FASTV[fast], (cam.z - ground(cam.x, cam.y)) * 0.5);
+    var vm = fast ? FASTV[fast] : LAW.cap(cam.z - ground(cam.x, cam.y), false, REDUCED);   // the same top speed as the stick
     cam.speed = cruise = clamp(cam.speed - e.deltaY * 0.05 * Math.max(1, vm / 140), 0, vm); userTook(); e.preventDefault(); }, { passive: false });
   // ---- ZOOMOUT (APOGEE-71): height zoom. zoomBy(f) multiplies the target height above ground (f > 1 climbs);
   // pushing past ~400 km asks for the whole network (PILOT.overview, from pilot-zoomout.js) once per gesture.
