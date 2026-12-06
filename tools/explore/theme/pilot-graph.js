@@ -20,7 +20,11 @@
      path(a, b, o)         shortest route by mapped line length: {ids, nodes, coords:[[lat,lon]...], km, hops, kv:[...]}
                            or null (graph.why says why). a/b: node id, node record or {lat, lon} (snapped to the
                            nearest graph node). o.kv: use only edges of at least this class (e.g. 275).
-     find(q, n)            nodes whose name contains q (case-insensitive), named nodes first
+     find(q, n)            nodes whose name contains q (case-insensitive), named nodes first; all 5,800 after the join
+     nidFor(lat, lon, name) contract id of the GridAtlas substation at that point (within 1 m; name breaks ties), or
+     nidFor(row)           by row.ix (GridAtlas feature index, as pilot-subfind.js rows carry); null until the full list
+                           is joined (status.all 'ready'), and null when no or several substations match (never a guess)
+     coverage()            {substations, connected, unconnected, all}: counts are null while unknown, never 0
      stats, caveat, credit, src, ready, why
    }
    Data: theme/pilot-graph.json (served as pilot/graph.json), DERIVED by /tmp/vk/hwy/GRAPH/build_graph.py from the
@@ -38,6 +42,9 @@
   var URL_GRAPH = 'graph.json';
   var REL = 'atlas/releases/202608300453-atlas-v9/data/', SUBS_FILE = 'grid_substations.geojson';
   var CAVEAT = 'Illustrative network model from public map data; not live; not a connection study. A missing link is unknown, never zero.';
+  // graph.json (frozen, pinned by gridatlas#169) carries its own caveat; this line is always added to it
+  var CAVEAT_66 = '66 kV links are not in this graph (no 66 kV line file was used): a 66 kV connection is unknown, not absent.';
+  var NID_M = 1.0;   // nidFor match radius in metres (graph.json rounds points to 5 decimals, at most 0.7 m)
   var RAD = Math.PI / 180, R_KM = 6378.137, CELL = 10;   // 0.1 degree index cells
 
   function km(la1, lo1, la2, lo2) {
@@ -56,7 +63,7 @@
           return u.href.replace(/\/?$/, '/');
       } catch (e) { /* ignore a bad override */ }
     }
-    return ((P.data && P.data.GA) || 'https://ventusltd.github.io/gridatlas/') + REL;
+    return ((P.data && P.data.GA) || 'https://gridatlas.globalgrid2050.com/') + REL;
   }
   function fetchJSON(url, o) {
     if (P.data && P.data.fetchJSON) return P.data.fetchJSON(url, o);   // honours ?offline=1 (never leaves this origin)
@@ -67,7 +74,7 @@
     nodes: [], ready: false, why: '', caveat: CAVEAT, credit: 'Data © OpenStreetMap contributors (ODbL), via GridAtlas atlas-v9',
     stats: null, src: null, status: { graph: 'off', all: 'off' }
   };
-  var byId = {}, clash = {}, adj = [], idx = {}, loadP = null, allP = null;
+  var byId = {}, clash = {}, adj = [], idx = {}, ixMap = [], loadP = null, allP = null;
 
   function addIdx(i) { var n = G.nodes[i], k = Math.floor(n.lat * CELL) * 100000 + Math.floor(n.lon * CELL); (idx[k] = idx[k] || []).push(i); }
   function slug(s) { return String(s || '').toLowerCase().replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 120); }   // = GRIDNAV.slug
@@ -99,8 +106,9 @@
       adj[a.i].push({ to: b.i, kv: m.kv, km: m.km, ways: m.ways, voltageMatch: m.voltageMatch });
       adj[b.i].push({ to: a.i, kv: m.kv, km: m.km, ways: m.ways, voltageMatch: m.voltageMatch });
     });
-    G.stats = d.stats || null; G.src = d.src || null; if (d.caveat) G.caveat = d.caveat;
+    G.stats = d.stats || null; G.src = d.src || null; G.caveat = (d.caveat || CAVEAT) + ' ' + CAVEAT_66;
   }
+  // = build_graph.py voltages()/cls_of(): highest mapped voltage -> class; NO mapped voltage -> null (unknown), never 33
   function clsOf(v) {
     var mx = 0; String(v == null ? '' : v).split(/[;,:]/).forEach(function (t) { var x = parseFloat(t); if (x > mx) mx = x; });
     return mx >= 350000 ? 400 : mx >= 200000 ? 275 : mx >= 100000 ? 132 : mx >= 50000 ? 66 : mx > 0 ? 33 : null;
@@ -109,9 +117,10 @@
     var added = 0;
     (gj && gj.features || []).forEach(function (f, k) {
       var id = 's' + (String(f.id || '').split(':').pop() || k);
-      if (byId[id] || !f.geometry || f.geometry.type !== 'Point') return;
+      if (byId[id]) { if (byId[id].kind === 'substation') ixMap[k] = byId[id]; return; }
+      if (!f.geometry || f.geometry.type !== 'Point') return;
       var c = f.geometry.coordinates, p = f.properties || {};
-      addNode({ id: id, lat: +c[1], lon: +c[0], kv: clsOf(p.voltage), name: (p.name && String(p.name).trim()) || null,
+      ixMap[k] = addNode({ id: id, lat: +c[1], lon: +c[0], kv: clsOf(p.voltage), name: (p.name && String(p.name).trim()) || null,
                 unknownEnds: 0, kind: 'substation', conn: 'unknown' });
       added++;
     });
@@ -154,7 +163,7 @@
     o = o || {}; lat = +lat; lon = +lon;
     if (!G.nodes.length || !isFinite(lat) || !isFinite(lon)) return o.n > 1 ? [] : null;
     var want = Math.max(1, o.n | 0), out = [], seen = {}, ca = Math.floor(lat * CELL), co = Math.floor(lon * CELL);
-    function ok(n) { return (!o.graph || adj[n.i].length) && (!o.kv || (n.kv || 0) >= o.kv); }
+    function ok(n) { return (!o.graph || adj[n.i].length) && (!o.all || n.kind === 'substation') && (!o.kv || (n.kv || 0) >= o.kv); }
     function ring(r) {
       for (var a = ca - r; a <= ca + r; a++) for (var b = co - r; b <= co + r; b++) {
         if (Math.abs(a - ca) !== r && Math.abs(b - co) !== r) continue;
@@ -237,6 +246,36 @@
              source: n.kind === 'junction' ? 'Inferred line junction from OpenStreetMap lines via GridAtlas atlas-v9 (illustrative)'
                : 'OpenStreetMap via GridAtlas atlas-v9; links inferred (illustrative, not live)',
              graphId: n.id, unknownEnds: n.unknownEnds };
+  };
+  // ---- nidFor: SUBS / subfind rows (osm-sub:lat,lon) -> contract ids. Lead decision 2; WP21 and WP12 call it.
+  function nameKey(s) { s = String(s == null ? '' : s).trim(); return /unnamed/i.test(s) ? '' : slug(s); }
+  G.nidFor = function (lat, lon, name) {
+    var row = null;
+    if (lat && typeof lat === 'object') { row = lat; lat = row.lat; lon = row.lon; name = row.name; }
+    if (G.status.all !== 'ready') return null;
+    var hasLL = lat != null && lon != null && lat !== '' && lon !== '' && isFinite(lat) && isFinite(lon);
+    lat = +lat; lon = +lon;
+    var ix = row ? (row.ix != null ? row.ix : row.index) : null;
+    if (ix != null && ix !== '' && isFinite(ix) && ixMap[+ix]) {
+      var n = ixMap[+ix];
+      if (!hasLL || km(lat, lon, n.lat, n.lon) * 1000 <= NID_M) return n.nid;
+    }
+    if (!hasLL) return null;
+    var ca = Math.floor(lat * CELL), co = Math.floor(lon * CELL), hits = [];
+    for (var a = ca - 1; a <= ca + 1; a++) for (var b = co - 1; b <= co + 1; b++) {
+      var l = idx[a * 100000 + b]; if (!l) continue;
+      for (var j = 0; j < l.length; j++) { var m = G.nodes[l[j]]; if (m.kind === 'substation' && km(lat, lon, m.lat, m.lon) * 1000 <= NID_M) hits.push(m); }
+    }
+    // several sites at one point (24 co-located pairs in atlas-v9): only a given name may choose; no name = unknown
+    if (hits.length > 1) { if (name == null) return null; var want = nameKey(name); hits = hits.filter(function (m) { return nameKey(m.name) === want; }); }
+    return hits.length === 1 ? hits[0].nid : null;
+  };
+  G.coverage = function () {
+    var conn = G.ready && G.stats && isFinite(G.stats.substations_connected) ? G.stats.substations_connected : null;
+    var all = String(G.status.all || 'off'), st = all.indexOf('failed') === 0 ? 'failed' : all;
+    var subs = null;
+    if (st === 'ready') { subs = 0; for (var i = 0; i < G.nodes.length; i++) if (G.nodes[i].kind === 'substation') subs++; }
+    return { substations: subs, connected: conn, unconnected: subs != null && conn != null ? subs - conn : null, all: st };
   };
   G.byId = function (nid) { return G.ready ? G.record(nid) : null; };
   G.byName = function (q) { return G.find(q, 10).map(function (n) { return G.record(n); }); };

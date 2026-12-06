@@ -19,6 +19,8 @@ Method (an illustrative model from public map data, not a connection study, not 
  4. Ways that start and end on the same substation are dropped (counted). Parallel ways between the same two nodes
     and class collapse into one edge with a circuit count 'c' (ways, not verified circuits).
 Lengths are along mapped vertices, great-circle on R = 6378.137 km (grid-distance-maths R_ATLAS).
+No 66 kV line file is read: 66 kV connections are unknown in this graph, not absent (the loader's caveat says so).
+A substation with no mapped voltage gets kv null (unknown), never 33; pilot-graph.js clsOf follows the same rule.
 
 Usage:
     python3 -I build_graph.py [--src DIR_OR_URL] [--out pilot-graph.json]
@@ -81,6 +83,11 @@ def slug(t):
 
 
 def cls_of(mx):
+    """Voltage class of the highest mapped voltage in volts. No mapped voltage (None, 0 or below) is None: unknown,
+    never the 33 kV class (lead decision 7). The 33 class covers mapped voltages above 0 and below 50 kV; the atlas-v9
+    file is 33 kV and above (traced 2026-12-06: all 5,800 features carry a parseable voltage of at least 33 kV)."""
+    if mx is None or not mx > 0:
+        return None
     return 400 if mx >= 350000 else 275 if mx >= 200000 else 132 if mx >= 100000 else 66 if mx >= 50000 else 33
 
 
