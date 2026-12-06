@@ -382,6 +382,30 @@ S.tour = async () => {
     top_speed_kmh: r1(Math.max(0, ...a.map(r => r.v)) * 3.6, 0), end: { speed_kmh: r1(end.v * 3.6, 1), height_m: r1(end.agl, 0) }, modules: { loaded: h.loaded, missing: h.missing, broke: h.broke } };
 };
 
+// Owner, 17:51 (second recording): he taps Abham Substation in a sheet; the flight starts and the sheet stays open over the
+// lower part of the screen for the whole flight. Here: a sheet is open over the lower half, a row in it is tapped, and
+// the row's handler starts a flight, as a sheet's own "Fly there" does. Is the sheet still open one second later?
+S.sheet = async () => {
+  const h = await open(['pilot-budget.js', 'pilot-sheet.js', 'gridnav-core.js', 'pilot-hyperjump.js', 'pilot-inspect.js'], 233);
+  const P = h.P, pg = h.pg;
+  const out = { modules: { loaded: h.loaded, missing: h.missing.filter(f => f !== 'pilot-inspect.js'), broke: h.broke } };
+  if (typeof P.panel !== 'function' || typeof P.openPanel !== 'function' || typeof P.openPanelName !== 'function') return { ...out, error: 'the core has no panel API in the stand-in page' };
+  const body = P.panel('rules-probe', '', { title: 'Probe' });
+  P.openPanel('rules-probe'); pg.run(0.3);
+  out.open_before = P.openPanelName();
+  const sheet = pg.el('p-sheet') || (body && body.parentNode) || null;
+  for (let n = body; n; n = n.parentNode) if (n !== pg.document.body) n._r = { x: 0, y: 304, w: 390, h: 430 };   // as in the recording: 36 to 87 percent of the height
+  if (sheet) sheet._r = { x: 0, y: 304, w: 390, h: 430 };
+  const row = pg.document.createElement('button'); row.textContent = 'Abham Substation'; row._r = { x: 12, y: 420, w: 366, h: 48 };
+  (body || sheet || pg.document.body).appendChild(row);
+  row.addEventListener('click', () => { const p = P.flyTo(50.4696, -3.7200, { dist: 600, label: 'Abham Substation', source: 'subfind' }); if (p && p.catch) p.catch(() => {}); });
+  pg.fire(row, 'pointerdown', { pointerId: 7, clientX: 195, clientY: 444 }); pg.fire(row, 'pointerup', { pointerId: 7, clientX: 195, clientY: 444 }); pg.fire(row, 'click', { clientX: 195, clientY: 444 });
+  pg.run(1);
+  out.flying = !!(P.debug && P.debug().flight) || h.rec.at(-1).v > 1;
+  out.open_one_second_into_the_flight = P.openPanelName();
+  return out;
+};
+
 // ---------------------------------------------------------------- run
 const result = {};
 for (const name of wanted) {

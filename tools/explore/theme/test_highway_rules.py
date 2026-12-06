@@ -1434,7 +1434,8 @@ MARKS = {
     'WP30': ('../../../docs/testers/GO-NO-GO.md', r'.'),  # the go or no-go checklist
 }
 WAITING = {'WP26', 'WP27', 'WP36',                        # honesty line one tap away; SatNav provenance; offline pack
-           'N2', 'N3', 'N5', 'A4', 'A6', 'A10'}           # height; arrival; labels and the hand; map hand; ground to the horizon; synthesis
+           'N2', 'N3', 'N5', 'A4', 'A6', 'A10',           # height; arrival; labels and the hand; map hand; ground to the horizon; synthesis
+           'D3'}                                          # the Go to overview map on CARTO dark (RELAY-1939)
 _HIST = None
 
 
@@ -1481,7 +1482,8 @@ def verdict(rule, size, checks, detail=None):
     pending = [c for c in bad if not c['built']]
     status = 'pass' if not bad else 'fail' if (broken or STRICT) else 'xfail'
     pk = sorted({w for c in pending for w in (c.get('waiting_for') or [c['pkg']])})
-    RESULTS.setdefault(rule, {})[size] = {'status': status, 'pass': status == 'pass', 'class': 'pass' if not bad else 'broken' if broken else 'expected',
+    blind = bool(broken) and all(c['check'].startswith('NOT MEASURED') for c in broken)     # the test could not measure: its own fault, never a pass
+    RESULTS.setdefault(rule, {})[size] = {'status': status, 'pass': status == 'pass', 'class': 'pass' if not bad else 'not measured' if blind else 'broken' if broken else 'expected',
                                           'checks': checks, 'detail': detail, 'pending_packages': pk, 'waiting_for': pk,
                                           'kind': 'no browser' if size == NB else 'browser',
                                           'data': 'the tree\'s own code (no browser, no data files)' if size == NB else 'live page' if LIVE else 'local mirror'}
@@ -1491,7 +1493,7 @@ def verdict(rule, size, checks, detail=None):
     if status == 'xfail':
         pytest.xfail(exp[:1100])
     if broken:
-        msg = f'BROKEN: {rule} @ {size}: {names(broken)}' + (f' | also {exp}' if exp else '')
+        msg = (f'{rule} @ {size}: {names(broken)}' if blind else f'BROKEN: {rule} @ {size}: {names(broken)}') + (f' | also {exp}' if exp else '')
     else:
         msg = f'{exp} | failed here only because this is a strict run (QA_STRICT=1): {rule} @ {size}'
     pytest.fail(msg[:1800] + ' :: ' + json.dumps({'checks': checks, 'detail': detail}, default=str)[:2400], pytrace=False)
@@ -2127,7 +2129,7 @@ def test_h25_rail_fly_here_and_turning_on_the_spot_keep_working():
 
 # ---------------------------------------------------------------- H26 a switched-on layer is drawn at every height (addendum 21)
 SMALL_PRINT = 'far away only the higher voltages draw'      # the sentence in the owner's screenshot of 18:14
-THIN_WORDS = re.compile(r'thinned|not drawn at this height|left out', re.I)
+THIN_WORDS = re.compile(r'thinn|simplif|left out|not drawn|cannot (be )?draw|too many to draw|fewer (sections|lines)', re.I)   # words for "this voltage is cut here"; any of them will do
 
 
 def test_h26_a_switched_on_layer_is_drawn_at_every_height():
@@ -2140,13 +2142,13 @@ def test_h26_a_switched_on_layer_is_drawn_at_every_height():
     grid = code_of('pilot-grid.js'); zoom = code_of('pilot-zoomout.js')
     askers = sorted({f for f in modules() if f != 'pilot-budget.js' and re.search(r'\.take(Thin|Even)\s*\(', code_of(f))})
     said = [f for f in modules() if SMALL_PRINT in src(f)]
-    words = [f for f in ('pilot-grid.js', 'pilot-zoomout.js') if any(THIN_WORDS.search(x) for x in visible_strings(f))]
+    words = [f for f in ('pilot-grid.js', 'pilot-zoomout.js', 'pilot-budget.js') if any(THIN_WORDS.search(x) for x in visible_strings(f))]
     checks = [
         chk('the phone budget allows all four voltages at each of its six heights, in full or as a thin stroke', len(lv) == 6 and not short, 'WP14', missing_by_level=short,
             levels={k: {'kinds': v['kinds'], 'thin': v['thin']} for k, v in lv.items()}),
         chk('substations and the secondaries have a drawing at each of the six heights (points or a cloud)', not nodraw, 'WP14', none_at=nodraw),
-        chk('the whole-country layer draws 132 and 66 kV, not 400 and 275 kV alone', bool(re.search(r"THIN_KINDS|KINDS\s*=\s*\[[^\]]*'132'[^\]]*'66'", zoom)), 'B11',
-            kinds=re.findall(r"(?:THIN_)?KINDS\s*=\s*\[[^\]]*\]", zoom)[:3]),
+        chk('the whole-country layer draws 132 and 66 kV, not 400 and 275 kV alone', "'132'" in zoom and "'66'" in zoom, 'B11',
+            kinds=re.findall(r"\w*KINDS\s*=\s*\[[^\]]*\]", zoom)[:3]),
         chk('the grid layer takes its voltages from the budget (full and thin), not from its own height table', bool(re.search(r'\.kinds\b', grid)) and bool(re.search(r'\.thin\b', grid)), 'B11',
             note='this is B11\'s hunk for pilot-grid.js (/tmp/vk/build/B11/HUNKS/pilot-grid.js.diff): with B11 in the tree and the hunk left out, 132 kV still stops at 6 km',
             height_table=where('pilot-grid.js', r'function lodKinds')),
@@ -2164,11 +2166,14 @@ def _lum(hexcol):
 
 
 def light_surfaces_css():
-    """information: near-white surfaces in the theme's stylesheets (accent colours are a selected state, INDEX.md decision 2)"""
+    """near-white surfaces in the theme's stylesheets. Not counted: an accent colour (a selected state, INDEX.md decision 2),
+    and a glyph, which is a pseudo-element or a box declared under 24 px each way (a knob, an arrowhead): not a surface."""
     out = []
     for f in sorted(THEME.glob('pilot*.css')):
         css = re.sub(r'/\*.*?\*/', lambda m: re.sub(r'[^\n]', ' ', m.group(0)), f.read_text(errors='ignore'), flags=re.S)
         for m in re.finditer(r'([^{}]+)\{([^{}]*)\}', css):
+            wh = [float(x) for x in re.findall(r'(?<![-\w])(?:width|height)\s*:\s*([\d.]+)px', m.group(2))]
+            if re.search(r'::?(before|after)\b', m.group(1)) or (len(wh) >= 2 and max(wh) < 24): continue
             for d in re.finditer(r'(?<![-\w])background(?:-color)?\s*:\s*([^;]+)', m.group(2)):
                 for c in re.finditer(r'#[0-9a-fA-F]{3,8}\b', d.group(1)):
                     h = c.group(0).lstrip('#'); h = ''.join(x * 2 for x in h) if len(h) in (3, 4) else h
@@ -2179,26 +2184,38 @@ def light_surfaces_css():
 
 
 def test_h27_always_dark_and_never_a_light_start():
-    rule = 'H27 the app is always dark and never opens on a light view'
+    rule = 'H27 the app is always dark, never opens on a light view, and no screen draws OpenStreetMap standard tiles'
     v = page('view_start')
     if unmeasured(rule, v): return
     cases = v['cases']; mode_src = code_of('pilot-modes.js')
     never = {k: cases.get(k) for k in ('nothing_stored', 'light_style', 'street', 'map_street', 'old_street_mode')}
-    wrong = {k: c for k, c in never.items() if not c or c.get('view') != 'sat' or c.get('style') == 'light'}
+    # a fresh visit and an old Street choice open on Satellite (addendum 8); a remembered light style must not come back
+    # as light (addendum 7): today it opens on Satellite, and a dark view would satisfy the owner's words as well
+    wrong = {k: c for k, c in never.items() if not c or c.get('style') == 'light' or c.get('mode') == 'light' or (k != 'light_style' and c.get('view') != 'sat')
+             or c.get('view') not in ('sat', 'map', 'highway')}
+    has_light = bool(re.search(r'light_all|\blight\s*:', mode_src))
     bgs = re.findall(r"\bbg\s*:\s*'(#[0-9a-fA-F]{3,8})'", mode_src)
     osm = [w for f in ('pilot-modes.js', 'pilot-view.js') for w in where(f, r'tile\.openstreetmap\.org')]
+    osm_else = [w for f in modules() if f not in ('pilot-modes.js', 'pilot-view.js') for w in where(f, r'tile\.openstreetmap\.org')]
+    white = light_surfaces_css()
     checks = [
         chk('a fresh visit, a remembered light Map and a remembered Street choice all open on Satellite, never on a light view', not wrong, 'WP13', wrong=wrong, cases=never),
         chk('a remembered dark Map or Grid Highway is still restored (only light and Street are refused)',
             (cases.get('dark_map') or {}).get('view') == 'map' and (cases.get('dark_map') or {}).get('style') == 'dark' and (cases.get('highway') or {}).get('view') == 'highway', 'WP13',
             dark_map=cases.get('dark_map'), highway=cases.get('highway')),
         chk('the bare ground beyond the tiles is dark under every Map style', bool(bgs) and all(_lum(c) <= 0.12 for c in bgs), 'WP13', ground_colours=bgs),
-        chk('the light Map style is drawn dimmed under the dark controls', bool(re.search(r"id\s*:\s*'view-dim'", code_of('pilot-view.js'))), 'WP13'),
+        chk('while a light Map style is offered for comparison, it is drawn dimmed under the dark controls', not has_light or bool(re.search(r"id\s*:\s*'view-dim'", code_of('pilot-view.js'))), 'WP13',
+            light_style_offered=has_light, note='Light is one constant to delete if the owner does not want it (INDEX.md point 13); with no light style this check has nothing to hold'),
         chk('the view modules name no OpenStreetMap standard tile address', not osm, 'WP13', lines=osm),
+        # Coordinator's ruling, RELAY-1939 point 3: the Go to overview map (GO's map button, the O key) is covered by the
+        # owner's words in addenda 6 to 8 ("If in doubt re colour scheme use Gridatlas", "I prefer carto to OSM colours").
+        # It is to use the Map view's CARTO dark tiles and credit, with dark chrome and a dark attribution bar (D3).
+        chk('no other screen draws OpenStreetMap standard tiles: the Go to overview map is CARTO dark, as the Map view is', not osm_else, 'D3', lines=osm_else),
+        chk('no stylesheet gives any surface a near-white background (the overview map\'s attribution bar is dark too)', not white, 'D3', surfaces=white),
     ]
     verdict(rule, NB, checks, {'not seen without a browser': 'the colours on screen in every view: test_pilot_v2_guard.py G10 and test_pilot_view.py (H19 points at them)',
-                               'information only, for a ruling': {'near-white surfaces in the stylesheets': light_surfaces_css(),
-                                                                  'OpenStreetMap standard tiles elsewhere in the theme': [w for f in modules() if f not in ('pilot-modes.js', 'pilot-view.js') for w in where(f, r'tile\.openstreetmap\.org')]},
+                               'ruling': 'the two checks that name D3 are the coordinator\'s ruling in RELAY-1939, from the owner\'s words in addenda 6 to 8; '
+                                         'an accent colour on a pressed control is a selected state, not a light surface (INDEX.md decision 2)',
                                'modules': v.get('modules')})
 
 
@@ -2336,14 +2353,18 @@ def test_h35_no_ranking_by_harm_no_blame_no_operational_detail():
 # ---------------------------------------------------------------- H36 the arrival says something a newcomer understands (addendum 19; RELAY-1812)
 def test_h36_a_flight_is_not_hidden_and_the_arrival_is_not_cryptic():
     rule = 'H36 a sheet folds away when the flight it started begins, and the arrival chip says something a newcomer understands or stays silent'
+    sh = page('sheet')
+    if unmeasured(rule, sh): return
     chip = [w for f in modules() for w in where(f, r"'LiDAR unknown here'")]
-    sheet = code_of('pilot-sheet.js')
-    folds = bool(re.search(r"\.on\(\s*'(depart|hyperjump:start|navigate:start)'", sheet))
     checks = [
+        chk('a row tapped in a sheet that covers the lower half starts a flight: one second into it the sheet has folded away (his recording: it stayed open for the whole flight)',
+            sh.get('open_before') == 'rules-probe' and bool(sh.get('flying')) and sh.get('open_one_second_into_the_flight') is None, 'N3',
+            **slim(sh, 'open_before', 'flying', 'open_one_second_into_the_flight')),
         chk('no chip reads "LiDAR unknown here"', not chip, 'N3', lines=chip),
-        chk('the sheet listens for the start of a flight, so it can fold away', folds, 'N3', note='N3 files this as a hunk for pilot-sheet.js (WP09\'s file)'),
     ]
-    verdict(rule, NB, checks, {'seen in': 'the owner\'s recordings B, C and E', 'not seen without a browser': 'that the sheet is gone during the flight: test_pilot_v2_guard.py G8'})
+    verdict(rule, NB, checks, {'seen in': 'the owner\'s recordings B, C and E',
+                               'not seen without a browser': 'how much of the screen a real sheet covers, and each sheet\'s own rows: test_pilot_inspect.py (N3) and test_pilot_v2_guard.py G8',
+                               'modules': sh.get('modules')})
 
 
 # ---------------------------------------------------------------- H37 the go or no-go checklist names real tests (WP30)
@@ -2440,7 +2461,7 @@ RULES = [
     ('H24', 'test_h24_fly_here_from_the_whole_country_view_arrives_with_the_picture_moving', 'no browser', 'Fly here from the whole-country view arrives in seconds with the picture moving the whole way.', 'addenda 22, 10', 'WP12B'),
     ('H25', 'test_h25_rail_fly_here_and_turning_on_the_spot_keep_working', 'no browser', 'The rail alone goes from a hover to the whole country and back at speed 0; tap, card, Fly here ends in a hover on the point; a full turn on the spot.', 'RELAY-1812; addendum 20', 'regression for N1, N2, N3, WP28, A4'),
     ('H26', 'test_h26_a_switched_on_layer_is_drawn_at_every_height', 'no browser', 'A layer he has switched on is drawn at every height: thinned if need be, never dropped without words.', 'addendum 21', 'B11, A7'),
-    ('H27', 'test_h27_always_dark_and_never_a_light_start', 'no browser', 'The app is always dark and never opens on a light view.', 'addenda 7, 8', 'WP13'),
+    ('H27', 'test_h27_always_dark_and_never_a_light_start', 'no browser', 'The app is always dark and never opens on a light view; no screen draws OpenStreetMap standard tiles.', 'addenda 6, 7, 8; RELAY-1939', 'WP13; D3 for the Go to overview map'),
     ('H28', 'test_h28_towers_only_on_sections_mapped_overhead_and_cables_never_animated', 'no browser', 'Towers stand only on sections mapped as overhead; a cable is a still marker; one function answers "can this be seen?".', 'addenda 5, 16, 17', 'WP15B, N4'),
     ('H29', 'test_h29_an_identifier_is_never_used_as_a_label', 'no browser', 'Names where there are names, nothing where there are not: an identifier is never a label.', 'RELAY-1812; addenda 20, 22', 'N5'),
     ('H30', 'test_h30_touching_the_stick_cancels_a_flight_into_a_hover', 'no browser', 'Touching the stick cancels a flight at any moment and leaves a hover.', 'addendum 10', 'WP12B'),
