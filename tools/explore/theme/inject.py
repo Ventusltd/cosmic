@@ -115,6 +115,8 @@ def pilot_module_html(page: str, here: Path = HERE) -> str:
 # the page as <meta name="pilot-build"> (the build this page is). No clock is read here, so a re-run is byte-identical.
 BUILD_META_RE = re.compile(r'<meta name="pilot-build"[^>]*>')
 SHA_RE = re.compile(r'[0-9a-f]{40}')
+CHARSET_RE = re.compile(r'<meta\s+charset=[^>]*>', re.I)
+HEAD_OPEN_RE = re.compile(r'<head(?:\s[^>]*)?>', re.I)
 UTC_RE = re.compile(r'\d{4}-\d\d-\d\dT\d\d:\d\d(?::\d\d)?Z')
 
 
@@ -126,14 +128,12 @@ def pilot_build(env=None) -> dict[str, str]:
 
 
 def stamp_build(html: str, build: dict[str, str]) -> str:
+    """One <meta name="pilot-build"> at the top of <head> (after the charset tag when there is one). Never before </head>:
+    the play tags go there and are re-placed on every pass, so a stamp beside them would move on a second run."""
     tag = f'<meta name="pilot-build" content="{build["sha"]}" data-built="{build["built_utc"]}">'
     html = BUILD_META_RE.sub('', html)
-    i = html.find('<meta charset="utf-8">')
-    if i >= 0:
-        i += len('<meta charset="utf-8">')
-        return html[:i] + tag + html[i:]
-    j = html.find(HEAD_END)
-    return html if j < 0 else html[:j] + tag + html[j:]
+    m = CHARSET_RE.search(html) or HEAD_OPEN_RE.search(html)
+    return html if not m else html[:m.end()] + tag + html[m.end():]
 
 
 def sync_pilot(site: Path, vers: dict[str, str]) -> None:

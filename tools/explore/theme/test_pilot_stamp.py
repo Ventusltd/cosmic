@@ -116,6 +116,48 @@ def test_sync_pilot_writes_build_json_and_stamp(tmp_path, monkeypatch):
     assert (site / 'pilot' / 'index.html').read_text() == first, 'idempotent'
 
 
+def _tree_hashes(root: Path) -> dict[str, str]:
+    import hashlib
+    return {str(f.relative_to(root)): hashlib.sha256(f.read_bytes()).hexdigest() for f in sorted(root.rglob('*')) if f.is_file()}
+
+
+def _mini_site(root: Path) -> Path:
+    site = root / 'site'; (site / 's').mkdir(parents=True)
+    (site / 'index.html').write_text('<!doctype html><html><head><meta charset="utf-8"><title>Hub</title></head><body>hub</body></html>')
+    (site / 's' / '0001.html').write_text('<!doctype html><html><head><title>S</title></head><body>section</body></html>')
+    return site
+
+
+@pytest.mark.parametrize('env', [{}, {'PILOT_BUILD_SHA': SHA, 'PILOT_BUILT_UTC': BUILT}], ids=['local', 'ci'])
+@pytest.mark.parametrize('page', ['real', 'no-charset'])
+def test_inject_twice_is_byte_identical_to_once(tmp_path, monkeypatch, env, page):
+    """inject.run over the same tree a second time changes no file (hash of every file) and reports 0 changed, with the
+    real pilot.html and with a page that has no charset tag (the stamp must never sit beside the play tags)."""
+    inj = _inject()
+    for k in ('GITHUB_SHA', 'PILOT_BUILD_SHA', 'PILOT_BUILT_UTC'):
+        monkeypatch.delenv(k, raising=False)
+    for k, v in env.items():
+        monkeypatch.setenv(k, v)
+    if page == 'no-charset':
+        fake = tmp_path / 'theme'; fake.mkdir()
+        for n in ('play.css', 'play.js'):
+            shutil.copy(THEME / n, fake / n)
+        (fake / 'pilot.html').write_text('<!doctype html><html><head><title>P</title></head><body data-pl-nohud>Pilot</body></html>')
+        (fake / 'pilot.js').write_text('//p')
+        (fake / 'pilot-places.json').write_text('{}')
+        monkeypatch.setattr(inj, 'HERE', fake)
+    site = _mini_site(tmp_path)
+    inj.run(site, quiet=True)
+    once = _tree_hashes(site)
+    assert 'pilot/build.json' in once and 'pilot/index.html' in once
+    pg = (site / 'pilot' / 'index.html').read_text()
+    assert pg.count('name="pilot-build"') == 1 and pg.index('name="pilot-build"') < pg.index('data-ec-theme')
+    assert inj.run(site, quiet=True)['changed'] == 0
+    assert _tree_hashes(site) == once
+    inj.run(site, quiet=True)
+    assert _tree_hashes(site) == once
+
+
 def test_start_does_not_hang_on_places():
     js = (THEME / 'pilot.js').read_text(encoding='utf-8')
     assert "fetch('places.json')" not in js, 'places.json through fetchAny with a deadline'
