@@ -193,7 +193,8 @@ def test_photon_rule_file_sizes():
                 assert p.stat().st_size <= 600_000; continue
             assert p.stat().st_size <= MAX_FILE_BYTES, f'{p.name} is {p.stat().st_size} bytes; stream big data from GridAtlas'
     total = sum(p.stat().st_size for p in HERE.iterdir() if p.name.startswith('pilot') and p.suffix in ('.js', '.css', '.html'))
-    assert total <= 1_200_000, f'first-load code budget exceeded: {total}'
+    # temporary, owner addendum 37 (132 kV now); B14 restores 1,200,000 in train 5
+    assert total <= 1_250_000, f'first-load code budget exceeded: {total}'
 
 
 def test_no_religious_terms():
