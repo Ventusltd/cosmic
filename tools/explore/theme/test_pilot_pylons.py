@@ -643,7 +643,9 @@ def browser():
         pytest.skip('Playwright unavailable')
     from playwright.sync_api import sync_playwright
     with sync_playwright() as p:
-        b = p.chromium.launch(**({'executable_path': CH} if CH else {}))
+        engine = os.environ.get('PYLONS_BROWSER', 'chromium')
+        assert engine in ('chromium', 'webkit')
+        b = getattr(p, engine).launch(**({'executable_path': CH} if CH and engine == 'chromium' else {}))
         yield b
         b.close()
 
