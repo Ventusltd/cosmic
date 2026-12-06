@@ -584,6 +584,39 @@ def test_speed_readout_true_and_readable(scratch, browser):
     ctx.close()
 
 
+CHESTERFIELD = (53.22442, -1.38794)
+
+
+def test_fly_here_from_the_country_view(scratch, browser):
+    """Owner addendum 22, the sixth recording: from about 390 km he tapped Chesterfield Substation and pressed Fly here;
+    the height stayed at 403,731 m for 16 s and more. Now: no climb, the height falls every frame, a hover over the target
+    within the navigate clock for the straight-line distance (tolerance 1.5 s), and an honest (3D) speed."""
+    ctx, pg, errs = _open(browser, scratch['integrated'], graph=False)
+    pg.evaluate("PILOT.flyTo(52.75, -1.2, { instant: true, dist: 0, alt: 390000, pitch: -1.2, hdg: 336 })"); pg.wait_for_timeout(300)
+    a0 = pg.evaluate('PILOT.camLL().alt'); assert a0 > 350000, a0
+    pg.evaluate(BUS)
+    pg.evaluate("window._tel = []; window._t = setInterval(() => { const m = PILOT.hyperjump.telemetry(); if (m && PILOT.hyperjump.busy()) window._tel.push([m.speedMs, m.heightM]); }, 100); 0")
+    r = pg.evaluate(FLY, [CHESTERFIELD[0], CHESTERFIELD[1], "{ alt: 300, dist: 700, label: 'Chesterfield Substation', source: 'grid' }"])
+    pg.evaluate('clearInterval(window._t)')
+    assert r['code'] is None, r['code']
+    arr = pg.evaluate("window._bus['navigate:arrive'][0]")
+    planned = arr['arrival']['durationMs']
+    assert arr['arrival']['profile'] == 'descend' and planned < 4000, arr['arrival']
+    assert r['ms'] < planned + 1500, (r['ms'], planned)                   # seconds, not sixteen and more
+    alts = [x[3] for x in r['tr']]
+    assert max(alts) <= a0 + 1, (max(alts), a0)                           # never climbs
+    n = len(alts); assert n > 10
+    moving = sum(1 for i in range(n - 1) if alts[i + 1] < alts[i] - 0.5 or _km(r['tr'][i][1:3], r['tr'][i + 1][1:3]) > 0.001)
+    assert moving >= 0.9 * (n - 1), (moving, n)                          # the picture moves the whole way
+    c = r['cam']; assert c['agl'] < 1000 and c['speed'] == 0 and _km((c['lat'], c['lon']), CHESTERFIELD) < 1.5   # hover over the target
+    tel = pg.evaluate('window._tel')
+    sp = _speeds([[x[0], x[1], x[2], x[3]] for x in r['tr']])
+    meas = [((_km(r['tr'][i][1:3], r['tr'][i + 1][1:3]) * 1000) ** 2 + (alts[i + 1] - alts[i]) ** 2) ** 0.5 / max(1e-3, (r['tr'][i + 1][0] - r['tr'][i][0]) / 1000) for i in range(n - 1)]
+    assert tel and max(t[0] for t in tel) > 0.4 * max(meas), (max(t[0] for t in tel), max(meas))   # the readout counts the fall, not only the ground track
+    assert not errs, errs
+    ctx.close()
+
+
 def test_module_shell_contract():
     """The theme's static rules for a module (test_pilot_static.py module contract), checked on this file alone."""
     import re

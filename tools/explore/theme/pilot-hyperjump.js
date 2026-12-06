@@ -88,6 +88,10 @@
     if (reduced) return 0;
     return dkm > LONG_LEG_KM ? durMs(dkm, speed, false) : coreLowMs(dkm);
   }
+  // Starting above the leg's cruise height (the whole-country view, addendum 22): no climb; the core's constant-zoom fall,
+  // with the ground moving the whole way, on the clock of the straight-line distance (ground distance and height).
+  function fallsFrom(c, dkm) { return !!c && isFinite(c.alt) && c.alt > Math.max(peakM(dkm), 2000); }
+  function fallKm(c, dkm) { return Math.sqrt(dkm * dkm + Math.pow(c.alt / 1000, 2)); }
   function peakM(dkm) {
     var C = core(), p = C && C.arcPeakAltitudeM ? C.arcPeakAltitudeM(dkm) : Math.max(300, dkm * 350);
     return Math.min(+P.maxAlt || 12000, p);
@@ -225,10 +229,11 @@
   function restoreTime() { if (S.ts != null) { P._timeScale = S.ts; S.ts = null; } }
   function leg(rec, o, job, ms) {   // ms: flight time in milliseconds (0 = cut)
     if (job.dead) return rej(NErr('ABORTED', 'navigation aborted (' + job.dead + ')'));
-    var dkm = km(P.camLL(), rec), arc = dkm > LONG_LEG_KM, instant = ms === 0;
+    var c0 = P.camLL(), dkm = km(c0, rec), fall = fallsFrom(c0, dkm), arc = !fall && dkm > LONG_LEG_KM, instant = ms === 0;
     // supersonic through the whole cruise: the core eases position (smootherstep), slowest at the cruise ends
     if (arc && !instant) ms = Math.min(ms, Math.floor(0.8 * EASE_D_CRUISE * dkm * 1000 / MACH1_MS * 1000));
-    job.profile = arc ? 'supersonic' : (job.profile || 'low');
+    if (fall && !instant) ms = Math.max(ms, clockMs(fallKm(c0, dkm), o.speed || 'hyper', false));
+    job.profile = fall ? 'descend' : arc ? 'supersonic' : (job.profile || 'low');
     var fo = { label: rec.name || '', source: 'hyperjump', id: rec.id, dist: o.dist != null ? o.dist : (dkm < 0.3 ? 350 : 700),
       alt: o.alt != null ? +o.alt : 260, fast: arc, instant: instant };
     if (o.hdg != null) fo.hdg = +o.hdg;
@@ -255,11 +260,12 @@
   }
   function hudOn(job, rec) {
     if (!P.hud || !P.onFrame) return;
-    hud.job = job; hud.rec = rec; hud.arrived = null;
+    hud.job = job; hud.rec = rec; hud.arrived = null; hud.prev = null; hud.v3 = null;
     if (hud.off) return;
     var t0 = 0;
     hud.off = P.onFrame(function () {
       var j = hud.job; if (!j || j.dead) return;
+      sample();
       var now = Date.now(); if (now - t0 < 200) return; t0 = now;
       var m = telemetry(); if (!m) return;
       var sp = m.mach > WARP_MACH ? 'WARP · ' + secs(m.secondsLeft) : m.kmh >= 1235 ? 'MACH ' + m.mach.toFixed(1) : Math.round(m.kmh) + ' km/h';
@@ -269,10 +275,18 @@
     });
   }
 
+  function sample() {   // true speed over the ground and in height (the core's cam.speed is horizontal only)
+    var c = P.camLL(), t = performance.now(), q = hud.prev;
+    if (q && t - q.t > 30) {
+      var d = km(q, c) * 1000, dz = c.alt - q.alt, v = Math.sqrt(d * d + dz * dz) / ((t - q.t) / 1000);
+      hud.v3 = hud.v3 == null ? v : hud.v3 * 0.5 + v * 0.5;
+      hud.prev = { t: t, lat: c.lat, lon: c.lon, alt: c.alt };
+    } else if (!q) hud.prev = { t: t, lat: c.lat, lon: c.lon, alt: c.alt };
+  }
   function secs(x) { return x == null ? 'time left unknown' : (x < 10 ? x.toFixed(1) : Math.round(x)) + ' s left'; }
   function telemetry() {   // true numbers of the jump in flight (the HUD rounds them; the performance report reads these)
     var j = hud.job; if (!j || j.dead) return null;
-    var c = P.camLL(), v = +c.speed || 0, f = null;
+    var c = P.camLL(), v = hud.v3 != null ? hud.v3 : +c.speed || 0, f = null;
     try { f = P.debug ? P.debug().flight : null; } catch (e) { f = null; }
     var out = { seq: j.seq, speedMs: v, kmh: v * 3.6, mach: v / MACH1_MS, heightM: c.alt, kmLeft: km(c, j.record || hud.rec),
       secondsLeft: f && isFinite(f.u) && isFinite(f.s) ? Math.max(0, (1 - f.u) * f.s) : null, profile: j.profile || null };
@@ -469,16 +483,18 @@
     var o = opts || {};
     lat = +lat; lon = +lon;
     if (passThrough(o) || !isFinite(lat) || !isFinite(lon)) return coreFly.call(P, lat, lon, opts);
-    var c = P.camLL(), dkm = km(c, { lat: lat, lon: lon }), arc = dkm > LONG_LEG_KM, speed = { hyper: 1, fast: 1, normal: 1 }[o.speed] ? o.speed : P.hyperjump.flySpeed;
+    var c = P.camLL(), dkm = km(c, { lat: lat, lon: lon }), fall = fallsFrom(c, dkm), arc = !fall && dkm > LONG_LEG_KM;
+    var speed = { hyper: 1, fast: 1, normal: 1 }[o.speed] ? o.speed : P.hyperjump.flySpeed;
     var fo = {}; Object.keys(o).forEach(function (k) { fo[k] = o[k]; });
     fo.fast = arc;
     var ms = 0;
-    if (arc) { ms = Math.min(clockMs(dkm, speed, false), Math.floor(0.8 * EASE_D_CRUISE * dkm * 1000 / MACH1_MS * 1000)); fo.duration = ms / 1000; fo.peak = peakM(dkm); }
+    if (fall) { ms = clockMs(fallKm(c, dkm), speed, false); fo.duration = ms / 1000; }   // from the country view: a fall, never a climb
+    else if (arc) { ms = Math.min(clockMs(dkm, speed, false), Math.floor(0.8 * EASE_D_CRUISE * dkm * 1000 / MACH1_MS * 1000)); fo.duration = ms / 1000; fo.peak = peakM(dkm); }
     else ms = coreLowMs(dkm);   // short hops: the core's own clock, untouched (no duration passed)
     if (P.reduced) ms = 0;   // the core cuts under reduced motion
     var rec = null; try { rec = flyRecord(lat, lon, o); } catch (e) { rec = { id: null, name: o.label || null, kind: 'point', kv: null, lat: lat, lon: lon, neighbours: null, source: null }; }
     if (S.busy) stopJob(S.busy, 'superseded', false);   // the core cancels the old flight itself
-    var job = { seq: ++S.seq, dead: null, km: dkm, ms: ms, source: String(o.source || 'flyTo'), record: rec, started: true, profile: P.reduced ? 'cut' : arc ? 'supersonic' : 'low' };
+    var job = { seq: ++S.seq, dead: null, km: dkm, ms: ms, source: String(o.source || 'flyTo'), record: rec, started: true, profile: P.reduced ? 'cut' : fall ? 'descend' : arc ? 'supersonic' : 'low' };
     S.busy = job; D.body.classList.add('p-hj-busy');
     emit('navigate:start', { seq: job.seq, target: { lat: lat, lon: lon, name: o.label || null }, record: rec, from: { lat: c.lat, lon: c.lon, alt: c.alt }, via: 'arc',
       speed: speed, distanceKm: Math.round(dkm * 1000) / 1000, durationMs: ms, source: job.source });
