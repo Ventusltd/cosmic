@@ -19,7 +19,10 @@ cd "$ROOT" || exit 2
 # required: in every tree from base/1 on
 REQUIRED_TESTS="test_pilot_static.py test_pilot_geo.py test_pilot_bng.py test_pilot_graph.py test_theme.py test_pilot_release.py"
 # optional: static tests of packages not merged yet (static part only; browser tests skip without Playwright)
-OPTIONAL_TESTS="test_pilot_stamp.py test_pilot_fuse.py"
+# test_highway_rules.py: the owner's rules. Its browser rules (H0 to H21) skip themselves under PILOT_GATE=1; its
+# no-browser rules (H22 onward) run the page's own code in node, about ten seconds. A rule whose package has not landed
+# is an expected failure (xfail) and leaves the gate green; a BROKEN rule turns it red.
+OPTIONAL_TESTS="test_pilot_stamp.py test_pilot_fuse.py test_highway_rules.py"
 
 fail=0
 step() { printf '\n== %s\n' "$*"; }
@@ -55,7 +58,7 @@ done
 NOPW="$(mktemp -d)"; mkdir -p "$NOPW/playwright"
 echo 'raise ImportError("no browser in the pilot gate")' > "$NOPW/playwright/__init__.py"
 # shellcheck disable=SC2086
-PILOT_GATE=1 PYTHONPATH="$NOPW${PYTHONPATH:+:$PYTHONPATH}" "$PY" -m pytest -q -p no:cacheprovider -rfEs $files || bad "theme tests"
+PILOT_GATE=1 PYTHONPATH="$NOPW${PYTHONPATH:+:$PYTHONPATH}" "$PY" -m pytest -q -p no:cacheprovider -rfEsx $files || bad "theme tests"
 rm -rf "$NOPW"
 
 step "result"

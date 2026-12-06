@@ -1,4 +1,25 @@
-"""Drone View "Grid Highway": the owner's binding asks (brief + addenda 1 to 4) as 22 Playwright rules (WP10, QA-1).
+"""Drone View: the owner's rules, kept true. H0 to H21 are browser rules (WP10, QA-1: the brief and addenda 1 to 10);
+H22 onward are no-browser rules (lane A8: the owner's rulings from addendum 10 to addendum 24 and the coordinator's
+recorded relays). The register RULES near the end of this file is the list: for each rule one plain sentence, what it
+protects, who builds it, and whether it takes the browser slot. `python3 test_highway_rules.py rules` prints it.
+
+Two kinds of rule.
+  browser      H0 to H21 below. One scenario per size through Playwright; about five minutes of the one browser slot.
+               In the build they run only through /tmp/vk/build/bin/brun.sh.
+  no browser   H22 onward. The page's own code (pilot.js and its modules, as shipped) is run in node by the helper
+               _rules_page.mjs, which drives the owner's recordings through it (a thumb on the stick, the rail, FAST,
+               a card's Fly here), or the code is read as text. About ten seconds, no Playwright, no network. Run them
+               by name, one by one:   python3 -m pytest -q $(python3 tools/explore/theme/test_highway_rules.py nobrowser)
+               With RULES_NO_BROWSER=1 (or PILOT_GATE=1) the browser rules skip themselves, so nothing can start a browser.
+
+Two kinds of failure, and the output says which.
+  EXPECTED     the check fails and the package that builds it has not landed in this tree. It names the package.
+               pytest reports xfail; a train gate is not turned red by it. This is by design: the rule is waiting.
+  BROKEN       the check fails although its package is in the tree, or it is a standing rule. pytest reports failed.
+  QA_STRICT=1 (the release gate to testers) fails both. Which packages have landed is read from the tree: MARKS and
+  WAITING, beside verdict() below. A rule the helper could not measure is never a pass: it fails as NOT MEASURED.
+
+The browser rules, as WP10 wrote them:
 
 Source: /tmp/vk/hwy/BRIEF.md (owner request 2026-12-06 14:45 Europe/London and addenda 1 to 4, all binding), the v2 UI
 rules in /tmp/vk/ui2/BRIEF.md, HWY-LEAD decisions (/tmp/vk/hwy/LEAD-DECISIONS.md) and /tmp/vk/scope/MASTER-SCOPE.md
@@ -39,10 +60,10 @@ rules in /tmp/vk/ui2/BRIEF.md, HWY-LEAD decisions (/tmp/vk/hwy/LEAD-DECISIONS.md
       window of the whole run (resource timing, in-page clock).
 
 Verdicts. Each rule is a list of checks; every check names the package (WP id, MASTER-SCOPE.md) that builds or owns it
-and says whether its feature is present in the tree. A rule PASSES when every check passes; it FAILS when a check of a
-feature that is present fails; it is XFAIL (reason "not built yet: WPnn ...") when only checks of features that are
-not in the tree yet fail. So the suite shows progress train by train and never skips silently. QA_STRICT=1 turns every
-xfail into a failure (use it for the release gate).
+and says whether that package has landed in the tree. A rule PASSES when every check passes; it is BROKEN (failed) when
+a check fails whose package is in the tree; it is EXPECTED (xfail, "waiting for WPnn ...") when only checks of packages
+that have not landed fail. So the suite shows progress train by train. QA_STRICT=1 turns every expected failure into a
+failure (use it for the release gate).
 
 Data. The sandbox proxy blocks the GridAtlas hosts, so GridAtlas data is served from a LOCAL MIRROR (GA_MIRROR, default
 /home/claude/gridatlas) for gridatlas.globalgrid2050.com, raw.githubusercontent.com/Ventusltd/gridatlas and
@@ -54,14 +75,16 @@ Environment:
   COSMIC=<tree>        run against another cosmic tree (default: the tree this file sits in, else /home/claude/cosmic);
                        e.g. COSMIC=/tmp/vk/hwy/wt for the integration tree.
   QA_SIZES=390x844,1366x768   sizes (default 390x844, the acceptance size). 1366x768 adds the granted-GPS case.
-  QA_STRICT=1          xfail -> fail.      QA_OFFLINE=1  adds ?offline=1.
+  QA_STRICT=1          expected -> fail.   QA_OFFLINE=1  adds ?offline=1.
+  RULES_NO_BROWSER=1   the browser rules skip themselves (also PILOT_GATE=1): a run that must not start a browser.
   QA_OUT, QA_SHOTS     results JSON and screenshots.  QA_RUNMD=<file>  appends a pass table (markdown) to <file>.
   BASELINE=<dir>       rest census for H8 (default ./baseline, then /tmp/vk/hwy/QA/baseline, then the copy embedded
                        below, made at 3d674be by `python3 test_highway_rules.py baseline <outdir>`).
   GATLAS_WT=<dir>      GridAtlas preview tree for H6.   OWNER_FIRST_NAME  name the wording scan must not find.
 
-Run:  python3 -m pytest -q tools/explore/theme/test_highway_rules.py
+Run:  python3 -m pytest -q -rxf tools/explore/theme/test_highway_rules.py     (all rules; takes the browser slot)
       (browser runs in the build go through /tmp/vk/build/bin/brun.sh, one at a time)
+      python3 -m pytest -q -rxf $(python3 tools/explore/theme/test_highway_rules.py nobrowser)     (no browser)
 """
 import functools, http.server, importlib.util, io, json, math, os, re, shutil, socketserver, subprocess, sys, tempfile, threading, time
 from pathlib import Path
@@ -81,7 +104,16 @@ HERE = Path(__file__).resolve().parent
 _spec = importlib.util.spec_from_file_location('_v2rules', HERE / '_v2rules.py')
 V2 = importlib.util.module_from_spec(_spec); _spec.loader.exec_module(V2)
 
-pytestmark = pytest.mark.skipif(sync_playwright is None or Image is None, reason='Playwright/PIL unavailable')
+# Browser rules (H0 to H21) need Playwright and PIL and take the one browser slot. The no-browser rules (H22 onward) need
+# neither and must run where there is no browser (the pilot gate, a laptop, CI). So there is no module-wide skip: the
+# browser rules skip themselves in the `sc` fixture. RULES_NO_BROWSER=1, or PILOT_GATE=1 as pilot_gate.sh sets it, makes
+# them skip even where Playwright is installed, so a run that is meant to use no browser cannot start one.
+NO_BROWSER = os.environ.get('RULES_NO_BROWSER') == '1' or os.environ.get('PILOT_GATE') == '1'
+BROWSER_MISSING = sync_playwright is None or Image is None
+# Every test that takes the `sc` fixture carries this mark (it rides on the fixture's params), so a browser rule is
+# skipped before any fixture of its runs.
+browser_rule = pytest.mark.skipif(sync_playwright is None or Image is None or NO_BROWSER,
+                                  reason='browser rule: Playwright or PIL is missing, or this run must not start a browser (RULES_NO_BROWSER=1, PILOT_GATE=1)')
 
 if os.environ.get('COSMIC') or not (HERE / 'inject.py').exists():
     COSMIC = Path(os.environ.get('COSMIC', '/home/claude/cosmic')); THEME = COSMIC / 'tools/explore/theme'
@@ -103,6 +135,7 @@ SETTLE = 6000 if (LIVE or not OFFLINE) else 2500
 HYPER_MAX_S = float(os.environ.get('HYPER_MAX_S', '8'))
 R_KM = 6378.137                                     # shared geodesy (grid-distance-maths)
 RESULTS = {}
+NB = 'no browser'                                     # the 'size' no-browser verdicts are filed under
 
 A = {'lat': 51.5079, 'lon': -0.0990}                # central London (UKPN area; 400, 275, 132 and 66 kV all within ~5 km)
 B = {'lat': 53.7360, 'lon': -0.9960}                # Drax, ~260 km north, outside the UKPN area
@@ -430,6 +463,11 @@ def browser():
         b = launch(p)
         yield b
         b.close()
+
+
+@pytest.fixture(scope='session', autouse=True)
+def _write_results():
+    yield
     finish_run()
 
 
@@ -1103,7 +1141,11 @@ GRID_LEFT_ON = r"""
    .map(e => ((e.getAttribute('aria-label') || '') + ' ' + e.textContent).replace(/\s+/g, ' ').trim()).filter(t => /\bkv\b|substation|grid lines?/i.test(t) && !/repd|ukpn|secondar|lightning/i.test(t)).map(t => t.slice(0, 50))
 """
 LINE_LAYERS = r'^(places|grid|grid-subs|lines3d[-\w]*|darkfx|darkfx-nodes|dark-grid|dark-halo|zoom-wide)$|highway|tower|pylon|catenar'
-TOWER_INFER = re.compile(r'estimated tower|infill|implied tower|towers?\s+(are\s+)?assumed|drawn raised', re.I)
+# Owner addendum 5: "no implied or infill towers", no "drawn raised". The caption this rule was written against read
+# "Towers: assumed at mapped vertices, infill and shape estimated." Any of its three claims is caught on its own: towers
+# assumed (with or without a colon), infill, tower shape or sag estimated. Taking out one word does not pass it.
+TOWER_INFER = re.compile(r'estimated towers?|infill|implied towers?|towers?\W{0,3}(are\s+|were\s+)?assumed|assumed towers?|drawn raised'
+                         r'|towers?\b[^.;]{0,60}\bshape\s+(is\s+|are\s+)?estimated|\b(tower )?shapes? and sag (are\s+)?estimated', re.I)
 NOT_RECORDED = 'overhead or underground: not recorded'
 
 
@@ -1356,8 +1398,10 @@ def scenario(browser, url, w, h):
     return out
 
 
-@pytest.fixture(params=SIZES, ids=IDS)
-def sc(request, browser, base_url):
+@pytest.fixture(params=[pytest.param(s, marks=browser_rule) for s in SIZES], ids=IDS)
+def sc(request):
+    if NO_BROWSER or BROWSER_MISSING: pytest.skip('browser rule: no browser in this run')    # second guard, should the mark ever be lost
+    browser, base_url = request.getfixturevalue('browser'), request.getfixturevalue('base_url')   # only now: no browser starts for a skipped rule
     w, h = request.param
     s = scenario(browser, base_url, w, h)
     s['_size'] = f'{w}x{h}'; s['_w'] = w
@@ -1365,9 +1409,70 @@ def sc(request, browser, base_url):
 
 
 # ---------------------------------------------------------------- verdicts
-def chk(name, ok, pkg, built=True, **detail):
-    """one check of a rule: pkg = the package that builds or owns it; built = its feature is present in the tree"""
-    return {'check': name, 'ok': bool(ok), 'pkg': pkg, 'built': bool(built), **detail}
+# EXPECTED against BROKEN. A check that fails while the package that builds it has not landed is an EXPECTED failure:
+# it names the package, pytest reports it as xfail, and it does not turn a train gate red. A check that fails once its
+# package is in the tree is a BROKEN rule: pytest reports it as failed. QA_STRICT=1 (the release gate to testers) fails
+# both. The two tables below are the register of expected failures; keep them current.
+#   MARKS    a package has landed when its own mark is in the tree: a file, and a pattern only that package adds. Read
+#            from the tree itself, so it works in any checkout.
+#   WAITING  packages with no mark known that have not landed. One of these has landed once a commit in the tree's
+#            history names it, as a train commit does ("Drone View views (WP13, owner addenda 6-8): ...").
+# A package in neither table counts as landed, so a failure there is BROKEN: the safe side.
+MARKS = {
+    'WP13': ('pilot-view.js', r'.'),                      # views, always dark, CARTO only (addenda 6 to 8)
+    'WP14': ('pilot-budget.js', r'takeThin'),             # phone budget v2: thin strokes reserved at every height
+    'WP28': ('pilot-stick.js', r'settleStart\('),         # release means hover
+    'N1': ('pilot.js', r'/\*LAW:BEGIN\*/'),               # the speed law; FAST is held, never latched
+    'WP12B': ('pilot-hyperjump.js', r'\bP\.flyTo\s*=\s*\w'),   # one clock: every flight through the one profile
+    'B11': ('pilot-zoomout.js', r'THIN_KINDS'),           # 132 and 66 kV from height
+    'A7': ('pilot-budget.js', r'takeEven'),               # the level-of-detail law
+    'WP15B': ('pilot-lines3d.js', r'\bP\.seen\s*='),      # PILOT.seen; tower markers only where seen
+    'N4': ('pilot-pylons.js', r'.'),                      # pylons that rise
+    'B01': ('pilot-hyperjump.js', r'ESTIMATE_NOTE'),      # Next and Previous on substations; its hops say "straight-line estimate, not a route"
+    'WP22': ('pilot-fuse.js', r'.'), 'A5': ('pilot-fuse.js', r'.'),   # hand-off both ways with GridAtlas
+    'A9': ('test_gridnav_parity.py', r'(?im)^def test_(?:\w*_)?g1(?:_\w*)?\('),   # journey G1 side by side
+    'WP30': ('../../../docs/testers/GO-NO-GO.md', r'.'),  # the go or no-go checklist
+}
+WAITING = {'WP26', 'WP27', 'WP36',                        # honesty line one tap away; SatNav provenance; offline pack
+           'N2', 'N3', 'N5', 'A4', 'A6', 'A10'}           # height; arrival; labels and the hand; map hand; ground to the horizon; synthesis
+_HIST = None
+
+
+def _history():
+    """commit subjects of the tree under test (None when there is no usable history: not a git tree, or a shallow one)"""
+    global _HIST
+    if _HIST is None:
+        try:
+            shallow = subprocess.run(['git', '-C', str(THEME), 'rev-parse', '--is-shallow-repository'], capture_output=True, text=True, timeout=10).stdout.strip()
+            r = subprocess.run(['git', '-C', str(THEME), 'log', '--format=%s', '-n', '800'], capture_output=True, text=True, timeout=20)
+            _HIST = r.stdout.splitlines() if r.returncode == 0 and shallow != 'true' and len(r.stdout.splitlines()) >= 20 else False
+        except Exception:
+            _HIST = False
+    return _HIST or None
+
+
+def landed(pid):
+    """has this package landed in the tree under test?"""
+    if pid in MARKS:
+        f, rx = MARKS[pid]; f = THEME / f
+        return f.exists() and re.search(rx, f.read_text(errors='ignore')) is not None
+    if pid in WAITING:
+        h = _history()
+        return bool(h) and any(re.search(r'(?<![\w@])(?<!for )' + re.escape(pid) + r'(?![\w-])', x) for x in h)
+    return True
+
+
+def waiting(pkg):
+    """the packages a check's label names that have not landed, e.g. 'B11+WP15B' -> ['WP15B']"""
+    return [x for x in re.findall(r'[A-Z]{1,3}-?[0-9]{1,2}B?', str(pkg)) if not landed(x)]
+
+
+def chk(name, ok, pkg, built=None, **detail):
+    """one check of a rule: pkg = the package that builds or owns it. built: True = its feature is in the tree (a failure
+    is a broken rule), False = not yet (a failure is expected); left out, it is read from MARKS and WAITING."""
+    wait = waiting(pkg) if built is None else []
+    b = (not wait) if built is None else bool(built)
+    return {'check': name, 'ok': bool(ok), 'pkg': pkg, 'built': b, **({'waiting_for': wait} if wait else {}), **detail}
 
 
 def verdict(rule, size, checks, detail=None):
@@ -1375,14 +1480,21 @@ def verdict(rule, size, checks, detail=None):
     broken = [c for c in bad if c['built']]
     pending = [c for c in bad if not c['built']]
     status = 'pass' if not bad else 'fail' if (broken or STRICT) else 'xfail'
-    pk = sorted({c['pkg'] for c in pending})
-    RESULTS.setdefault(rule, {})[size] = {'status': status, 'pass': status == 'pass', 'checks': checks, 'detail': detail,
-                                          'pending_packages': pk, 'data': 'live page' if LIVE else 'local mirror'}
+    pk = sorted({w for c in pending for w in (c.get('waiting_for') or [c['pkg']])})
+    RESULTS.setdefault(rule, {})[size] = {'status': status, 'pass': status == 'pass', 'class': 'pass' if not bad else 'broken' if broken else 'expected',
+                                          'checks': checks, 'detail': detail, 'pending_packages': pk, 'waiting_for': pk,
+                                          'kind': 'no browser' if size == NB else 'browser',
+                                          'data': 'the tree\'s own code (no browser, no data files)' if size == NB else 'live page' if LIVE else 'local mirror'}
     if status == 'pass': return
+    names = lambda cs: '; '.join(f"{c['check']} ({c['pkg']})" for c in cs)
+    exp = f'EXPECTED, not a broken rule: waiting for {", ".join(pk)} :: {names(pending)}' if pending else ''
     if status == 'xfail':
-        pytest.xfail(f'not built yet: {", ".join(pk)} :: ' + '; '.join(f"{c['check']} ({c['pkg']})" for c in pending)[:900])
-    msg = '; '.join(f"{c['check']} ({c['pkg']}{'' if c['built'] else ', not built'})" for c in (broken or pending))
-    pytest.fail(f'{rule} @ {size}: FAILED {msg} :: ' + json.dumps({'checks': checks, 'detail': detail}, default=str)[:2400], pytrace=False)
+        pytest.xfail(exp[:1100])
+    if broken:
+        msg = f'BROKEN: {rule} @ {size}: {names(broken)}' + (f' | also {exp}' if exp else '')
+    else:
+        msg = f'{exp} | failed here only because this is a strict run (QA_STRICT=1): {rule} @ {size}'
+    pytest.fail(msg[:1800] + ' :: ' + json.dumps({'checks': checks, 'detail': detail}, default=str)[:2400], pytrace=False)
 
 
 def tree_sha():
@@ -1407,15 +1519,16 @@ def finish_run():
     if RUNMD:
         m = RESULTS['_meta']
         lines = [f"\n## Run {m['utc']} on {m['tree']} @ {m['sha']}{' (uncommitted changes)' if m['dirty'] else ''}",
-                 f"Data: {m['data']}. Strict: {m['strict']}.\n", '| rule | ' + ' | '.join(IDS) + ' | failing checks (package) |', '|---|' + '---|' * len(IDS) + '---|']
+                 f"Data: {m['data']}. Strict: {m['strict']}. expected = the package named has not landed; broken = it has, and the rule fails.\n",
+                 '| rule | ' + ' | '.join(IDS + [NB]) + ' | failing checks (package) |', '|---|' + '---|' * (len(IDS) + 1) + '---|']
         for rule in sorted((k for k in RESULTS if not k.startswith('_')), key=lambda r: int(re.match(r'H(\d+)', r).group(1))):
             per = RESULTS[rule]
             fails = sorted({f"{c['check']} ({c['pkg']}{'' if c['built'] else ', not built'})" for s in per.values() for c in s['checks'] if not c['ok']})
-            lines.append(f"| {rule} | " + ' | '.join(per.get(i, {}).get('status', '-') for i in IDS) + ' | ' + ('; '.join(fails) or '-').replace('|', '/') + ' |')
+            lines.append(f"| {rule} | " + ' | '.join(per.get(i, {}).get('class', '-') for i in IDS + [NB]) + ' | ' + ('; '.join(fails) or '-').replace('|', '/') + ' |')
         n = {}
         for rule, per in RESULTS.items():
             if rule.startswith('_'): continue
-            for s in per.values(): n[s['status']] = n.get(s['status'], 0) + 1
+            for s in per.values(): n[s['class']] = n.get(s['class'], 0) + 1
         lines.append('\nTotals: ' + ', '.join(f'{k} {v}' for k, v in sorted(n.items())) + '\n')
         with open(RUNMD, 'a') as f: f.write('\n'.join(lines) + '\n')
 
@@ -1589,7 +1702,7 @@ def test_h6_handoff(sc):
     fwd_ok = bool(c) and c[0]['km_to_B'] <= 3
     rev_ok = bool(rev) and rev.get('km_to_link_place', 1e9) <= 3 and not rev.get('errors')
     checks = [chk('Drone View offers a GridAtlas link at the current place', fwd_ok, 'WP22', built=has_link, best=c[:2]),
-              chk('Drone View opened with the same parameters lands at the same place', rev_ok, 'WP22', built=fwd_ok, reverse=rev),
+              chk('Drone View opened with the same parameters lands at the same place', rev_ok, 'WP22 (A5)', reverse=rev, forward_link=fwd_ok),
               chk('GridAtlas preview implements navigate and links back', bool(ga.get('navigate_defined_in')) and bool(ga.get('links_to_drone_view_in')), 'WP29',
                   built=bool(ga.get('tree')), tree=ga)]
     verdict('H6 Drone View <-> GridAtlas hand-off at the same place', sc['_size'], checks, {'api_links': links['api']})
@@ -1604,8 +1717,8 @@ def test_h7_honesty_and_wording(sc):
         per[k] = {'live_claims': live_claims([h['t'] for h in L['hits']]), 'not_live_visible': bool(HONESTY[0].search(L['block']))}
     ws = wording_scan()
     checks = [chk('"illustrative ... public data; not live; not a connection study" within one tap of rest', bool(tap.get('where')), 'WP26', where=tap.get('where'), tried=tap.get('tried')),
-              chk('no visible live claim at any height', not any(p['live_claims'] for p in per.values()), 'WP26', per_height=per),
-              chk('static wording scan of the theme (live claims, religious terms, owner first name)', ws['n'] == 0, 'WP26', scan=ws)]
+              chk('no visible live claim at any height', not any(p['live_claims'] for p in per.values()), 'WP26', built=True, per_height=per),
+              chk('static wording scan of the theme (live claims, religious terms, owner first name)', ws['n'] == 0, 'WP26', built=True, scan=ws)]
     verdict('H7 honesty line within one tap; no banned wording', sc['_size'], checks)
 
 
@@ -1655,7 +1768,7 @@ def test_h10_compass_from_satnav(sc):
 def test_h11_gps(sc):
     g = sc['gps']; st = sc['compass']['static']
     no_load = sc['geo_calls_on_load'] in (0, None) and g.get('calls_before_tap') in (0, None)
-    checks = [chk('no geolocation call or prompt on load', no_load, 'WP27', calls_on_load=sc['geo_calls_on_load'], before_tap=g.get('calls_before_tap'),
+    checks = [chk('no geolocation call or prompt on load', no_load, 'WP27', built=True, calls_on_load=sc['geo_calls_on_load'], before_tap=g.get('calls_before_tap'),
                   permission_queries_on_load=sc.get('geo_perm_queries_on_load'))]
     if sc['_w'] >= 900:
         gr = g.get('granted') or {}
@@ -1676,9 +1789,9 @@ def test_h12_offline(sc):
     reload_ok = (o.get('offline_reload') or {}).get('loaded') and not (o.get('offline_reload') or {}).get('nav_err')
     checks = [chk('"Make available offline" in MORE or GO', built, 'WP36', built=built, entry=o.get('entry')),
               chk('size shown before download', bool(o.get('size_text')), 'WP36', built=built, size=o.get('size_text')),
-              chk('progress, saved, remove option', bool(o.get('progress_seen')) and o.get('saved') and bool(o.get('remove_control')), 'WP36', built=built,
-                  progress=o.get('progress_seen'), saved=o.get('saved'), remove=o.get('remove_control')),
-              chk('service worker + Cache Storage', bool((o.get('sw') or {}).get('regs')) and bool(o.get('caches')), 'WP36', built=built, sw=o.get('sw')),
+              chk('progress, saved, remove option', bool(o.get('progress_seen')) and o.get('saved') and bool(o.get('remove_control')), 'WP36',
+                  progress=o.get('progress_seen'), saved=o.get('saved'), remove=o.get('remove_control'), entry_present=built),
+              chk('service worker + Cache Storage', bool((o.get('sw') or {}).get('regs')) and bool(o.get('caches')), 'WP36', sw=o.get('sw'), entry_present=built),
               chk('navigate offline between cached points, and reload offline', off_nav and reload_ok, 'WP36', built=built and bool(o.get('saved')),
                   hop=o.get('offline_hop'), reload=o.get('offline_reload'))]
     verdict('H12 Make available offline; navigate offline', sc['_size'], checks)
@@ -1719,7 +1832,7 @@ def test_h14_ukpn_cloud_unknown_never_zero(sc):
                   points_per_frame=round(pts / fr, 1), labels_per_frame=round(txt / fr, 1)),
               chk('outside the UKPN area the secondaries readout says "unknown"', any(re.search(r'unknown', t, re.I) for t in readout), 'WP23',
                   built=any(re.search(r'unknown', t, re.I) for t in readout) or bool(out.get('zero_texts')), readout=readout[:6]),
-              chk('no "0 <thing>" shown for an unknown, at any height or outside UKPN', not zero, 'WP26', zero_texts=zero)]
+              chk('no "0 <thing>" shown for an unknown, at any height or outside UKPN', not zero, 'WP26', built=True, zero_texts=zero)]
     verdict('H14 UKPN secondaries cloud at regional height; unknown, never zero', sc['_size'], checks, {'ukpn_api_at_drax': out.get('ukpn_api')})
 
 
@@ -1780,7 +1893,9 @@ def test_h17_grid_off_no_lines_towers_only_mapped(sc):
 # ---------------------------------------------------------------- H18 towers only where mapped, in drawing and in words (addendum 5)
 def test_h18_no_tower_where_none_mapped(sc):
     st = tower_inference_static()
-    checks = [chk('no implied / estimated / infill / assumed tower and no "drawn raised" in visible strings or drawing code', not st['hits'], 'WP15+WP01', hits=st['hits']),
+    # RELAY-1906: the fix is the whole sentence at pilot.js:436, and WP15B's hunk for pilot.js replaces it. So this check
+    # waits for WP15B: expected until WP15B is in the tree, broken if WP15B lands and the sentence is still there.
+    checks = [chk('no implied / estimated / infill / assumed tower and no "drawn raised" in visible strings or drawing code', not st['hits'], 'WP15B (its hunk for pilot.js)', hits=st['hits']),
               chk('a line card without a placement tag says "overhead or underground: not recorded"', bool(st['not_recorded_in']), 'WP15',
                   built=bool(st['not_recorded_in']), files=st['not_recorded_in'])]
     verdict('H18 no tower drawn or claimed in wording where none is mapped', sc['_size'], checks)
@@ -1850,6 +1965,525 @@ def test_h21_long_leg_supersonic_short_leg_low(sc):
     verdict('H21 over 50 miles: climb and exceed Mach 1; under 50 miles stay low', sc['_size'], checks)
 
 
+# ================================================================ the owner's rulings since addendum 10 (lane A8)
+# H22 onward: one rule per ruling, newest and strongest complaints first. Each is a plain sentence, the addendum or
+# relay it protects and the package that builds it (RULES below), and checks that need no browser: numbers from the
+# page's own code run in node by _rules_page.mjs (the owner's recordings driven through pilot.js and the modules as
+# shipped), or the code read as text. What a rule cannot see without a browser (pixels, real touch, a phone's frame
+# time, the data files) is said in its result and stays with the browser test named there.
+NODE = shutil.which('node')
+PAGE_HELPER = HERE / '_rules_page.mjs'
+_PAGE = {}
+RELEASE_MAX_S = 1.5        # "about a second" after letting go (the owner: "Can't stop"). WP28 states 1.3 s; lane N1 tests 1.45 s.
+STILL_MAX_S = 1.0          # the most a flight may sit at its starting height, or show a still picture
+RAIL_MAX_S = 25            # the rail, hover to whole country: "about fifteen seconds" in the fifth recording (12 s measured in node)
+ME = 'A8 (the rules test)'
+
+
+def page(*names):
+    """numbers from the page's own code run in node, no browser: one run of _rules_page.mjs per scenario, kept"""
+    want = [n for n in names if n not in _PAGE]
+    if want:
+        out, err = {}, ''
+        if not NODE: err = 'node is not installed'
+        elif not PAGE_HELPER.exists(): err = f'{PAGE_HELPER.name} is missing beside the rules test'
+        else:
+            try:
+                r = subprocess.run([NODE, str(PAGE_HELPER), str(THEME), ','.join(want)], capture_output=True, text=True, timeout=240)
+                last = r.stdout.strip().splitlines()[-1] if r.stdout.strip() else ''
+                out = json.loads(last) if last.startswith('{') else {}
+                err = (r.stderr or '').strip()[-300:]
+            except Exception as e:
+                err = str(e)[:300]
+        for n in want: _PAGE[n] = out.get(n) or {'error': 'no result from the helper' + (': ' + err if err else '')}
+    return _PAGE[names[0]] if len(names) == 1 else [_PAGE[n] for n in names]
+
+
+def unmeasured(rule, *results):
+    """a rule the helper could not measure is never a pass: it fails as the rules test's own fault, and says so"""
+    errs = [r['error'] for r in results if isinstance(r, dict) and r.get('error')]
+    if not errs: return False
+    verdict(rule, NB, [chk('NOT MEASURED: the page\'s own code could not be run in node (a fault of the rules test or its helper, not of the product)', False, ME, built=True, errors=errs)])
+    return True
+
+
+def src(name):
+    f = THEME / name
+    return f.read_text(errors='ignore') if f.exists() else ''
+
+
+def code_of(name):
+    """a script with its comments blanked (line numbers kept)"""
+    raw = src(name)
+    code = re.sub(r'/\*.*?\*/', lambda m: re.sub(r'[^\n]', ' ', m.group(0)), raw, flags=re.S)
+    return re.sub(r'(?m)(^|[^:\'"\\])//[^\n]*', r'\1', code)
+
+
+def where(name, rx, flags=0, code=True):
+    """file:line of every match of rx in a theme file"""
+    t = code_of(name) if code else src(name)
+    return [f'{name}:{t.count(chr(10), 0, m.start()) + 1}' for m in re.finditer(rx, t, flags)]
+
+
+def modules():
+    return sorted(f.name for f in THEME.glob('pilot*.js'))
+
+
+def visible_strings(name):
+    return js_strings(src(name)) if name.endswith('.js') else [re.sub(r'<[^>]+>', ' ', re.sub(r'<!--.*?-->|<script.*?</script>|<style.*?</style>', ' ', src(name), flags=re.S))]
+
+
+def slim(d, *keys):
+    return {k: d.get(k) for k in keys} if isinstance(d, dict) else d
+
+
+# ---------------------------------------------------------------- H22 release means hover (addenda 9 and 19)
+def test_h22_release_means_hover():
+    rule = 'H22 let go and it stops: release means hover'
+    r = page('release')
+    if unmeasured(rule, r): return
+    low, high, fast = r['low'], r['high'], r['fast_on']
+    rest = lambda x: x.get('stop_s') is not None and x['stop_s'] <= RELEASE_MAX_S
+    checks = [
+        chk(f'pushed to {low["top_kmh"]} km/h at 321 m, then let go: at rest within {RELEASE_MAX_S} s and it stays at rest (his recording: 504 km/h held after letting go)',
+            rest(low), 'WP28', **slim(low, 'top_kmh', 'stop_s', 'speed_kmh_1p5s_after', 'speed_kmh_5s_after', 'travel_after_release_m')),
+        chk(f'the same at 27,815 m, let go at {high["top_kmh"]} km/h: at rest within {RELEASE_MAX_S} s (his recording: about ten seconds)',
+            rest(high), 'WP28', **slim(high, 'top_kmh', 'stop_s', 'speed_kmh_1p5s_after', 'speed_kmh_5s_after')),
+        chk(f'the same with FAST switched on: no speed is kept once he lets go', rest(fast), 'WP28', **slim(fast, 'top_kmh', 'fast', 'stop_s', 'speed_kmh_1p5s_after', 'speed_kmh_5s_after')),
+        chk('pushing and letting go at 321 m never changes the height', low.get('height_change_m', 1e9) <= 1, 'WP28', built=True, height_change_m=low.get('height_change_m')),
+    ]
+    verdict(rule, NB, checks, {'bar': f'{RELEASE_MAX_S} s for "about a second" (coordinator\'s reading in RELAY-1831; the owner may set another number)',
+                               'not seen without a browser': 'a real thumb and a phone\'s frame time: test_pilot_stick.py', 'modules': r.get('modules')})
+
+
+# ---------------------------------------------------------------- H23 nothing flies or climbs by itself; he can inch (addenda 19, 20)
+def test_h23_fast_never_flies_by_itself_and_he_can_inch():
+    rule = 'H23 nothing flies or climbs by itself, and a small push is a small speed'
+    f, i, r = page('fast', 'inch', 'release')
+    if unmeasured(rule, f, i, r): return
+    tap, both, s100, t294 = f['tap_only'], f['stick_and_fast'], i['small_push_100m'], i['touch_294m']
+    steady = lambda x: (x.get('kmh_at_2s') or 0) > 0 and abs(x['kmh_at_4s'] - x['kmh_at_2s']) <= max(0.5, 0.05 * x['kmh_at_2s'])
+    checks = [
+        chk('a tap on FAST with nothing held: four seconds later the speed is 0 and the height has not changed (his recording: FAST flew off and climbed by itself)',
+            tap['speed_kmh_after_4s'] <= 1 and abs(tap['height_gain_m']) <= 1, 'N1', **tap),
+        chk('the stick held forward with FAST for 12 s and no touch on the rail: the height does not change (his recording: 233 m to 51 km)',
+            abs(both['height_gain_m']) <= 5, 'N1', **both),
+        chk('the stick held forward at 27,815 m: the height does not change', r['high'].get('height_change_m', 1e9) <= 5, 'N1', height_change_m=r['high'].get('height_change_m')),
+        chk('a part push held at 294 m is one steady speed (his recording: 228 then 470 km/h from one touch)', steady(t294), 'N1', **t294),
+        chk('a small push at 100 m moves, steadily, at under 20 km/h (he can inch)', steady(s100) and s100['kmh_at_4s'] <= 20, 'N1', **s100),
+    ]
+    verdict(rule, NB, checks, {'basis': 'the owner\'s recordings in addendum 19 ("ability to hover", "the controls are not really fluid") and the direction in addendum 20 '
+                                        '(helicopter speeds, inching, hovering); the numbers are the coordinator\'s order FLUID-5 (N1, N2), which the owner may overrule',
+                               'modules': f.get('modules')})
+
+
+# ---------------------------------------------------------------- H24 Fly here from the whole-country view (addendum 22)
+def test_h24_fly_here_from_the_whole_country_view_arrives_with_the_picture_moving():
+    rule = 'H24 Fly here from the whole-country view arrives in seconds, the picture moving the whole way'
+    r = page('flyhere_high')
+    if unmeasured(rule, r): return
+    card, mod = r['card_button'], r['module_route']
+    if unmeasured(rule, card, mod): return
+    soon = lambda x: bool(x.get('arrived')) and x['seconds'] <= HYPER_MAX_S
+    moving = lambda x: bool(x.get('arrived')) and x['seconds_picture_still'] <= STILL_MAX_S and x['seconds_at_starting_height'] <= STILL_MAX_S
+    def hover(x):
+        e = x.get('end') or {}
+        return bool(x.get('arrived')) and e.get('speed_kmh') == 0 and (e.get('height_m') or 1e9) <= 1000 and (e.get('km_from_target') if e.get('km_from_target') is not None else 1e9) <= 1.0 \
+            and (e.get('moved_in_2s_m') or 0) <= 1 and (e.get('height_change_in_2s_m') or 0) <= 1
+    num = lambda x: slim(x, 'seconds', 'peak_height_m', 'seconds_at_starting_height', 'seconds_picture_still', 'top_speed_kmh', 'end', 'cancelled')
+    checks = [
+        chk(f'a flight a sheet starts (PILOT.flyTo), from 390,720 m over London to Chesterfield Substation, {mod.get("leg_km")} km: arrives within {HYPER_MAX_S:g} s', soon(mod), 'WP12B', **num(mod)),
+        chk(f'it never sits at its starting height and the picture is never still for more than {STILL_MAX_S:g} s (his recording: 16 s and more at 403,731 m)', moving(mod), 'WP12B', **num(mod)),
+        chk(f'the card\'s own Fly here button, the one he pressed, takes the same flight: arrives within {HYPER_MAX_S:g} s with the picture moving', soon(card) and moving(card), 'WP12B', **num(card),
+            note='needs the one-line change in pilot.js that WP12B filed as a hunk (/tmp/vk/build/WP12/HUNKS/pilot.js.diff): the button must call PILOT.flyTo'),
+        chk('it ends in a hover over the place: speed 0, under 1,000 m, within 1 km of it, still two seconds later', hover(card), 'WP12B', built=True, end=card.get('end'), arrived=card.get('arrived')),
+    ]
+    verdict(rule, NB, checks, {'bar': f'{HYPER_MAX_S:g} s for "only seconds" (owner addendum 10: "even the longest GB leg takes only seconds"; the same bar as H4)',
+                               'picture': 'over each half second the camera must move, along the ground and in height together, at least 2 percent of its own height',
+                               'not seen without a browser': 'what is drawn on the way: test_pilot_hyperjump.py', 'modules': r.get('modules')})
+
+
+# ---------------------------------------------------------------- H25 the three behaviours of RELAY-1812 (addendum 20, fifth recording)
+def test_h25_rail_fly_here_and_turning_on_the_spot_keep_working():
+    rule = 'H25 the path that works: the rail alone, tap then Fly here, and a full turn on the spot'
+    rail, turn, low = page('rail', 'turn', 'flyhere_low')
+    if unmeasured(rule, rail, turn, low): return
+    keep = 'regression for N1, N2, N3, WP28, A4'          # these pass today: a failure is a broken rule, whoever is in the tree
+    up, down, end, e = rail['up'], rail['down'], rail['end'], low.get('end') or {}
+    way = lambda x, reach: reach and x['seconds'] <= RAIL_MAX_S and x['max_speed_kmh'] <= 0.1 and x['moved_m'] <= 1
+    checks = [
+        chk(f'the rail alone climbs from a hover at 233 m to the whole country (450 km): speed 0 throughout, straight up, within {RAIL_MAX_S} s', way(up, up['reached_m'] >= rail['whole_country_m']), keep, built=True, **up),
+        chk(f'the rail alone comes back down to under 300 m the same way', way(down, down['reached_m'] <= rail['back_m']), keep, built=True, **down),
+        chk('and he is left in a hover: speed 0, height steady', end['speed_kmh'] <= 0.1 and end['height_change_last_second_m'] <= 1, keep, built=True, **end),
+        chk('tap, card, Fly here from 45 km ends in a hover on the tapped point: speed 0, within 1 km of it, still two seconds later',
+            bool(low.get('arrived')) and e.get('speed_kmh') == 0 and (e.get('km_from_target') if e.get('km_from_target') is not None else 1e9) <= 1.0 and (e.get('moved_in_2s_m') or 0) <= 1, keep, built=True,
+            seconds=low.get('seconds'), end=e),
+        chk('in a hover at 178 m a full circle on the spot: speed 0, position and height held', turn['swept_deg'] >= 360 and turn['max_speed_kmh'] <= 0.1 and turn['moved_m'] <= 1 and turn['height_change_m'] <= 1,
+            keep, built=True, **slim(turn, 'swept_deg', 'seconds', 'max_speed_kmh', 'moved_m', 'height_change_m')),
+    ]
+    verdict(rule, NB, checks, {'bar': f'{RAIL_MAX_S} s each way for "about fifteen seconds" (RELAY-1812)',
+                               'not seen without a browser': 'the tap itself and the chip: test_pilot_flyhere.py; the rail under a real thumb: test_pilot_stick.py', 'modules': rail.get('modules')})
+
+
+# ---------------------------------------------------------------- H26 a switched-on layer is drawn at every height (addendum 21)
+SMALL_PRINT = 'far away only the higher voltages draw'      # the sentence in the owner's screenshot of 18:14
+THIN_WORDS = re.compile(r'thinned|not drawn at this height|left out', re.I)
+
+
+def test_h26_a_switched_on_layer_is_drawn_at_every_height():
+    rule = 'H26 a layer he has switched on is drawn at every height, thinned if need be, never dropped without words'
+    b = page('budget')
+    if unmeasured(rule, b): return
+    lv = b['levels']
+    short = {k: sorted(set(KVS) - set(v['kinds']) - set(v['thin'])) for k, v in lv.items() if set(KVS) - set(v['kinds']) - set(v['thin'])}
+    nodraw = {k: slim(v, 'subs', 'sec') for k, v in lv.items() if not v.get('subs') or not v.get('sec')}
+    grid = code_of('pilot-grid.js'); zoom = code_of('pilot-zoomout.js')
+    askers = sorted({f for f in modules() if f != 'pilot-budget.js' and re.search(r'\.take(Thin|Even)\s*\(', code_of(f))})
+    said = [f for f in modules() if SMALL_PRINT in src(f)]
+    words = [f for f in ('pilot-grid.js', 'pilot-zoomout.js') if any(THIN_WORDS.search(x) for x in visible_strings(f))]
+    checks = [
+        chk('the phone budget allows all four voltages at each of its six heights, in full or as a thin stroke', len(lv) == 6 and not short, 'WP14', missing_by_level=short,
+            levels={k: {'kinds': v['kinds'], 'thin': v['thin']} for k, v in lv.items()}),
+        chk('substations and the secondaries have a drawing at each of the six heights (points or a cloud)', not nodraw, 'WP14', none_at=nodraw),
+        chk('the whole-country layer draws 132 and 66 kV, not 400 and 275 kV alone', bool(re.search(r"THIN_KINDS|KINDS\s*=\s*\[[^\]]*'132'[^\]]*'66'", zoom)), 'B11',
+            kinds=re.findall(r"(?:THIN_)?KINDS\s*=\s*\[[^\]]*\]", zoom)[:3]),
+        chk('the grid layer takes its voltages from the budget (full and thin), not from its own height table', bool(re.search(r'\.kinds\b', grid)) and bool(re.search(r'\.thin\b', grid)), 'B11',
+            note='this is B11\'s hunk for pilot-grid.js (/tmp/vk/build/B11/HUNKS/pilot-grid.js.diff): with B11 in the tree and the hunk left out, 132 kV still stops at 6 km',
+            height_table=where('pilot-grid.js', r'function lodKinds')),
+        chk('some drawing module asks the budget for the thin strokes it reserves', bool(askers), 'B11', askers=askers),
+        chk(f'no panel says "{SMALL_PRINT}"', not said, 'B11', files=said, lines=[w for f in said for w in where(f, re.escape(SMALL_PRINT), code=False)]),
+        chk('a voltage that is thinned or cannot be drawn at a height says so in words', bool(words), 'B11', files=words),
+    ]
+    verdict(rule, NB, checks, {'not seen without a browser': 'the ink itself at 13 km and 300 km: test_pilot_wide_kinds.py (B11), and H13 in this file', 'modules': b.get('modules')})
+
+
+# ---------------------------------------------------------------- H27 always dark, never a light start (addenda 7 and 8)
+def _lum(hexcol):
+    h = hexcol.lstrip('#'); h = ''.join(x * 2 for x in h) if len(h) in (3, 4) else h
+    return (0.2126 * int(h[0:2], 16) + 0.7152 * int(h[2:4], 16) + 0.0722 * int(h[4:6], 16)) / 255
+
+
+def light_surfaces_css():
+    """information: near-white surfaces in the theme's stylesheets (accent colours are a selected state, INDEX.md decision 2)"""
+    out = []
+    for f in sorted(THEME.glob('pilot*.css')):
+        css = re.sub(r'/\*.*?\*/', lambda m: re.sub(r'[^\n]', ' ', m.group(0)), f.read_text(errors='ignore'), flags=re.S)
+        for m in re.finditer(r'([^{}]+)\{([^{}]*)\}', css):
+            for d in re.finditer(r'(?<![-\w])background(?:-color)?\s*:\s*([^;]+)', m.group(2)):
+                for c in re.finditer(r'#[0-9a-fA-F]{3,8}\b', d.group(1)):
+                    h = c.group(0).lstrip('#'); h = ''.join(x * 2 for x in h) if len(h) in (3, 4) else h
+                    rgb = [int(h[i:i + 2], 16) for i in (0, 2, 4)]; a = int(h[6:8], 16) / 255 if len(h) == 8 else 1
+                    if a >= 0.35 and _lum(h[:6]) > 0.6 and max(rgb) - min(rgb) < 40:
+                        out.append(f'{f.name}:{css.count(chr(10), 0, m.start(2)) + 1} {m.group(1).strip()[-40:]} {c.group(0)}')
+    return out
+
+
+def test_h27_always_dark_and_never_a_light_start():
+    rule = 'H27 the app is always dark and never opens on a light view'
+    v = page('view_start')
+    if unmeasured(rule, v): return
+    cases = v['cases']; mode_src = code_of('pilot-modes.js')
+    never = {k: cases.get(k) for k in ('nothing_stored', 'light_style', 'street', 'map_street', 'old_street_mode')}
+    wrong = {k: c for k, c in never.items() if not c or c.get('view') != 'sat' or c.get('style') == 'light'}
+    bgs = re.findall(r"\bbg\s*:\s*'(#[0-9a-fA-F]{3,8})'", mode_src)
+    osm = [w for f in ('pilot-modes.js', 'pilot-view.js') for w in where(f, r'tile\.openstreetmap\.org')]
+    checks = [
+        chk('a fresh visit, a remembered light Map and a remembered Street choice all open on Satellite, never on a light view', not wrong, 'WP13', wrong=wrong, cases=never),
+        chk('a remembered dark Map or Grid Highway is still restored (only light and Street are refused)',
+            (cases.get('dark_map') or {}).get('view') == 'map' and (cases.get('dark_map') or {}).get('style') == 'dark' and (cases.get('highway') or {}).get('view') == 'highway', 'WP13',
+            dark_map=cases.get('dark_map'), highway=cases.get('highway')),
+        chk('the bare ground beyond the tiles is dark under every Map style', bool(bgs) and all(_lum(c) <= 0.12 for c in bgs), 'WP13', ground_colours=bgs),
+        chk('the light Map style is drawn dimmed under the dark controls', bool(re.search(r"id\s*:\s*'view-dim'", code_of('pilot-view.js'))), 'WP13'),
+        chk('the view modules name no OpenStreetMap standard tile address', not osm, 'WP13', lines=osm),
+    ]
+    verdict(rule, NB, checks, {'not seen without a browser': 'the colours on screen in every view: test_pilot_v2_guard.py G10 and test_pilot_view.py (H19 points at them)',
+                               'information only, for a ruling': {'near-white surfaces in the stylesheets': light_surfaces_css(),
+                                                                  'OpenStreetMap standard tiles elsewhere in the theme': [w for f in modules() if f not in ('pilot-modes.js', 'pilot-view.js') for w in where(f, r'tile\.openstreetmap\.org')]},
+                               'modules': v.get('modules')})
+
+
+# ---------------------------------------------------------------- H28 towers only where the source says overhead; cables still, never animated (addenda 5, 16, 17)
+ASKS_SEEN = re.compile(r'\b(?:P|PILOT)\.seen\s*\(|\bseenPoints\s*\(|\bseenOf\s*\(|\btowerOK\s*\(')   # a call, not a variable that happens to be named seen
+
+
+def test_h28_towers_only_on_sections_mapped_overhead_and_cables_never_animated():
+    rule = 'H28 towers stand only on sections mapped as overhead; a cable is a still marker; one function answers "can this be seen?"'
+    s = page('seen')
+    if unmeasured(rule, s): return
+    sec, sub = s.get('sections') or {}, s.get('substations') or {}
+    definers = sorted({f for f in modules() if re.search(r'\b(P|PILOT)\.seen\s*=', code_of(f))})
+    drawers = sorted({f for f in modules() if f != 'pilot.js' and (f == 'pilot-pylons.js' or re.search(r'(?i)function\s+\w*(tower|pylon)\w*\s*\(', code_of(f)))})
+    blind = [f for f in drawers if not ASKS_SEEN.search(code_of(f))]
+    risers = sorted({f for f in modules() if re.search(r'(?i)\brise\w*\s*[=(:]|RISE_MS', code_of(f))})
+    blind_rise = [f for f in risers if not ASKS_SEEN.search(code_of(f))]
+    checks = [
+        chk('PILOT.seen exists and one module defines it', bool(s.get('has_seen')) and len(definers) == 1, 'WP15B', defined_in=definers),
+        chk('a section tagged as an overhead line is "seen"; a cable is "hidden"; a line tagged underground or in a tunnel is "hidden"',
+            sec.get('overhead_line') == 'seen' and sec.get('cable') == 'hidden' and sec.get('line_tagged_underground') == 'hidden' and sec.get('line_in_tunnel') == 'hidden', 'WP15B', answers=sec),
+        chk('where the source is silent the answer is "not recorded", never a guess', sec.get('no_tags') == 'not recorded' and sec.get('nothing') == 'not recorded' and sub.get('no_tags') == 'not recorded', 'WP15B',
+            section=sec.get('no_tags'), substation=sub.get('no_tags')),
+        chk('a substation tagged outdoor is "seen"; indoor, underground or a building is "hidden"',
+            sub.get('outdoor') == 'seen' and all(sub.get(k) == 'hidden' for k in ('indoor', 'underground', 'building')), 'WP15B', answers=sub),
+        chk('every module that draws towers or pylons asks that function', bool(drawers) and not blind, 'WP15B', drawers=drawers, not_asking=blind),
+        chk('every module that makes something rise asks that function first', not blind_rise, 'WP15B', rising_in=risers, not_asking=blind_rise),
+    ]
+    verdict(rule, NB, checks, {'working rule': 'deciding "seen" from the source tags is the coordinator\'s working rule (addenda 16 and 17; INDEX.md point 6), which the owner may overrule',
+                               'not seen without a browser': 'that a cable is still drawn and nothing on it moves: test_pilot_lines3d.py (test_seen_api, test_tower_rise_only_with_motion_and_only_when_seen); '
+                                                             'the wording is H18', 'modules': s.get('modules')})
+
+
+# ---------------------------------------------------------------- H29 an identifier is never a label (RELAY-1812; addenda 20, 22)
+ID_LABEL = re.compile(r'\.label\(\s*DATA\.ids\[|(?:\bvar\s+)?(\w+)\s*=\s*DATA\.ids\[[^\]]*\]\s*,[^;]{0,200};[^}]{0,400}fillText\(\s*\1\b', re.S)
+
+
+def test_h29_an_identifier_is_never_used_as_a_label():
+    rule = 'H29 names where there are names, nothing where there are not: an identifier is never drawn as a label'
+    hits = where('pilot-ukpn.js', ID_LABEL.pattern, re.S)
+    checks = [chk('the secondaries layer never draws a site\'s identifier (EPN-S..., LPN-S...) as its label; the identifier belongs on the card', not hits, 'N5', lines=hits)]
+    verdict(rule, NB, checks, {'seen in': 'the owner\'s recordings A, E and F', 'not seen without a browser': 'the labels on screen over London'})
+
+
+# ---------------------------------------------------------------- H30 touching the stick cancels a flight into a hover (addendum 10)
+def test_h30_touching_the_stick_cancels_a_flight_into_a_hover():
+    rule = 'H30 a long flight is cancelled at any moment by touching the stick, which leaves him hovering where he is'
+    c = page('cancel')
+    if unmeasured(rule, c): return
+    checks = [
+        chk(f'a touch on the stick one second into a {c["leg_km"]} km flight ends the flight (no arrival at the far end)', not c['arrived_anyway'] and c['km_from_target_at_end'] > 10, 'WP12', built=True,
+            **slim(c, 'arrived_anyway', 'km_from_target_at_end')),
+        chk(f'and leaves a hover: at rest within {RELEASE_MAX_S} s, then position and height held', c.get('stop_s') is not None and c['stop_s'] <= RELEASE_MAX_S and c['moved_in_last_2s_m'] <= 1 and c['height_change_in_last_2s_m'] <= 1,
+            'WP12B', **slim(c, 'speed_kmh_at_touch', 'height_at_touch_m', 'stop_s', 'speed_kmh_1p5s_after', 'speed_kmh_6s_after')),
+    ]
+    verdict(rule, NB, checks, {'modules': c.get('modules')})
+
+
+# ---------------------------------------------------------------- H31 the feel is off under reduced motion (addendum 11)
+def test_h31_first_person_feel_is_off_under_reduced_motion():
+    rule = 'H31 the first-person feel scales down or off under reduced motion, and letting go still stops'
+    r = page('reduced')
+    if unmeasured(rule, r): return
+    w = r.get('worst_effect') or {}
+    checks = [
+        chk('the flight feel is built (bank, nose, heave, ground rush, hover drift)', bool(r.get('has_feel')), 'WP28'),
+        chk('under reduced motion every effect is zero through a hard turn and a stop', bool(r.get('has_feel')) and all(abs(x) < 1e-9 for x in w.values()) and not r.get('transform'), 'WP28', worst=w, transform=r.get('transform')),
+        chk(f'under reduced motion letting go still stops within {RELEASE_MAX_S} s', r.get('stop_s') is not None and r['stop_s'] <= RELEASE_MAX_S, 'WP28', stop_s=r.get('stop_s'), speed_kmh_4s_after=r.get('speed_kmh_4s_after')),
+    ]
+    verdict(rule, NB, checks, {'not seen without a browser': 'the size of each effect with motion on, and the phone frame budget: test_pilot_stick.py', 'modules': r.get('modules')})
+
+
+# ---------------------------------------------------------------- H32 joined both ways with GridAtlas (addendum 20)
+def test_h32_the_way_out_to_gridatlas_and_the_way_back():
+    rule = 'H32 Drone View and GridAtlas are joined both ways at the same place'
+    fuse = code_of('pilot-fuse.js')
+    checks = [
+        chk('the hand-off module is in the tree', bool(fuse), 'WP22 (A5)'),
+        chk('it reads the place a GridAtlas link carries (latitude and longitude), so the way back lands there', bool(re.search(r'latitude', fuse)) and bool(re.search(r'longitude', fuse)), 'WP22 (A5)',
+            note='H6 measures the round trip in a browser; today Drone View opened with GridAtlas\'s own parameters stays over London'),
+        chk('it writes the address GridAtlas reads (source_app says where the link came from)', bool(re.search(r'source_app', fuse)), 'WP22 (A5)'),
+    ]
+    verdict(rule, NB, checks, {'not seen without a browser': 'the round trip itself: H6 in this file and test_gridnav_parity.py::test_handoff_round_trip'})
+
+
+# ---------------------------------------------------------------- H33 an estimate says it is an estimate (addendum 18)
+ESTIMATE_WORDS = 'straight-line estimate, not a route'
+
+
+def test_h33_a_straight_line_estimate_says_it_is_an_estimate():
+    rule = 'H33 where no route is mapped, a straight line between two assets is labelled "straight-line estimate, not a route"'
+    drawers = sorted({f for f in modules() if re.search(r'(?i)estimate', ' '.join(visible_strings(f))) and re.search(r'(?i)straight', ' '.join(visible_strings(f)))})
+    said = sorted({f for f in modules() if any(ESTIMATE_WORDS in x.lower() for x in visible_strings(f))})
+    checks = [chk(f'a module that draws such a line carries the words "{ESTIMATE_WORDS}"', bool(said), 'B01, A10', says_it=said, speaks_of_straight_estimates=drawers,
+                  note='B01 (READY, not merged) says it for the hops of Next and Previous. No package draws estimates between other assets yet: the design lanes K04, K06, K07 and K09 '
+                       'decide which pairs get one, and A10 turns that into packages')]
+    verdict(rule, NB, checks, {'not seen without a browser': 'that the line carries no towers and nothing on it moves'})
+
+
+# ---------------------------------------------------------------- H34 the same test in GridAtlas (addendum 23)
+G1_TEST = r'(?im)^def (test_(?:\w*_)?g1(?:_\w*)?)\('      # "g1" as a word of the name: not the guard test's G10
+
+
+def g1_tests():
+    """tests of journey G1 in the cross-app test files (the parity test, or a file named for the journey)"""
+    files = [f for f in THEME.glob('test_*.py') if re.search(r'parity|journey|_g1', f.name)]
+    return sorted({f'{f.name}::{m}' for f in files for m in re.findall(G1_TEST, f.read_text(errors='ignore'))})
+
+
+def test_h34_the_same_journey_is_tested_in_gridatlas_side_by_side():
+    rule = 'H34 when in doubt, the same test in GridAtlas: journey G1 is tested side by side'
+    found = g1_tests()
+    checks = [chk('an automated test runs journey G1 in both apps (every voltage and substation over the whole country, satellite, down to one site, nothing disappears, the seconds)', bool(found), 'A9', tests=found)]
+    verdict(rule, NB, checks, {'bar': 'GridAtlas\'s result: about seventeen seconds, nothing disappears (owner addendum 23)'})
+
+
+# ---------------------------------------------------------------- H35 what the product never says (addendum 14, coordinator's working rules)
+NEVER_SAID = [('ranks an asset by the harm its loss would cause', re.compile(r'\b(most |highly )?(critical|vulnerable|sensitive) (asset|substation|node|site|circuit)s?\b|\bsingle points? of failure\b|\bweak(est)? points?\b|\b(sabotage|attack surface)\b', re.I)),
+              ('names an organisation as at fault', re.compile(r'\b(incompeten\w+|monopol\w+|negligen\w+|at fault|to blame|mismanag\w+)\b', re.I)),
+              ('gives protection, access or operational detail', re.compile(r'\b(access code|key ?code|cctv|security (guard|camera|fence|patrol)s?|protection (setting|relay)s?|switching (schedule|programme))\b', re.I))]
+
+
+def test_h35_no_ranking_by_harm_no_blame_no_operational_detail():
+    rule = 'H35 the product shows measured facts and their sources: it ranks nothing by harm, blames no one, shows no protection or access detail'
+    hits = []
+    for f in modules() + ['pilot.html']:
+        for x in visible_strings(f):
+            for what, rx in NEVER_SAID:
+                m = rx.search(x)
+                if m and not NEGATION.search(x[:m.start()]): hits.append({'file': f, 'kind': what, 'text': x[max(0, m.start() - 40):m.end() + 40]})
+    checks = [chk('no visible string in the theme does any of the three', not hits, 'every package (wording)', built=True, hits=hits[:20], n=len(hits))]
+    verdict(rule, NB, checks, {'working rule': 'these are the coordinator\'s readings of addendum 14 (points 3 and 4), which the owner may change'})
+
+
+# ---------------------------------------------------------------- H36 the arrival says something a newcomer understands (addendum 19; RELAY-1812)
+def test_h36_a_flight_is_not_hidden_and_the_arrival_is_not_cryptic():
+    rule = 'H36 a sheet folds away when the flight it started begins, and the arrival chip says something a newcomer understands or stays silent'
+    chip = [w for f in modules() for w in where(f, r"'LiDAR unknown here'")]
+    sheet = code_of('pilot-sheet.js')
+    folds = bool(re.search(r"\.on\(\s*'(depart|hyperjump:start|navigate:start)'", sheet))
+    checks = [
+        chk('no chip reads "LiDAR unknown here"', not chip, 'N3', lines=chip),
+        chk('the sheet listens for the start of a flight, so it can fold away', folds, 'N3', note='N3 files this as a hunk for pilot-sheet.js (WP09\'s file)'),
+    ]
+    verdict(rule, NB, checks, {'seen in': 'the owner\'s recordings B, C and E', 'not seen without a browser': 'that the sheet is gone during the flight: test_pilot_v2_guard.py G8'})
+
+
+# ---------------------------------------------------------------- H37 the go or no-go checklist names real tests (WP30)
+CHECKLIST = '../../../docs/testers/GO-NO-GO.md'
+
+
+def checklist_names(text):
+    """every test the checklist names: (row, file, function or None, the branch it says the test is on or None)"""
+    out = []
+    for line in text.splitlines():
+        cells = [c.strip() for c in line.split('|')]
+        if len(cells) < 5 or not re.fullmatch(r'[ABC]\d+', cells[1] or ''): continue
+        row = cells[1]
+        for cell in cells[2:]:
+            last = None
+            for m in re.finditer(r'`([^`]+)`([^`]*)', cell):
+                name, tail = m.group(1), m.group(2)
+                f, _, fn = name.partition('::')
+                if not f and fn and last: f = last                       # `::test_x` after `file.py::test_y`
+                if not re.fullmatch(r'[\w.-]+\.(py|mjs|sh)', f or ''): continue
+                last = f
+                on = re.search(r'\(([^)]*)\)', tail); on = on.group(1) if on else ''
+                pkg = re.search(r'pkg/([\w-]+)', on); planned = re.search(r'planned \((\w+)\)', tail)
+                out.append((row, f, fn or None, pkg.group(1) if pkg else planned.group(1) if planned else None))
+    return out
+
+
+def find_test(f, fn):
+    """is this test in the tree? (theme folder, then tools/explore/live)"""
+    for d in (THEME, THEME.parent / 'live', Path('/tmp/vk/build/bin')):
+        p = d / f
+        if p.exists():
+            return True if not fn else bool(re.search(rf'(?m)^(async\s+)?def {re.escape(fn)}\(', p.read_text(errors='ignore')))
+    return False
+
+
+def test_h37_the_go_no_go_checklist_names_real_tests():
+    rule = 'H37 every automated test the go or no-go checklist names is in the tree'
+    doc = THEME / CHECKLIST
+    if not doc.exists():
+        verdict(rule, NB, [chk('the checklist is in the tree (docs/testers/GO-NO-GO.md)', False, 'WP30')]); return
+    names = checklist_names(doc.read_text(errors='ignore'))
+    missing = [(row, f, fn, pkg) for row, f, fn, pkg in names if not find_test(f, fn)]
+    here = [m for m in missing if not m[3]]                               # the checklist says it is in the tree, and it is not
+    checks = [chk('the checklist names at least 25 tests', len(names) >= 25, 'WP30', n=len(names)),
+              chk('every test it says is in the tree is there, by file and by function name', not here, 'WP30', built=True, not_found=[f'{r}: {f}' + (f'::{fn}' if fn else '') for r, f, fn, _ in here])]
+    for pkg in sorted({m[3] for m in missing if m[3]}):
+        mine = [f'{r}: {f}' + (f'::{fn}' if fn else '') for r, f, fn, p in missing if p == pkg]
+        checks.append(chk(f'the tests it says are on pkg/{pkg} have landed', False, pkg, built=False, waiting_for_tests=mine))
+    verdict(rule, NB, checks, {'named': len(names), 'not in the tree': len(missing)})
+
+
+# ---------------------------------------------------------------- H38 every long flight he starts takes only seconds (addendum 10)
+def test_h38_the_place_tour_takes_the_same_fast_flight():
+    rule = 'H38 every flight he starts over 50 miles takes only seconds: the place tour\'s Next as well'
+    t = page('tour')
+    if unmeasured(rule, t): return
+    checks = [chk(f'Next place in the tour, {t.get("leg_km")} km away (over 50 miles): arrives within {HYPER_MAX_S:g} s', bool(t.get('arrived')) and t['seconds'] <= HYPER_MAX_S, 'WP12B',
+                  **slim(t, 'from', 'to', 'leg_km', 'seconds', 'top_speed_kmh'),
+                  note='the place tour (N and P, the card bar, PILOT.tour) calls the core flight at pilot.js flyToPlace, not PILOT.flyTo, so the one clock does not reach it'),
+              chk('and ends in a hover', bool(t.get('arrived')) and (t.get('end') or {}).get('speed_kmh') == 0, 'WP12B', built=True, end=t.get('end'))]
+    verdict(rule, NB, checks, {'basis': 'owner addendum 10 ("supersonic speeds to navigate long distances ... more than 50 miles away", "even the longest GB leg takes only seconds"); '
+                                        'order WP12B: "one clock and one profile for every flight the user starts". Whether the place tour is such a flight is the coordinator\'s to confirm',
+                               'modules': t.get('modules')})
+
+
+# ---------------------------------------------------------------- the register of rules
+# kind: 'browser' takes the one browser slot (run through brun.sh); 'no browser' needs node and nothing else.
+RULES = [
+    ('H0', 'test_h0_default_satellite_near_wire_far', 'browser', 'It opens on satellite near the camera with the dark wire to the horizon; VIEW holds Satellite, Grid Highway and Map, no Street.', 'addenda 4, 6, 7, 8', 'WP13, WP09'),
+    ('H1', 'test_h1_pure_dark_all_layers', 'browser', 'The dark wireframe Grid Highway is one tap away in VIEW with every grid layer on.', 'brief; addendum 7', 'WP13'),
+    ('H2', 'test_h2_wireframe_horizon', 'browser', 'The wire ground reaches the horizon at every height, with no hard edge.', 'brief', 'WP18'),
+    ('H3', 'test_h3_zoom_out_whole_network', 'browser', 'Zooming out shows the whole GB network; 132 and 66 kV are still drawn.', 'brief; addendum 2', 'WP19, B11'),
+    ('H4', 'test_h4_fast_jump', 'browser', 'A jump from node to node is fast, an arc whose height grows with distance, with next and previous.', 'brief', 'WP12'),
+    ('H5', 'test_h5_navigate_api', 'browser', 'window.gridatlas.navigate keeps its contract and rejects honestly.', 'brief', 'WP12'),
+    ('H6', 'test_h6_handoff', 'browser', 'Drone View and GridAtlas hand off to each other at the same place.', 'brief; addendum 20', 'WP22 (A5), WP29'),
+    ('H7', 'test_h7_honesty_and_wording', 'browser', 'The honesty line is one tap away; no live claim, no religious term, no owner first name.', 'brief', 'WP26'),
+    ('H8', 'test_h8_v2_ui_unchanged', 'browser', 'No new permanent buttons; the bottom row is unchanged.', 'brief', 'WP17'),
+    ('H9', 'test_h9_lidar_countdown', 'browser', 'LiDAR loads only after arrival, after a five second countdown that moving cancels and a tap skips.', 'addenda 1, 4', 'WP20'),
+    ('H10', 'test_h10_compass_from_satnav', 'browser', 'A clear compass turns with the heading, vendored from GridAtlas SatNav with its commit.', 'addendum 1', 'WP27'),
+    ('H11', 'test_h11_gps', 'browser', 'Location is asked for only on a tap, never on load; refused, it says "location unknown".', 'addendum 1', 'WP27'),
+    ('H12', 'test_h12_offline', 'browser', 'Make available offline: size first, progress, remove; then it flies offline.', 'addendum 1', 'WP36'),
+    ('H13', 'test_h13_four_voltages_every_height', 'browser', '400, 275, 132 and 66 kV each draw at street, regional and national height; all substations are there.', 'addenda 2, 21', 'WP15, B11, WP11'),
+    ('H14', 'test_h14_ukpn_cloud_unknown_never_zero', 'browser', 'The UKPN secondaries are a cloud at regional height; unknown is never shown as zero.', 'addendum 3', 'WP23, WP26'),
+    ('H15', 'test_h15_landmarks', 'browser', 'Landmarks are listed by the REPD rule and arrive on satellite with their credit.', 'addendum 3', 'WP16, WP32'),
+    ('H16', 'test_h16_no_lidar_in_flight', 'browser', 'LiDAR never loads during a flight.', 'addendum 4', 'WP20'),
+    ('H17', 'test_h17_grid_off_no_lines_towers_only_mapped', 'browser', 'With every GRID row off no line and no tower is left on screen.', 'addendum 5', 'WP15'),
+    ('H18', 'test_h18_no_tower_where_none_mapped', 'browser', 'No tower is drawn or claimed in words where none is mapped; silence reads "overhead or underground: not recorded".', 'addendum 5', 'WP15, WP15B'),
+    ('H19', 'test_h19_dark_in_every_view_no_osm', 'browser', 'Chrome, sky and bare ground are dark in every view (measured by the guard test G9 and G10).', 'addenda 7, 8', 'WP17, WP13'),
+    ('H20', 'test_h20_map_is_carto_with_credit', 'browser', 'Map is CARTO, dark by default, with its credit; no OpenStreetMap standard tiles.', 'addenda 6, 8', 'WP13'),
+    ('H21', 'test_h21_long_leg_supersonic_short_leg_low', 'browser', 'Over 50 miles a flight climbs and passes Mach 1; at or under 50 miles it stays low.', 'addendum 10; RELAY-1841', 'WP12'),
+    ('H22', 'test_h22_release_means_hover', 'no browser', 'Let go and it stops: within about a second, at any height, with FAST on or off, and it holds position and height.', 'addenda 9, 19 ("Can\'t stop")', 'WP28'),
+    ('H23', 'test_h23_fast_never_flies_by_itself_and_he_can_inch', 'no browser', 'Nothing flies or climbs by itself, and a small push is a small, steady speed.', 'addenda 19, 20', 'N1, N2'),
+    ('H24', 'test_h24_fly_here_from_the_whole_country_view_arrives_with_the_picture_moving', 'no browser', 'Fly here from the whole-country view arrives in seconds with the picture moving the whole way.', 'addenda 22, 10', 'WP12B'),
+    ('H25', 'test_h25_rail_fly_here_and_turning_on_the_spot_keep_working', 'no browser', 'The rail alone goes from a hover to the whole country and back at speed 0; tap, card, Fly here ends in a hover on the point; a full turn on the spot.', 'RELAY-1812; addendum 20', 'regression for N1, N2, N3, WP28, A4'),
+    ('H26', 'test_h26_a_switched_on_layer_is_drawn_at_every_height', 'no browser', 'A layer he has switched on is drawn at every height: thinned if need be, never dropped without words.', 'addendum 21', 'B11, A7'),
+    ('H27', 'test_h27_always_dark_and_never_a_light_start', 'no browser', 'The app is always dark and never opens on a light view.', 'addenda 7, 8', 'WP13'),
+    ('H28', 'test_h28_towers_only_on_sections_mapped_overhead_and_cables_never_animated', 'no browser', 'Towers stand only on sections mapped as overhead; a cable is a still marker; one function answers "can this be seen?".', 'addenda 5, 16, 17', 'WP15B, N4'),
+    ('H29', 'test_h29_an_identifier_is_never_used_as_a_label', 'no browser', 'Names where there are names, nothing where there are not: an identifier is never a label.', 'RELAY-1812; addenda 20, 22', 'N5'),
+    ('H30', 'test_h30_touching_the_stick_cancels_a_flight_into_a_hover', 'no browser', 'Touching the stick cancels a flight at any moment and leaves a hover.', 'addendum 10', 'WP12B'),
+    ('H31', 'test_h31_first_person_feel_is_off_under_reduced_motion', 'no browser', 'The first-person feel scales down or off under reduced motion.', 'addendum 11', 'WP28'),
+    ('H32', 'test_h32_the_way_out_to_gridatlas_and_the_way_back', 'no browser', 'Drone View and GridAtlas are joined both ways at the same place.', 'addendum 20', 'WP22 (A5)'),
+    ('H33', 'test_h33_a_straight_line_estimate_says_it_is_an_estimate', 'no browser', 'Where no route is mapped, a straight line between assets says "straight-line estimate, not a route".', 'addendum 18', 'B01 for Next hops; A10 for the rest (no build package yet)'),
+    ('H34', 'test_h34_the_same_journey_is_tested_in_gridatlas_side_by_side', 'no browser', 'When in doubt, the same test in GridAtlas: journey G1 is tested side by side.', 'addendum 23', 'A9'),
+    ('H35', 'test_h35_no_ranking_by_harm_no_blame_no_operational_detail', 'no browser', 'The product ranks nothing by harm, blames no one and shows no protection or access detail.', 'addendum 14 (coordinator\'s working rules)', 'every package'),
+    ('H36', 'test_h36_a_flight_is_not_hidden_and_the_arrival_is_not_cryptic', 'no browser', 'A sheet folds away when its flight begins; the arrival chip says something a newcomer understands or stays silent.', 'addendum 19; RELAY-1812', 'N3'),
+    ('H37', 'test_h37_the_go_no_go_checklist_names_real_tests', 'no browser', 'Every automated test the go or no-go checklist names is in the tree.', 'WP30\'s checklist', 'WP30'),
+    ('H38', 'test_h38_the_place_tour_takes_the_same_fast_flight', 'no browser', 'Every flight he starts over 50 miles takes only seconds: the place tour\'s Next as well.', 'addendum 10', 'WP12B'),
+]
+# Rulings with no rule here, and why (so nobody reads the gap as an oversight).
+NO_RULE = [
+    ('addenda 12, 13, 15', 'Neural first, the Kuiper, clusters of Kuipers: about the swarm and its ledger, not about Drone View. Kept by ops/bin/neural.py and orders/SUN-1.md.'),
+    ('addendum 14, the purpose', '"Compress time": the measure is seconds from a question to its answer on a phone. No automated rule; H24 and H34 hold two of its clocks.'),
+    ('addendum 19, the name drawn twice or four times', 'Needs the real modules and data drawing together: lane A2 ports it to its headless harness. Checklist row B12 stays by hand until then.'),
+    ('addendum 19, pylons that rise; RELAY-1812, lit ground to the horizon', 'What is drawn and how it looks: browser tests of N4 (pilot-pylons.js) and of B06 and A6 (test_pilot_tiles.py). H28 holds the rule for where a tower may stand.'),
+    ('addendum 20, the 10 km survey window', 'A design direction (orders/SURVEY-WINDOW.md, lane S1): no rule until the owner has seen the design.'),
+    ('addendum 22 point 3 and A4, pinch and drag from high', 'Lane A4 is building pilot-maphand.js with its own tests; a rule follows when it is READY.'),
+    ('addendum 24', '"Approved" and ten more lanes: about the swarm, not the product.'),
+]
+
+
+def rules_table():
+    lines = ['| Rule | Kind | The rule | Protects | Built by | Test |', '|---|---|---|---|---|---|']
+    for rid, fn, kind, sentence, protects, pkg in RULES:
+        lines.append(f'| {rid} | {kind} | {sentence} | {protects} | {pkg} | `{fn}` |')
+    lines += ['', 'Rulings with no rule here:', ''] + [f'- {a}: {b}' for a, b in NO_RULE]
+    return '\n'.join(lines)
+
+
+def test_register_matches_the_file():
+    """every rule in the register is a test in this file, every rule test is in the register, and the kind is true"""
+    me = Path(__file__).read_text()
+    defs = set(re.findall(r'(?m)^def (test_h\d+\w*)\(', me))
+    assert {r[1] for r in RULES} == defs, sorted({r[1] for r in RULES} ^ defs)
+    for rid, fn, kind, *_ in RULES:
+        takes_browser = bool(re.search(rf'(?m)^def {fn}\(sc\)', me))
+        assert takes_browser == (kind == 'browser'), (rid, kind)
+        assert fn.startswith('test_' + rid.lower() + '_'), (rid, fn)
+
+
 # ---------------------------------------------------------------- baseline maker
 def make_baseline(outdir):
     out = Path(outdir); out.mkdir(parents=True, exist_ok=True)
@@ -1872,3 +2506,8 @@ def make_baseline(outdir):
 
 if __name__ == '__main__' and len(sys.argv) > 2 and sys.argv[1] == 'baseline':
     make_baseline(sys.argv[2])
+elif __name__ == '__main__' and len(sys.argv) > 1 and sys.argv[1] == 'rules':        # the register, as a table
+    print(rules_table())
+elif __name__ == '__main__' and len(sys.argv) > 1 and sys.argv[1] == 'nobrowser':    # the no-browser rules, named one by one
+    rel = os.path.relpath(Path(__file__).resolve())
+    print(' '.join(f'{rel}::{fn}' for _, fn, kind, *_ in RULES if kind == 'no browser') + f' {rel}::test_register_matches_the_file')
