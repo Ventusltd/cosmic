@@ -1322,8 +1322,9 @@
   placesOnce().then(function (d) {
     DATA = d; begin(pick());
   }, function (e) {
-    var at = atParam(params());
-    if (!isReady) begin({ at: at || PLACES_START });
+    var o = params(), at = atParam(o);
+    var st = typeof startAt === 'function' ? startAt(o) : at ? { at: at } : null;   // B04's startAt (pose, GridAtlas hand-off) when present
+    if (!isReady) begin(st || { at: PLACES_START });
     warnOnce('places (first try)', e);
     new Promise(function (r) { setTimeout(r, 1500); }).then(placesOnce).then(placesLate, placesFailed);
   });
