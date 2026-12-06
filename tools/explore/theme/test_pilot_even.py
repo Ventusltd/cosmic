@@ -323,6 +323,22 @@ def test_a_pool_forced_short_thins_along_the_line(law):
     assert [b[k]['linesDrawn'] for k in KINDS] == [41, 80, 184, 29], 'every line on screen still drawn at about half the segments'
 
 
+def test_below_25_km_lines_end_at_the_data_box_not_at_the_horizon(law):
+    """Relay 1930, a limit the law does not remove: pilot-grid.js gathers nothing beyond its data box (54 km ahead at
+    6 km, 100 km at 13 and 24 km), so pitched 28 degrees the top 70, 81 and 142 px of ground under the horizon carry no
+    line. Recorded so the next package can close it: on the 5 km grid that band and the box fit one pool at 6 and 13 km."""
+    h = {(r['name'], r['agl']): r for r in law['horizon']}
+    assert [h[('52.5, -1.5', a)]['emptyBandPx'] for a in (6000, 13000, 24000)] == [70, 81, 142]
+    assert [h[('52.5, -1.5', a)]['boxEdgeKm'] for a in (6000, 13000, 24000)] == [53.9, 100.2, 100.2]
+    for r in law['horizon']:
+        assert sum(r['beyond']) > 2 * sum(r['inBox']), 'most of what is on screen lies beyond the box'
+        assert sum(r['beyond']) > r['pool'], 'and on the 450 m copy it would not fit the pool'
+        if r['agl'] <= 13000:
+            assert sum(r['inBox']) + sum(r['beyond5']) <= r['pool'], f'{r["name"]} {r["agl"]} m: the box and the far band on the 5 km grid fit one pool'
+        assert all(n > 0 for n in r['beyond5'][:3])
+    assert h[('52.5, -1.5', 13000)]['inBox'] == [496, 489, 1019, 566]
+
+
 # ------------------------------------------------------------------ markers (M3)
 def test_every_substation_class_on_screen_has_a_marker(law):
     m = law['markers']
@@ -357,6 +373,17 @@ def test_the_screen_test_keeps_a_span_that_crosses_the_view_at_a_hover(law):
     a = law['arrayForms']
     assert a['points'] > 30000 and a['seenLL'] == 0 and a['seenAt'] == 0 and a['seenSegLL'] == 0, 'the array forms answer as the number forms'
     assert a['endOnScreenButDropped'] == 0, 'the segment test only ever adds to "either end on screen"'
+
+
+def test_hills_cannot_hide_a_line_the_flat_test_would_miss(law):
+    """The screen test works on flat ground; the real ground is not. Every margin is widened by what 60 m of ground
+    can move a point at that height: a hundred pixels at a hover, about two from 13 km."""
+    for r in law['relief']:
+        assert r['allowancePx'] >= r['movedPx'], f'{r["agl"]} m: 60 m of ground moves a point {r["movedPx"]} px, allowance {r["allowancePx"]} px'
+        assert r['flat'] <= r['live'] <= r['steep'], 'the allowance only ever adds segments to the charge'
+    by = {r['agl']: r for r in law['relief']}
+    assert by[13000]['live'] - by[13000]['flat'] <= 40, 'from 13 km the charge grows by a handful of segments'
+    assert by[13000]['flat'] == 2570, "K05's count at 13 km over 52.5, -1.5 (flat ground)"
 
 
 def test_a_drop_is_said_in_words(law):

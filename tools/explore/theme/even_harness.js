@@ -97,7 +97,7 @@ const either = (G, s) => B.seen(G.lat[s], G.lon[s], 50) || B.seen(G.lat[s + 1], 
 const touch = (G, s) => B.seenSeg(G.lat[s], G.lon[s], G.lat[s + 1], G.lon[s + 1], 50);
 
 // one frame of the budget at this view and quality step; returns the caps
-function frame(v, q) { B.quality(q); H.frame(v); return B.caps(v); }
+function frame(v, q) { B.quality(q); H.frame(v); B.screen(v, 0); return B.caps(v); }   // K05's model: flat ground, no hill allowance
 
 // the three states for one view; `on` = voltages the visitor has switched on
 function lineStates(v, q, on) {
@@ -269,6 +269,35 @@ out.thin = [];
     out.km300.steps.push({ q, label, pool: c.seg, reserve: c.thinSeg, onScreen: on[0], wired, rung, grids: RUNGS[rung], law: KINDS.map(k => g[k]), lawOn: on[rung], ratio: g.ratio,
       noStep: KINDS.map(k => g0[k]), noStepRatio: g0.ratio, touch: onT[0], rungTouch: rungT, lawTouch: KINDS.map(k => gT[k]), lawTouchOn: onT[rungT] });
   }
+}
+
+// ---------------------------------------------------------------- the data box and the horizon (relay 1930)
+// Below 25 km the grid module gathers nothing beyond its data box (pilot-grid.js clampBox: about 100 km round the
+// camera). Pitched 28 degrees the horizon is on screen, so lines stop short of it. Counted here: the screen row where
+// the box ends against the row of the horizon, and what lies on screen beyond the box as far as the earth's own
+// horizon (sqrt(2 x 6,371 km x height)), on the 450 m copy and on two of the ladder's grids.
+{
+  const SNF = {}; for (const k of KINDS) { SNF[k] = {}; for (const m of [2500, 5000]) SNF[k][m] = B.snap(L[k].parts, m, { geojson: true }); }
+  out.horizon = [];
+  for (const [name, la, lo] of [['52.5, -1.5', 52.5, -1.5], ['London', 51.5074, -0.1278]]) for (const agl of [6000, 13000, 24000]) {
+    const v = view(la, lo, agl), c = frame(v, 1), edgeM = (v.box[1] - la) * 111320, farM = Math.sqrt(2 * 6371000 * agl);
+    const row = d => Math.round(SH / 2 - v.f * Math.tan(-v.cam.pitch - Math.atan2(agl, d)));
+    const inBox = [], beyond = [], grid25 = [], grid5 = [];
+    for (const k of KINDS) {
+      const G = L[k].coarse, box = segsIn(G, v.box); let nb = 0, ny = 0;
+      for (const s of box) if (touch(G, s)) nb++;
+      for (let s = 0; s < G.lat.length - 1; s++) if (G.owner[s] === G.owner[s + 1] && G.stamp[s] !== stampNo && touch(G, s) && approxM(la, lo, G.lat[s], G.lon[s]) <= farM) ny++;
+      inBox.push(nb); beyond.push(ny);
+      for (const [m, arr] of [[2500, grid25], [5000, grid5]]) {
+        const a = SNF[k][m]; let n = 0;
+        for (let i = 0; i < a.length; i += 4) if (!inBox2(v, a[i], a[i + 1]) && !inBox2(v, a[i + 2], a[i + 3]) && B.seenSeg(a[i], a[i + 1], a[i + 2], a[i + 3], 50) && approxM(la, lo, a[i], a[i + 1]) <= farM) n++;
+        arr.push(n);
+      }
+    }
+    out.horizon.push({ name, agl, pool: c.seg + c.thinSeg, boxEdgeKm: +(edgeM / 1000).toFixed(1), earthHorizonKm: Math.round(farM / 1000), horizonRow: row(1e12), boxEdgeRow: row(edgeM),
+      emptyBandPx: row(edgeM) - row(1e12), inBox, beyond, beyond25: grid25, beyond5: grid5 });
+  }
+  function inBox2(v, a, o) { return v.box[0] <= a && a <= v.box[1] && v.box[2] <= o && o <= v.box[3]; }
 }
 
 // ---------------------------------------------------------------- substations: markers (M3, M3b), the class floor, M8
@@ -444,8 +473,18 @@ if (ZIP && fs.existsSync(ZIP)) {
   out.stats = B.stats().even; out.evenText = [B.evenText('ukpn'), B.evenText('grid-132'), B.evenText('nobody')];
   // the screen test with no camera says "on screen" (today's behaviour: the box is charged), and comes back with one
   B.screen({}); out.noCamera = [B.seen(0, 0, 0), B.seenSeg(0, 0, 1, 1, 0)];
+  // hills: the live default widens every margin by what 60 m of ground can move a point at that height
+  out.relief = [];
+  for (const [la, lo, agl] of [[52.5, -1.5, 13000], [51.5074, -0.1278, 2400], [53.5886, -1.0906, 300], [51.5074, -0.1278, 120]]) {
+    const v = view(la, lo, agl), cnt = () => sum(KINDS.map(k => { const G = geom(k, v.lod); return segsIn(G, v.box).filter(s => touch(G, s)).length; }));
+    H.frame(v); B.screen(v, 0); const flat = cnt(); H.frame(v); const live = cnt(); B.screen(v, 300); const steep = cnt();
+    // a point on ground 60 m higher than the level under the camera, at the distance where that matters most (as far as the camera is high)
+    const d = agl, lat2 = la + d / 111320, sp = Math.sin(v.cam.pitch), cp = Math.cos(v.cam.pitch), y = (d * -sp + (-agl) * cp), z = d * cp + (-agl) * sp, y2 = (d * -sp + (-agl + 60) * cp), z2 = d * cp + (-agl + 60) * sp;
+    out.relief.push({ agl, flat, live, steep, allowancePx: +(Math.min(250, v.f * 60 / Math.max(30, agl))).toFixed(1), movedPx: +Math.abs(y * v.f / z - y2 * v.f / z2).toFixed(1) });
+  }
+  B.screen(view(52.5, -1.5, 13000), 0);
   {
-    const v = view(52.5, -1.5, 13000); B.screen(v); const G = L['132'].coarse, n = G.lat.length, ll = new Float64Array(n * 2); let pt = 0, sg = 0, at = 0, cnt = 0;
+    const v = view(52.5, -1.5, 13000); B.screen(v, 0); const G = L['132'].coarse, n = G.lat.length, ll = new Float64Array(n * 2); let pt = 0, sg = 0, at = 0, cnt = 0;
     for (let i = 0; i < n; i++) { ll[i * 2] = G.lat[i]; ll[i * 2 + 1] = G.lon[i]; }
     for (let i = 0; i < n - 1; i++) {
       const a = B.seen(G.lat[i], G.lon[i], 50);
@@ -456,7 +495,7 @@ if (ZIP && fs.existsSync(ZIP)) {
     }
     out.arrayForms = { points: n, seenLL: pt, seenAt: at, seenSegLL: sg, endOnScreenButDropped: cnt };
   }
-  B.screen(view(51.5, -0.1, 300)); out.hover = {
+  B.screen(view(51.5, -0.1, 300), 0); out.hover = {
     ahead: B.seen(51.5 + 600 / 111320, -0.1, 0), behind: B.seen(51.5 - 600 / 111320, -0.1, 0),
     // a span 300 m ahead whose two ends are both off screen, left and right: one end on screen says no, seenSeg says yes
     crossEnds: [B.seen(51.5 + 300 / 111320, -0.1 - 0.01, 50), B.seen(51.5 + 300 / 111320, -0.1 + 0.01, 50)],

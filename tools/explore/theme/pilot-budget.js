@@ -43,8 +43,9 @@
                         largest multiple of 2^22 with at most cap ranks under it. rankAt: function or array of ranks.
      cutFloor(n, cap, rankAt, classAt, floor)   T with the class floor: floor[c] = the candidate of class c to draw
                         although it is not under T, or -1
-     screen(v)          sets the flat-ground screen test from v.cam (lat, lon, agl, hdg, pitch), v.f, v.w, v.h; the
-                        budget does it itself at the start of every frame
+     screen(v, relief)  sets the flat-ground screen test from v.cam (lat, lon, agl, hdg, pitch), v.f, v.w, v.h; the
+                        budget does it itself at the start of every frame. Hills: every margin is widened by what
+                        `relief` metres of ground (60 unless given) can move a point at this height.
      seen(lat, lon, m)  1 when the point is on the screen grown by m px; seenAt(lat, lon, i, m) and seenLL(ll, i, m)
                         read item i of the caller's arrays. No v.project, no ground lookup.
      seenSeg(la1, lo1, la2, lo2, m)   0 only when the segment cannot touch the screen; seenSegLL(ll, s, m) reads
@@ -231,23 +232,29 @@
 
   // what is on screen, from the view alone: the core's own arithmetic (pilot.js setBasis, cam3, scr) on ground level
   // with the ground under the camera. SC: [set, lat, lon, metres per degree of longitude, right x, right y, up x, up y,
-  // up z x height, forward x, forward y, forward z x height, focal length, half width, half height]
-  var SC = new Float64Array(15), Q = new Float64Array(4), KY = 111320, NEAR = 2, RAD = Math.PI / 180;
-  function screen(v) {
+  // up z x height, forward x, forward y, forward z x height, focal length, half width, half height, hill allowance px]
+  // The real ground is not flat: ground `relief` metres above or below the level under the camera moves a point by
+  // up to about focal length x relief / (2 x height) pixels at the middle of the screen and 1.7 times that at its
+  // edge, so focal length x relief / height is added to every margin (RELIEF_M metres unless the caller says; 250 px
+  // at most). Low over hills that is a hundred pixels; from 13 km about two.
+  var SC = new Float64Array(16), Q = new Float64Array(4), KY = 111320, NEAR = 2, RAD = Math.PI / 180, RELIEF_M = 60;
+  function screen(v, relief) {
     var c = v && v.cam;
     if (!c || !(v.f > 0) || !(v.w > 0) || !(v.h > 0) || !isFinite(c.lat) || !isFinite(c.lon)) { SC[0] = 0; return false; }
     var yaw = (+c.hdg || 0) * RAD, pt = +c.pitch || 0, sy = Math.sin(yaw), cy = Math.cos(yaw), sp = Math.sin(pt), cp = Math.cos(pt), dz = -(+c.agl || 0);
     SC[1] = +c.lat; SC[2] = +c.lon; SC[3] = Math.cos(c.lat * RAD) * KY;
     SC[4] = cy; SC[5] = -sy; SC[6] = -sy * sp; SC[7] = -cy * sp; SC[8] = dz * cp;
     SC[9] = sy * cp; SC[10] = cy * cp; SC[11] = dz * sp;
-    SC[12] = +v.f; SC[13] = v.w / 2; SC[14] = v.h / 2; SC[0] = 1; return true;
+    SC[12] = +v.f; SC[13] = v.w / 2; SC[14] = v.h / 2;
+    SC[15] = Math.min(250, v.f * (relief == null ? RELIEF_M : Math.max(0, +relief || 0)) / Math.max(30, -dz));
+    SC[0] = 1; return true;
   }
   // a point, lat = a[i] and lon = b[j]: 1 when it projects inside the screen grown by m px
   function ptSeen(a, i, b, j, m) {
     if (!SC[0]) return 1;
     var dx = (b[j] - SC[2]) * SC[3], dy = (a[i] - SC[1]) * KY, d = dx * SC[9] + dy * SC[10] + SC[11];
     if (d < NEAR) return 0;
-    var x = (dx * SC[4] + dy * SC[5]) * SC[12], y = (dx * SC[6] + dy * SC[7] + SC[8]) * SC[12], ex = (SC[13] + m) * d, ey = (SC[14] + m) * d;
+    var x = (dx * SC[4] + dy * SC[5]) * SC[12], y = (dx * SC[6] + dy * SC[7] + SC[8]) * SC[12], ex = (SC[13] + m + SC[15]) * d, ey = (SC[14] + m + SC[15]) * d;
     return x >= -ex && x <= ex && y >= -ey && y <= ey ? 1 : 0;
   }
   // a segment, lat, lon, lat, lon at a[i..i + 3]: 0 only when it cannot touch the screen: both ends behind the camera,
@@ -262,7 +269,7 @@
         b0 = (bx * SC[4] + by * SC[5]) * f, b1 = (bx * SC[6] + by * SC[7] + SC[8]) * f, t;
     if (ad < NEAR) { t = (NEAR - ad) / (bd - ad); a0 += (b0 - a0) * t; a1 += (b1 - a1) * t; ad = NEAR; }
     else if (bd < NEAR) { t = (NEAR - bd) / (ad - bd); b0 += (a0 - b0) * t; b1 += (a1 - b1) * t; bd = NEAR; }
-    var ex = SC[13] + m, ey = SC[14] + m, axm = ex * ad, aym = ey * ad, bxm = ex * bd, bym = ey * bd;
+    var ex = SC[13] + m + SC[15], ey = SC[14] + m + SC[15], axm = ex * ad, aym = ey * ad, bxm = ex * bd, bym = ey * bd;
     return (a0 < -axm && b0 < -bxm) || (a0 > axm && b0 > bxm) || (a1 < -aym && b1 < -bym) || (a1 > aym && b1 > bym) ? 0 : 1;
   }
   function seen(lat, lon, m) { Q[0] = lat; Q[1] = lon; return ptSeen(Q, 0, Q, 1, m); }
@@ -592,7 +599,7 @@
     caps: function (v) { return caps(v || lastView); }, take: take, takeThin: takeThin, labelCap: labelCap, snap: snap,
     // the level-of-detail law (A7, design K05): see the head of this file
     rank: rank, cut: cut, cutFloor: cutFloor, pick: pick, pickFloor: pickFloor,
-    screen: function (v) { return screen(v || lastView); }, seen: seen, seenSeg: seenSeg, seenAt: seenAt, seenLL: seenLL, seenSegLL: seenSegLL,
+    screen: function (v, relief) { return screen(v || lastView, relief); }, seen: seen, seenSeg: seenSeg, seenAt: seenAt, seenLL: seenLL, seenSegLL: seenSegLL,
     left: left, takeEven: takeEven, takeEvenN: takeEvenN, share: share, fit: fit, GRIDS: GRIDS, steady: steady, thinRuns: thinRuns,
     even: even, words: words, evenText: evenText,
     snapFor: function (v) { return snapFor(v || lastView); }, thinSnapFor: function (v) { return thinSnapFor(v || lastView); },
