@@ -103,8 +103,9 @@ def test_takethin_has_a_caller():
 def test_grid_takes_kinds_from_caps_and_says_so():
     g = _grid_js().read_text(encoding='utf-8')
     assert 'P.budget.caps(v)' in g and 'kindsFor(v)' in g, 'pilot-grid.js: kinds and thin kinds from PILOT.budget.caps(v)'
-    assert "evenShare('grid', wants" in g and 'B.takeEven' in g and 'B.takeThin(id' in g, 'pilot-grid.js: one ratio for every voltage (takeEven, else take + takeThin)'
-    assert 'v.wide' in g and 'B.seenSeg' in g, 'pilot-grid.js: the pool is charged to what is on screen (A7 seenSeg, else the screen box; K05 H3)'
+    # B11's own share (evenShare) or A7's diff on top of it (relay 1935: takeEvenN with the law, the data box without it)
+    assert ("evenShare('grid', wants" in g and 'B.takeEven' in g and 'B.takeThin(id' in g) or ("B.takeEvenN('grid'" in g and 'B.takeThin' in g), 'pilot-grid.js: one ratio for every voltage (takeEven, else take + takeThin)'
+    assert ('v.wide' in g and 'B.seenSeg' in g) or 'B.seenSegLL(ll, s, 50)' in g, 'pilot-grid.js: the pool is charged to what is on screen (A7 seenSeg, else the screen box; K05 H3)'
     assert 'lodKinds(' in g, "today's table stays as the fallback without the budget"
     assert 'far away only the higher voltages draw' not in g
     assert 'drawn at every height' in g

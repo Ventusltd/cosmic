@@ -25,7 +25,7 @@ const P = {
   data: { GA: 'https://gridatlas.example/', fetchJSON(url) { H.fetched = (H.fetched || []).concat([path.basename(url)]); const f = path.join(GA, path.basename(url)); return fs.existsSync(f) ? Promise.resolve(JSON.parse(fs.readFileSync(f, 'utf8'))) : Promise.reject(new Error('no file')); } }
 };
 global.window = { PILOT: P, innerWidth: 390, innerHeight: 844, devicePixelRatio: 3, addEventListener() {}, requestIdleCallback: null };
-global.document = { querySelector: () => null, querySelectorAll: () => [], body: { contains: () => false }, addEventListener() {}, createElement: () => ({ setAttribute() {}, appendChild() {} }) };
+global.document = { getElementById: () => null, querySelector: () => null, querySelectorAll: () => [], body: { contains: () => false }, addEventListener() {}, createElement: () => ({ setAttribute() {}, appendChild() {} }) };
 global.location = { search: '', hash: '', href: 'http://127.0.0.1/pilot/index.html' };
 global.window.location = global.location;
 function load(f) { new Function('window', 'document', 'location', fs.readFileSync(f, 'utf8'))(global.window, global.document, global.location); }
