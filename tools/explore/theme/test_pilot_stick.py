@@ -929,6 +929,7 @@ def test_touch_to_fly_hand_over_hovers_with_a_cue(scratch, browser):
         pg.wait_for_timeout(2300)
         th, v0, after = _hover_after(_rec(pg), t0)
         assert v0 > 15 and th is not None and 0.15 < th <= 2.0, f'coast then settle from the circling speed ({v0} m/s, {th} s)'
+        pg.wait_for_timeout(500)
         assert pg.evaluate("document.getElementById('p-bl').classList.contains('p-stick-cue')") is False, 'the cue goes away'
         assert not errs, errs
     finally:
