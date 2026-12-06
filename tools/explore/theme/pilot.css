@@ -188,3 +188,5 @@ body[data-pl-nohud] .pl-toast { display: none !important; }
    (measured >= 7.6:1 at letter edges over white); the credit line moves to the 10 px step with a box tall enough for it. */
 :root { --ga-halo: var(--hud-halo); }
 #credit { font-size: 10px; line-height: 16px; height: 16px; overflow: hidden; }
+/* UI v2 (QA V1): no key-help box over the map at rest; MORE > Keyboard help lists every key (#keys keeps the generated text) */
+#keys { display: none !important; }

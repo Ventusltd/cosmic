@@ -52,3 +52,8 @@ a.p-ticker-item:hover .p-ticker-t, a.p-ticker-item:focus-visible .p-ticker-t { t
 .p-ticker-plist a { color: #f33; display: inline-flex; align-items: center; min-height: 44px; }
 .p-ticker-panel b.p-ticker-near { font-size: 9px; padding: 0 3px; border-radius: 2px; }
 .p-ticker-plist .p-ticker-more { margin-left: 6px; min-height: 44px; vertical-align: middle; }
+/* Drone View UI v2 (UI2-LEAD, QA): the drawn 24 px strip is glass like the HUD (35 % with the shared halo on the text);
+   the top 20 px of the 44 px tap band stays fully transparent */
+#p-ticker-edge { background: linear-gradient(to bottom, transparent calc(100% - var(--p-tk-band) - 1px), rgba(255, 255, 255, .14) calc(100% - var(--p-tk-band) - 1px),
+  rgba(255, 255, 255, .14) calc(100% - var(--p-tk-band)), rgba(4, 10, 13, .35) calc(100% - var(--p-tk-band))); }
+#p-ticker-edge .p-ticker-item { text-shadow: var(--ga-halo); }

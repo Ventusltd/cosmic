@@ -212,8 +212,11 @@ def test_tap_expands_details_and_collapses(served, browser):
 
 
 @pw
-def test_desktop_starts_expanded(served, browser):
+def test_desktop_starts_collapsed_and_opens_on_click(served, browser):
+    # UI v2 QA (V1/V2): desktop also starts with the slim strip only; a click or I opens the details
     ctx, pg, errs = _open(browser, served, 1366, 768, fine=True)
+    assert pg.get_attribute('#b-hudx', 'aria-expanded') == 'false' and not _vis(pg, '#hud-x')
+    pg.click('#b-hudx'); pg.wait_for_timeout(150)
     assert pg.get_attribute('#b-hudx', 'aria-expanded') == 'true' and _vis(pg, '#hud-x')
     pg.screenshot(path=str(SHOTS / 'hud-1366x768.png'), clip={'x': 0, 'y': 0, 'width': 1366, 'height': 240})
     assert not errs, errs

@@ -1095,7 +1095,7 @@
       if (W.innerWidth < 900 && D.body.classList.contains('p-hudx') && Date.now() - t0 < 350 && Math.abs(e.clientX - x0) < 8 && Math.abs(e.clientY - y0) < 8) setHudX(false);
     });
   })();
-  setHudX(W.innerWidth >= 900 && !!W.matchMedia && W.matchMedia('(pointer: fine)').matches);
+  setHudX(false);   // UI v2 (QA V1/V2): every screen starts with the slim strip only; tap it, or I, for the details
   resize(); W.addEventListener('resize', resize);
   if (W.visualViewport) W.visualViewport.addEventListener('resize', resize);   // iOS toolbars and standalone launch change 100dvh without a window resize
   credits();
