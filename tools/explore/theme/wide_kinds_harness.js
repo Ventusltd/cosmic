@@ -39,7 +39,15 @@ function view(o) {
   const halfW = w / 2 / k, halfH = h / 2 / k, dLat = halfH / 111320, dLon = halfW / (111320 * Math.cos(o.lat * rad));
   const xyz = (x, y) => ({ x: w / 2 + (x - cx) * k, y: h / 2 - (y - cy) * k, d: o.agl });
   const box = { s: o.lat - dLat, n: o.lat + dLat, w: o.lon - dLon, e: o.lon + dLon };
-  return { w, h, f: F, lod: o.lod, cam: { lat: o.lat, lon: o.lon, agl: o.agl, alt: o.agl }, bbox: box, wide: box, radius: halfH, mode: 'sat',
+  // o.wideKm: the screen's ground box as the core's wideBox gives it for a pitched camera (half-size in km), with the
+  // core's data box (makeView: R = min(80 km, 2.5 km + 6 x height)) so the pool is charged as in the real page
+  let wide = box, bbox = box;
+  if (o.wideKm) {
+    const hw = o.wideKm * 1000, R = Math.min(80000, 2500 + o.agl * 6);
+    wide = { s: o.lat - hw / 111320, n: o.lat + hw / 111320, w: o.lon - hw / (111320 * Math.cos(o.lat * rad)), e: o.lon + hw / (111320 * Math.cos(o.lat * rad)) };
+    bbox = { s: o.lat - R / 111320, n: o.lat + R / 111320, w: o.lon - R / (111320 * Math.cos(o.lat * rad)), e: o.lon + R / (111320 * Math.cos(o.lat * rad)) };
+  }
+  return { w, h, f: F, lod: o.lod, cam: { lat: o.lat, lon: o.lon, agl: o.agl, alt: o.agl }, bbox, wide, radius: halfH, mode: 'sat',
            project: (la, lo) => { const q = P.fromLatLon(la, lo); return xyz(q[0], q[1]); }, projectXYZ: (x, y) => xyz(x, y), line() {} };
 }
 // recording context: one record per stroke() with the colour, alpha, width and the number of lineTo since beginPath
@@ -80,7 +88,8 @@ const tick = () => new Promise(r => setTimeout(r, 0));
       by[k] = { strokes: hits.length, segs: hits.reduce((a, r) => a + r.n, 0), thin: hits.some(r => r.w <= 1.01 && r.a < 1) };
     }
     ms.sort((a, b) => a - b);
-    out.levels.push({ lod: L.lod, agl: L.agl, kv: by, caps: (({ kinds, thin, seg, thinSeg }) => ({ kinds, thin, seg, thinSeg }))(P.budget.caps(v)),
+    const gl = P.layer('grid');
+    out.levels.push({ lod: L.lod, agl: L.agl, kv: by, gridDrawn: gl ? gl._drawnSegs : null, caps: (({ kinds, thin, seg, thinSeg }) => ({ kinds, thin, seg, thinSeg }))(P.budget.caps(v)),
                       zoom: P.zoomout ? P.zoomout.stats().thin : null, msMedian: +ms[ms.length >> 1].toFixed(2), notes: JSON.parse(JSON.stringify(out.notes)) });
   }
   out.fetched = H.fetched || [];

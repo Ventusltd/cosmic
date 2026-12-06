@@ -14,9 +14,10 @@ No browser (node and source):
     and 5, thin from 25 km up; switched off, neither is stroked nor fetched; a spent pool drops 66 kV before 132 kV and
     never cuts 400 kV, and the row says so.
 Browser (one run, 390x844, dark wire ground so ink is countable): ink in the voltage's own colour on the canvas at 13 km
-and 300 km over 52.5, -1.5 for 132 kV, at 4 km and 300 km for 66 kV (over 52.32, -1.94: there is no 66 kV line within
-26 km of 52.5, -1.5 in atlas-v9, so a 4 km view there is empty in GridAtlas too); none with the voltage off. Then frame
-work before (train 3 tree at f7d2096, unchanged) and after (this tree) at 12, 60 and 300 km with all four voltages on,
+and 300 km over 52.5, -1.5 (and at 13 km over London, pitched 28 degrees, K05's case) for 132 kV, at 4 km and 300 km for 66 kV (the 4 km view over
+53.40, -1.25: there is no 66 kV line within 26 km of 52.5, -1.5 in atlas-v9, so a 4 km view there is empty in
+GridAtlas too); none with the voltage off (substation squares, which share the class colours, are switched off). Then frame
+work before (train 3 tree at 3d3f4f9, unchanged) and after (this tree) at 12, 60 and 300 km with all four voltages on,
 with WP14's harness (test_pilot_hwy_perf.py: calibration, phone-equivalent scale); reported, never gated
 (WIDE_PERF_STRICT=1 gates on WP14's national targets).
 Run: python3 -m pytest -q -x tools/explore/theme/test_pilot_wide_kinds.py
@@ -31,7 +32,7 @@ import pytest
 HERE = Path(__file__).resolve().parent
 GA_DATA = Path(os.environ.get('GA_DATA', '/home/claude/gridatlas/atlas/releases/202608300453-atlas-v9/data'))
 HUNK = Path(os.environ.get('WIDE_GRID_HUNK', '/tmp/vk/build/B11/HUNKS/pilot-grid.js.diff'))
-BEFORE_SHA = os.environ.get('WIDE_BEFORE_SHA', 'f7d2096')
+BEFORE_SHA = os.environ.get('WIDE_BEFORE_SHA', '3d3f4f9')   # the train 3 tree this branch is rebased on
 COSMIC = Path(os.environ.get('WIDE_COSMIC', '/home/claude/cosmic'))
 STRICT = os.environ.get('WIDE_PERF_STRICT', '0') == '1'
 KV = ('400', '275', '132', '66')
@@ -85,9 +86,9 @@ def test_caps_hold_every_voltage_at_every_level():
 
 def test_zoomout_takes_kinds_and_segments_from_the_budget():
     js = _src('pilot-zoomout.js')
-    assert "takeThin('zoom-thin-" in js and "take('zoom-wide'" in js, 'zoom-wide asks the shared pool and the thin reserve'
+    assert "evenShare('zoom-wide'" in js and 'B.takeEven' in js and 'B.takeThin(' in js and 'B.take(' in js, 'zoom-wide shares one allowance (pool + thin reserve)'
+    assert 'one ratio' in js and 'coarser' in js and 'LVL[6]' in js, 'K05: one ratio for every voltage, coarser geometry before any gap'
     assert 'c.thinPx' in js and 'c.thinAlpha' in js and 'caps(v)' in js, 'thin width and alpha from PILOT.budget.caps(v)'
-    assert re.search(r"THIN_KINDS = \['132', '66'\]", js), 'takes 132 before 66 (a spent pool drops 66 first)'
     for lit in ('#33e666', '#ffab2e', '#b200ff', '#00cc00'):
         assert lit not in js.lower(), f'colour literal {lit} in pilot-zoomout.js: take it from the modules\' tables'
     assert 'api.col(k)' in js and 'P.lines3d.colour' in js
@@ -102,7 +103,8 @@ def test_takethin_has_a_caller():
 def test_grid_takes_kinds_from_caps_and_says_so():
     g = _grid_js().read_text(encoding='utf-8')
     assert 'P.budget.caps(v)' in g and 'kindsFor(v)' in g, 'pilot-grid.js: kinds and thin kinds from PILOT.budget.caps(v)'
-    assert "takeThin('grid-thin-'" in g, 'pilot-grid.js: thin kinds from takeThin'
+    assert "evenShare('grid', wants" in g and 'B.takeEven' in g and 'B.takeThin(id' in g, 'pilot-grid.js: one ratio for every voltage (takeEven, else take + takeThin)'
+    assert 'var scr = v.wide' in g, 'pilot-grid.js: the pool is charged to what is on screen (K05 H3)'
     assert 'lodKinds(' in g, "today's table stays as the fallback without the budget"
     assert 'far away only the higher voltages draw' not in g
     assert 'drawn at every height' in g
@@ -110,7 +112,8 @@ def test_grid_takes_kinds_from_caps_and_says_so():
 
 
 SCEN_ALL = {'on': {'400': True, '275': True, '132': True, '66': True, 'subs': True},
-            'levels': [{'lod': 2, 'agl': 4000, 'lat': 52.3216, 'lon': -1.943}, {'lod': 3, 'agl': 13000, 'lat': 52.5, 'lon': -1.5},
+            'levels': [{'lod': 2, 'agl': 4000, 'lat': 53.40, 'lon': -1.25}, {'lod': 3, 'agl': 13000, 'lat': 52.5, 'lon': -1.5},
+                       {'lod': 3, 'agl': 13000, 'lat': 52.5, 'lon': -1.5, 'wideKm': 30}, {'lod': 3, 'agl': 13000, 'lat': 51.5072, 'lon': -0.1276, 'wideKm': 30},
                        {'lod': 4, 'agl': 60000, 'lat': 52.5, 'lon': -1.5}, {'lod': 5, 'agl': 300000, 'lat': 52.5, 'lon': -1.5},
                        {'lod': 5, 'agl': 600000, 'lat': 54.5, 'lon': -2.5}]}
 
@@ -122,7 +125,9 @@ def test_node_every_switched_on_voltage_is_stroked_at_every_level():
     by = {(L['lod'], L['agl']): L for L in r['levels']}
     print(json.dumps([{k: L[k] for k in ('lod', 'agl', 'kv', 'zoom', 'msMedian')} for L in r['levels']]))
     assert by[(2, 4000)]['kv']['66']['segs'] > 0, '66 kV at 4 km'
-    assert by[(3, 13000)]['kv']['132']['segs'] > 0, '132 kV between 6 and 25 km (the grid module, full stroke)'
+    for L in r['levels']:
+        if L['lod'] == 3:   # K05: 400 and 275 kV alone overfill the pool in the data box; charged to the screen, 132 kV draws
+            assert L['kv']['132']['segs'] > 0 and L['kv']['400']['segs'] > 0 and L['kv']['275']['segs'] > 0, f'every voltage between 6 and 25 km: {L["kv"]}'
     for key in ((4, 60000), (5, 300000), (5, 600000)):
         L = by[key]
         for k in KV:
@@ -145,19 +150,19 @@ def test_node_switched_off_is_neither_drawn_nor_fetched():
 
 @need_node
 @need_ga
-def test_node_spent_pool_drops_66_first_never_400_and_says_so():
-    lv = [{'lod': 5, 'agl': 600000, 'lat': 54.5, 'lon': -2.5}]
-    full = _harness(dict(SCEN_ALL, levels=lv, quality=0))['levels'][0]
-    low = _harness(dict(SCEN_ALL, levels=lv, quality=3))['levels'][0]
-    print(json.dumps({'q0': full['zoom'], 'q3': low['zoom'], 'notes_q3': low['notes']}))
-    assert low['kv']['400']['segs'] == full['kv']['400']['segs'] and low['kv']['275']['segs'] == full['kv']['275']['segs'], 'never cut 400 / 275'
-    z = low['zoom']
-    assert z['66']['given'] / max(1, z['66']['want']) <= z['132']['given'] / max(1, z['132']['want']), f'66 kV goes first: {z}'
-    for k in ('132', '66'):
-        if z[k]['given'] < z[k]['want']:
-            assert low['notes'][k] and ('left out' in low['notes'][k] or 'not drawn' in low['notes'][k]), low['notes']
-        if z[k]['given'] == 0:
-            assert 'the lines are there' in low['notes'][k], 'unknown, never zero: an empty map never implies no lines'
+def test_node_spent_pool_keeps_every_voltage_and_says_so():
+    # K05 (relay 1841): no voltage waits behind another; coarser geometry first, then one ratio for all
+    for q in (0, 1, 2, 3):
+        L = _harness(dict(SCEN_ALL, levels=[{'lod': 5, 'agl': 600000, 'lat': 54.5, 'lon': -2.5}], quality=q))['levels'][0]
+        print(json.dumps({'q': q, 'kv': L['kv'], 'zoom': L['zoom'], 'notes': L['notes']}))
+        for k in KV:
+            assert L['kv'][k]['segs'] > 0, f'q{q}: {k} kV not drawn at 600 km: {L["kv"]}'
+        z = L['zoom']
+        for k in ('132', '66'):
+            if z[k]['given'] < z[k]['want'] or z[k]['pack'] > 1:
+                assert L['notes'][k] and 'left out' in L['notes'][k], (q, L['notes'])
+        r132, r66 = z['132']['given'] / max(1, z['132']['want']), z['66']['given'] / max(1, z['66']['want'])
+        assert abs(r132 - r66) < 0.02, f'q{q}: one ratio for every voltage: {z}'
 
 
 # ------------------------------------------------------------------ browser
@@ -235,7 +240,7 @@ def browser():
         b.close()
 
 
-POSE = "([la, lo, agl]) => { PILOT.stop && PILOT.stop(); return PILOT.flyTo(la, lo, { instant: true, alt: agl, dist: 0, pitch: -1.45, hdg: 0, beacon: false, label: 'wide test', source: 'test' }).then(() => PILOT.camLL()); }"
+POSE = "([la, lo, agl, pitch]) => { PILOT.stop && PILOT.stop(); return PILOT.flyTo(la, lo, { instant: true, alt: agl, dist: 0, pitch: pitch == null ? -1.45 : pitch, hdg: 0, beacon: false, label: 'wide test', source: 'test' }).then(() => PILOT.camLL()); }"
 # pixels whose hue is within 18 degrees of the voltage colour's hue, saturated and not dark (thin strokes are 50 % alpha)
 INK = r"""(col) => {
   const c = document.getElementById('pv'), g = c.getContext('2d'), d = g.getImageData(0, 0, c.width, c.height).data;
@@ -248,7 +253,9 @@ INK = r"""(col) => {
 }"""
 COL = "k => { const a = PILOT.layer('grid') && PILOT.layer('grid')._api; return (a && a.col && a.col(k)) || (PILOT.lines3d && PILOT.lines3d.colour(k)); }"
 SET = "([k, on]) => { const a = PILOT.layer('grid')._api; a.setOn(k, on); return a.state[k].state; }"
-CASES = [('132', 52.5, -1.5, 13000), ('132', 52.5, -1.5, 300000), ('66', 52.3216, -1.943, 4000), ('66', 52.5, -1.5, 300000)]
+# (kV, lat, lon, height, pitch): straight down, and the 28-degree view K05 measured at 13 km over London
+CASES = [('132', 52.5, -1.5, 13000, -1.45), ('132', 51.5072, -0.1276, 13000, -0.49), ('132', 52.5, -1.5, 300000, -1.45),
+         ('66', 53.40, -1.25, 4000, -1.45), ('66', 52.5, -1.5, 300000, -1.45)]
 
 
 @browser_only
@@ -259,16 +266,17 @@ def test_ink_in_the_voltage_colour_at_every_height(sites, browser):
     out = []
     try:
         pg.wait_for_function("PILOT.layer('grid') && PILOT.layer('grid')._api.state['132'].state === 'ready' && PILOT.layer('grid')._api.state['66'].state === 'ready'", timeout=90000)
-        for k, la, lo, agl in CASES:
+        pg.evaluate(SET, ['subs', False])   # substation squares share the class colours; lines only
+        for k, la, lo, agl, pitch in CASES:
             col = pg.evaluate(COL, k)
-            pg.evaluate(SET, [k, True]); pg.evaluate(POSE, [la, lo, agl]); pg.wait_for_timeout(1500)
+            pg.evaluate(SET, [k, True]); pg.evaluate(POSE, [la, lo, agl, pitch]); pg.wait_for_timeout(1500)
             on_n, notes = pg.evaluate(INK, col), pg.evaluate("PILOT.zoomout.stats().thin")
             row = pg.evaluate("k => { const e = document.querySelector('[data-p-wide-note=\"' + k + '\"]'); return e ? e.textContent : null; }", k)
             pg.evaluate(SET, [k, False]); pg.wait_for_timeout(1500)
             off_n = pg.evaluate(INK, col)
             pg.evaluate(SET, [k, True])
             lod = pg.evaluate('PILOT.debug().lod')
-            out.append({'kv': k, 'agl': agl, 'lod': lod, 'col': col, 'ink_on': on_n, 'ink_off': off_n, 'zoom': notes, 'row': row})
+            out.append({'kv': k, 'lat': la, 'lon': lo, 'agl': agl, 'pitch': pitch, 'lod': lod, 'col': col, 'ink_on': on_n, 'ink_off': off_n, 'zoom': notes, 'row': row})
         print(json.dumps(out))
         (Path(tempfile.gettempdir()) / 'wide-ink.json').write_text(json.dumps(out))
         for o in out:
