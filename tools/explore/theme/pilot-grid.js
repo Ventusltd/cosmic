@@ -150,9 +150,14 @@
   }
 
   // ---- S03 lazy loader
+  // A failed file is not asked for again at once (T1: it was re-requested ~3 times a second, which can shut the pinned
+  // fallback host by its rate limit): wait 2, 4, 8 ... up to 60 s between automatic attempts. A Retry (the panel or
+  // the core data:retry) or the browser coming back online asks at once.
+  function backoffMs(n) { return Math.min(60000, 1000 * Math.pow(2, Math.max(1, n))); }
   function load(kind, retry) {
     var s = st[kind];
     if (s.p && !retry) return s.p;
+    if (!retry && s.state === 'failed' && Date.now() < (s.until || 0)) return s.fp;
     if (P.offline) { s.state = 'offline'; renderToggles(); return Promise.reject(new Error('offline')); }
     s.state = 'loading'; s.err = ''; renderToggles();
     // retry bypasses the in-page memo only; no cache-busting query, so a saved offline pack (sw.js, exact URL) still answers
@@ -160,12 +165,14 @@
     var t0 = performance.now();
     s.p = P.data.fetchJSON(url, { cache: !retry, timeout: 30000 }).then(function (gj) {
       s.count = kind === 'subs' ? packSubs(gj) : packLines(kind, gj);
-      s.state = 'ready'; s.ms = Math.round(performance.now() - t0);
+      s.state = 'ready'; s.ms = Math.round(performance.now() - t0); s.fails = 0; s.until = 0; s.fp = null;
       renderToggles(); refreshFind(); P.emit('grid:ready', { kind: kind, count: s.count });
       if (TEST) console.log('[grid] ' + kind + ' ' + s.count + ' features in ' + s.ms + ' ms');
       return s.count;
     }, function (e) {
-      s.state = 'failed'; s.err = (e && e.message) || 'failed'; s.p = null; renderToggles();
+      s.state = 'failed'; s.err = (e && e.message) || 'failed'; s.p = null;
+      s.fails = (s.fails || 0) + 1; s.until = Date.now() + backoffMs(s.fails);
+      s.fp = Promise.reject(e); s.fp.catch(function () {}); renderToggles();
       P.note('Could not load ' + K[kind].title + ' (offline?). Try again from the Grid panel.', 5000);
       throw e;
     });
@@ -521,6 +528,20 @@
     }, function (e) { d.reply([], { loaded: false, state: 'error', error: String(e && e.message || e) }); });
   });
 
+  // ---- seen sections for the pylon module (N4, pilot-pylons.js): for each section PILOT.seen calls 'seen' whose drawn
+  // points are the source way's own nodes, its voltage and its mapped points. Points, not towers: a vertex is a line point.
+  function seenPoints(kind, box) {
+    var Lk = LN[kind], out = []; if (!Lk || !P.lines3d) return out;
+    Lk.lines.forEach(function (L, li) {
+      if (!P.lines3d.towerOK(L.pl)) return;
+      var pts = Lk.ll.subarray(L.s * 2, (L.s + L.n) * 2);
+      if (box) { var hit = false; for (var i = 0; i < pts.length && !hit; i += 2) hit = pts[i] >= box.s && pts[i] <= box.n && pts[i + 1] >= box.w && pts[i + 1] <= box.e; if (!hit) return; }
+      out.push({ id: 'grid-' + kind + '-' + li, kind: kind, kv: +kind, name: L.name, seen: 'seen', pts: pts });
+    });
+    return out;
+  }
+  if (P.lines3d && P.lines3d.attachLines) P.lines3d.attachLines({ seenPoints: seenPoints, on: function (k) { return !!on[k]; } });
+
   // ---- wire up
   P.addLayer(lineLayer); P.addLayer(subLayer);
   body = P.panel('grid', panelHtml(), { title: 'Grid', icon: 'kV' });
@@ -534,7 +555,9 @@
   }
   if (P.ready) P.ready(start); else start();
   // DATA-1: the core 'all hosts failed' message has one Retry; it reloads every switched-on layer that failed
-  if (P.on) P.on('data:retry', function () { if (P.offline) return; ORDER.forEach(function (k) { if (on[k] && st[k].state === 'failed') load(k, true).catch(function () {}); }); });
+  function retryFailed() { if (P.offline) return; ORDER.forEach(function (k) { if (on[k] && st[k].state === 'failed') load(k, true).catch(function () {}); }); }
+  if (P.on) P.on('data:retry', retryFailed);
+  W.addEventListener('online', retryFailed);   // the network came back: ask once, at once
   // test hooks (on the layer objects, not globals)
   lineLayer._api = { src: src, load: load, nearest: nearest, findSubs: findSubs, findLines: findLines, jumpLine: jumpLine, setOn: setOn, state: st, on: on,
                      subs: function () { return SB; }, lines: function (k) { return LN[k]; }, endSub: endSub, lineCard: lineCard, subCard: subCard, kvText: kvText };

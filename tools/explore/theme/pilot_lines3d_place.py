@@ -19,7 +19,7 @@ source tags, never from imagery.
     subsea/tunnel) nor a tunnel tag puts it below ground, or when it is power=cable with an above-ground location tag
     (overground/overhead/surface/bridge) and no tunnel tag (visible, but no towers: markers go on power=line only);
     every other release section is 'hidden' (cables, and lines recorded underground). Tower markers go only on 'seen' sections
-    whose release points are the source way's own nodes (each within 1e-5 degrees, i.e. rounding); for the rest the
+    whose release points are the source way's own nodes, vertex i on node i (within 1e-5 degrees, i.e. rounding); for the rest the
     release geometry no longer sits on the source nodes, so no markers are drawn (counted in --report).
   - a substation (v9 feature i is v7 feature i: same count, identical coordinates and voltage, checked) is 'seen' when
     tagged location=outdoor; 'hidden' when tagged location=indoor/underground, layer < 0 or building=* (not "no");
@@ -161,8 +161,10 @@ def build_seen(gg: str, ga: str, ref: str, ga_ref: str = GA_PIN) -> tuple[str, d
                 c['line_tagged_underground'] += 1
             if pw == 'cable' and sv:
                 c['cable_tagged_above_ground'] = c.get('cable_tagged_above_ground', 0) + 1
-            n7 = [q for pt in parts(x['geometry']) for q in pt]; pts9 = parts(y['geometry'])
-            on = all(min(max(abs(q[0] - r[0]), abs(q[1] - r[1])) for r in n7) <= NODE_TOL * 1.01 for pt in pts9 for q in pt)
+            n7 = [q for pt in parts(x['geometry']) for q in pt]; pts9 = parts(y['geometry']); n9 = [q for pt in pts9 for q in pt]
+            # vertex i must be source node i (same number): a vertex is a line point, not a tower, so a point that has
+            # moved off its own node is not evidence of anything (See Through study: 10.4% of release vertices differ)
+            on = len(n7) == len(n9) and all(max(abs(q[0] - r[0]), abs(q[1] - r[1])) <= NODE_TOL * 1.01 for q, r in zip(n9, n7))
             seen.append(1 if sv else 0); nodes.append(1 if on else 0)
             c['seen' if sv else 'hidden'] += 1
             if sv and pw == 'line' and on:

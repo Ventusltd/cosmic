@@ -382,7 +382,7 @@ def test_release_files_get_cables_from_index(served, browser):
               A.lines(k).lines.forEach(l => { const s = PILOT.seen(l.pl); c[s === 'seen' ? 'seen' : s === 'hidden' ? 'hidden' : 'nr']++; if (L3.towerOK(l.pl)) c.towers++; }); o[k] = c; }
             const S = A.subs(), sc = [0, 0, 0]; for (let i = 0; i < S.n; i++) sc[S.seen[i]]++; o.subs = sc; o.idx = L3.seenCounts(); return o; })()""")
         assert cnt['subs'] == [3356, 1591, 853], cnt['subs']          # not recorded, seen, hidden of the 5,800
-        for k, (seen, hidden, mk) in {'66': (755, 416, 206), '132': (4772, 1455, 1422), '275': (2571, 364, 652), '400': (3749, 357, 1316)}.items():
+        for k, (seen, hidden, mk) in {'66': (755, 416, 206), '132': (4772, 1455, 1412), '275': (2571, 364, 646), '400': (3749, 357, 1312)}.items():
             assert (cnt[k]['seen'], cnt[k]['hidden'], cnt[k]['nr'], cnt[k]['towers']) == (seen, hidden, 0, mk), (k, cnt[k])
         sv = pg.evaluate("""[PILOT.seen({type: 'substation', index: 2425}), PILOT.seen({type: 'substation', lat: 51.5304051, lon: -0.0958493}),
             PILOT.seen({type: 'substation', index: 2445})]""")
@@ -403,6 +403,8 @@ def test_release_files_get_cables_from_index(served, browser):
         _frames(pg, 10)
         s = pg.evaluate("PILOT.lines3d.stats()")
         assert s['towers'] >= 2 and s['rising'] == 0, (at, s)        # reduced motion: no rise animation
+        sp = pg.evaluate("(() => { const a = PILOT.lines3d.seenPoints('400'); return [a.length, a[0].kv, a[0].seen, a[0].pts.length % 2, PILOT.seen({type: 'section', code: PILOT.layer('grid')._api.lines('400').lines[+a[0].id.split('-')[2]].pl})]; })()")
+        assert sp == [1312, 400, 'seen', 0, 'seen'], sp              # the data the pylon module (N4) reads
         pg.screenshot(path=str(SHOTS / 'lines3d-release-390x844.png'))
         errs = [e for e in errs if 'gridatlas.globalgrid2050.com' not in e]   # the new host was failed on purpose
         assert not errs, errs
@@ -557,5 +559,42 @@ def test_tower_rise_only_with_motion_and_only_when_seen(served, browser):
         codes = pg.evaluate("['400', '275', '66'].map(k => PILOT.layer('grid')._api.lines(k).place[0])")
         assert all(not pg.evaluate(f"PILOT.lines3d.towerOK({c})") for c in codes), codes
         assert not errs, errs
+    finally:
+        ctx.close()
+
+
+@needs_browser
+def test_failed_grid_file_backs_off(served, browser):
+    """T1: a failed grid file is not asked for again at once; Retry (data:retry) or coming back online asks at once."""
+    ctx = browser.new_context(viewport={'width': 390, 'height': 844}, reduced_motion='reduce')
+    pg = ctx.new_page(); hits = []
+
+    def router(r):
+        u = r.request.url
+        if 'grid_400kv' in u:
+            hits.append(u); return r.fulfill(status=503, body='busy')
+        return r.continue_() if u.startswith('http://127.0.0.1') else r.abort()
+    pg.route('**/*', router)
+    pg.add_init_script("try { localStorage.setItem('p-grid-on', JSON.stringify({'400': true, '275': false, '132': false, '66': false, subs: false})); } catch (e) {}")
+    try:
+        pg.goto(served + '?ga=/fx/', wait_until='load')
+        pg.wait_for_function('window.PILOT && PILOT.layer("grid") && PILOT.layer("grid")._api', timeout=15000)
+        pg.evaluate("PILOT.layer('grid')._api.load('400').catch(() => 0)")
+        pg.wait_for_function("PILOT.layer('grid')._api.state['400'].state === 'failed'", timeout=15000)
+        n0 = len(hits)
+        # a module asking ten times a second for 1.5 s (as the dark view's query poll did) gets no new request
+        pg.evaluate("new Promise(r => { let k = 15; const t = setInterval(() => { PILOT.layer('grid')._api.load('400').catch(() => 0); if (!--k) { clearInterval(t); r(); } }, 100); })")
+        assert len(hits) == n0, (n0, hits)
+        st = pg.evaluate("(() => { const s = PILOT.layer('grid')._api.state['400']; return [s.fails, s.until - Date.now()]; })()")
+        assert st[0] >= 1 and 0 < st[1] <= 60000, st
+        pg.evaluate("PILOT.emit('data:retry', {})")
+        pg.wait_for_function(f"PILOT.layer('grid')._api.state['400'].state === 'failed' && PILOT.layer('grid')._api.state['400'].fails >= {st[0] + 1}", timeout=15000)
+        assert len(hits) > n0
+        n1 = len(hits)
+        pg.evaluate("window.dispatchEvent(new Event('online'))")
+        pg.wait_for_function(f"PILOT.layer('grid')._api.state['400'].fails >= {st[0] + 2}", timeout=15000)
+        assert len(hits) > n1
+        bo = pg.evaluate("(() => { const s = PILOT.layer('grid')._api.state['400']; return s.until - Date.now(); })()")
+        assert bo > st[1], (bo, st)                                   # the wait grows: 2, 4, 8 ... 60 s
     finally:
         ctx.close()
