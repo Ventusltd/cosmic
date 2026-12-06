@@ -54,7 +54,8 @@ are a person's input. Anything else: `page.eval(() => PILOT...)`.
 box. Filters: `{ layer, colour, hue: [colour, degrees], op, text }`. Name the layer: substation squares and beacons
 share the voltage colours, so a colour alone also finds them.
 `shot.segments(q)` line segments stroked; `shot.onScreen(q)` those that cross the screen; `shot.lineStrokes(q)`
-strokes that draw a line (an open path; a ring or box round a pin is not one); `shot.strokes(q)`, `shot.fills(q)`,
+strokes that draw a line (an open path, or a long thin filled ribbon; a ring or box round a pin is not one; a
+gradient matches through its stops); `shot.strokes(q)`, `shot.fills(q)`,
 `shot.texts(q)`, `shot.count(q)`, `shot.drew(layer)`, `shot.byLayer(q)`, `shot.byColour(q)`;
 `shot.labelsDrawn` and `shot.duplicateLabels()` from the core's own label placer; `shot.cam`, `shot.view.lod`.
 `page.requests(/grid_132kv/)` lists what the page asked for. Always end with `await t.done(page)`: it fails on
@@ -69,7 +70,9 @@ switches; which labels the placer kept; which files were asked for and when; the
 It cannot prove, and says so rather than guess:
 - **Pixels and compositing.** Nothing is painted. Alpha, glow, blending and what covers what are not computed
   (`shot.ink()` is an estimate for comparing none with some). A hue window over real pixels also counts blends of
-  other colours: that is a browser test.
+  other colours: that is a browser test. Blind spots of a count by colour (V4's review): a line drawn through
+  `drawImage` (a sprite, a glow), with a pattern, or as a ribbon that bends. `shot.select({ op: 'drawImage' })`
+  lists the image calls of a layer; it cannot say what colour they carry.
 - **Layout and CSS.** No box has a size unless the test declares it (`page.rect(selector, [x, y, w, h])`); only
   `:root` custom properties are read from the style sheets. Tap targets, overlaps, contrast, fonts: browser.
   So labels are never pushed away by the controls here: assert on which labels are queued or drawn twice, not
@@ -113,5 +116,6 @@ rectangles and its font metric declared, the label placer drew the same labels a
 apart, each with its reason: text width (0.602 em measured there, 0.6 assumed here); registration order and
 time-keyed state (above); labels drawn when no rectangle is declared (53 of 72 poses the same); frames a loaded
 browser dropped (86 of 90); effect layers that change with time (horizon, darkfx); and pixel counts, which only a
-browser has (1,957 px "in the 66 kV hue" at 300 km with 66 kV off are blends: no call in that hue in either engine).
+browser has (1,957 px "in the 66 kV hue" at 300 km with 66 kV off: no stroke or fill in that hue in either
+engine, so blends or sprites, which a count by colour cannot tell apart).
 The run corrected the recorder once: alpha now reads back as the 8-bit value a browser keeps (0.0985 gives 0.098).

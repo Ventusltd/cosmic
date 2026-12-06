@@ -205,10 +205,13 @@ export class Shot {
       if (covered !== 'any' && !!c.covered !== covered) return false;
       if (q.op) { const o = q.op; if (o === 'strokes' ? !STROKES.has(c.op) : o === 'fills' ? !FILLS.has(c.op) : o === 'texts' ? !TEXTS.has(c.op) : o === 'ink' ? !INK.has(c.op) : c.op !== o) return false; }
       if (layer != null && (isRx ? !layer.test(c.layer) : Array.isArray(layer) ? !layer.includes(c.layer) : c.layer !== layer)) return false;
-      if ((rgb || hue || near) && !c.rgb) return false;
-      if (rgb && !sameRgb(c.rgb, rgb)) return false;
-      if (hue) { const [h, s, v] = hsvOf(c.rgb), d = Math.min(Math.abs(h - hue[0]), 360 - Math.abs(h - hue[0])); if (!(d < hue[1] && s > 0.45 && v > 0.18)) return false; }
-      if (near && Math.hypot(c.rgb[0] - near[0][0], c.rgb[1] - near[0][1], c.rgb[2] - near[0][2]) >= near[1]) return false;
+      // V4 review: a gradient has no single colour; it matches when any of its stops does (a line stroked with a
+      // gradient in a voltage's colour is still that voltage's line)
+      const cols = c.rgb ? [c.rgb] : (c.stops || []).map(x => { try { return rgbOf(x).slice(0, 3); } catch (e) { return null; } }).filter(Boolean);
+      if ((rgb || hue || near) && !cols.length) return false;
+      if (rgb && !cols.some(x => sameRgb(x, rgb))) return false;
+      if (hue && !cols.some(x => { const [h, s, v] = hsvOf(x), d = Math.min(Math.abs(h - hue[0]), 360 - Math.abs(h - hue[0])); return d < hue[1] && s > 0.45 && v > 0.18; })) return false;
+      if (near && !cols.some(x => Math.hypot(x[0] - near[0][0], x[1] - near[0][1], x[2] - near[0][2]) < near[1])) return false;
       if ((rgb || hue || near || q.op === 'ink') && c.a != null && c.a < minA) return false;
       if (text != null && (c.text == null || (txRx ? !text.test(c.text) : c.text !== text))) return false;
       return true;
@@ -219,7 +222,10 @@ export class Shot {
   fills(q = {}) { return this.select({ ...q, op: 'fills' }); }
   /** Strokes that draw a line: at least one lineTo segment in an open subpath. A closed outline, a box or an arc round a
       pin is not one. This is what "a line in a voltage's colour" means in a check. */
-  lineStrokes(q = {}) { return this.strokes(q).filter(c => (c.line || 0) > 0); }
+  lineStrokes(q = {}) { return this.strokes(q).filter(c => (c.line || 0) > 0).concat(this.ribbons(q)); }
+  /** V4 review: a line drawn as a filled ribbon (a long thin polygon of lineTo sides): its outline is about twice its
+      length (perimeter / box diagonal <= 2.3, a square pin is 2.83) and it spans 40 px or more. */
+  ribbons(q = {}) { return this.fills(q).filter(c => { if (!c.box || !((c.n || 0) >= 3) || !(c.len > 0)) return false; const dg = Math.hypot(c.box[2] - c.box[0], c.box[3] - c.box[1]); return dg >= 40 && c.len / dg <= 2.3; }); }
   texts(q = {}) { return this.select({ ...q, op: q.op || 'fillText' }); }
   /** Line segments stroked (lineTo count and rectangle sides), all paths together. */
   segments(q = {}) { return this.strokes(q).reduce((n, c) => n + (c.n || 0), 0); }

@@ -76,6 +76,16 @@ t.ok('text is recorded with its place; a monospace label is 0.6 em a character',
 t.ok('a fill of the whole canvas is marked as covering it', () => assert.equal(drawn.calls[4].full, true));
 
 // ---------------------------------------------------------------- the clock
+t.ok('a line stroked with a gradient is found through its stops, and a long thin filled shape counts as a line; a square pin does not (V4 review)', () => {
+  page.eval(() => { const g = document.getElementById('pv').getContext('2d'), gr = g.createLinearGradient(0, 0, 200, 0); gr.addColorStop(0, '#0054ff'); gr.addColorStop(1, 'rgba(0,84,255,0.2)');
+    window.__hlDraw = () => { g.strokeStyle = gr; g.lineWidth = 2; g.beginPath(); g.moveTo(10, 300); g.lineTo(200, 320); g.stroke();
+      g.fillStyle = '#ff0000'; g.beginPath(); g.moveTo(10, 400); g.lineTo(210, 420); g.lineTo(210, 423); g.lineTo(10, 403); g.closePath(); g.fill();
+      g.fillStyle = '#00cc00'; g.beginPath(); g.moveTo(50, 500); g.lineTo(62, 500); g.lineTo(62, 512); g.lineTo(50, 512); g.closePath(); g.fill(); };
+    PILOT.addLayer({ id: 'hl-v4', title: 'self-check', order: 9998, group: 'ui', visible: true, draw: window.__hlDraw }); return true; });
+  page.until(() => PILOT.debug().ready, { what: 'the places file' }); const s = page.frames(3).shot(), n = c => s.lineStrokes({ hue: [c, 18], layer: 'hl-v4' }).length;
+  page.eval(() => { PILOT.removeLayer('hl-v4'); return true; });
+  assert.deepEqual([n('#0054ff'), n('#ff0000'), n('#00cc00')], [1, 1, 0]);
+});
 t.ok('timers fire in time order, an animation frame once a frame, on a clock that only the test moves', () => {
   page.script(`window.__hlLog = []; setTimeout(() => __hlLog.push(['t30', performance.now()]), 30); setTimeout(() => __hlLog.push(['t5', performance.now()]), 5);
     requestAnimationFrame(t => __hlLog.push(['raf', t])); Promise.resolve().then(() => __hlLog.push(['micro', performance.now()]));`);
