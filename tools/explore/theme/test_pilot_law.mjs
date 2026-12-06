@@ -189,10 +189,21 @@ ok('a stop takes under a second from the top speed at every height, FAST held or
     assert.ok(t !== null && t <= 1.0, `${h.toFixed(0)} m, FAST ${b}, ${fps} fps: ${t} s`);
   }
 });
-ok('A: the speeds he could not stop from now stop in about a second (they are no longer reachable by the stick)', () => {
-  near(stopTime(state(27815, { speed: 26636 / 3.6 })), 0.97, 0.06, 'from 26,636 km/h at 27,815 m (recorded: about ten seconds)');
-  near(stopTime(state(31081, { speed: 31601 / 3.6 })), 0.97, 0.06, 'from 31,601 km/h at 31,081 m (recorded: held)');
+ok('A: the speeds he could not stop from now stop in under a second (and the stick can no longer reach them)', () => {
+  near(stopTime(state(27815, { speed: 26636 / 3.6 })), 0.72, 0.06, 'from 26,636 km/h at 27,815 m (recorded: about ten seconds)');
+  near(stopTime(state(31081, { speed: 31601 / 3.6 })), 0.72, 0.06, 'from 31,601 km/h at 31,081 m (recorded: held)');
   near(stopTime(state(321, { speed: 140 })), 0.6, 0.1, 'from 504 km/h at 321 m (recorded: held)');
+});
+ok('a flight cut short by a touch: its speed does not outlive it, and nothing climbs', () => {
+  // the long-leg arc at 40,534 km/h and 7,309 m, touched (addendum 10: "leaves you hovering where you are").
+  // Live build: 14.4 s and 70.6 km further on, lifted to 22,167 m by the FAST floor.
+  const s = state(7309, { speed: 40534 / 3.6 }); let t = null;
+  run(s, 3, null, (tt, q) => { if (t === null && q.speed === 0) t = tt; });
+  assert.ok(t !== null && t <= 1.0, `stopped after ${t} s`); assert.ok(s.x < 600, `${s.x.toFixed(0)} m further on`);
+  assert.ok(!s.lifted && s.agl === 7309, 'the height did not move');
+  // the same touch with the thumb already forward: straight to the law's speed for that thumb, never above the FAST speed
+  const f = state(7309, { speed: 40534 / 3.6 }); run(f, 2, () => ({ thr: 1 }), (tt, q) => assert.ok(q.speed <= LAW.cap(7309, true) + 1e-9));
+  near(f.speed, LAW.cap(7309, false), 1e-9, 'full stick after the touch'); assert.ok(!f.lifted);
 });
 ok('pulling back is the brake and never flies backwards', () => {
   const s = run(state(233), 2, () => ({ thr: 1 })); run(s, 1, () => ({ thr: -1 }), (t, q) => assert.ok(q.speed >= 0));

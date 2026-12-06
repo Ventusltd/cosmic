@@ -1012,10 +1012,12 @@
     };
     // the user's speed for this frame: s = { speed, cruise }, i = { thr, yaw, agl, boost, reduced, steer, dt }.
     // Returns true when it set the speed; false leaves a module's cruise (PILOT.setSpeed, a steer, the wheel) to the core.
+    // A speed no stick could have reached (a flight cut short by a touch, a cruise taken over) does not outlive its
+    // maker: it is cut to the FAST speed for this height at once, then eased like any other.
     L.step = function (s, i) {
-      var top = L.cap(i.agl, false, i.reduced);
-      if (i.thr) { s.cruise = 0; s.speed = L.slew(s.speed, L.target(i.agl, i.thr, i.yaw, i.boost, i.reduced), top, i.dt); return true; }
-      if (!s.cruise && !i.steer) { s.speed = L.slew(s.speed, 0, top, i.dt); return true; }
+      var top = L.cap(i.agl, false, i.reduced), v = Math.min(s.speed, L.cap(i.agl, true, i.reduced));
+      if (i.thr) { s.cruise = 0; s.speed = L.slew(v, L.target(i.agl, i.thr, i.yaw, i.boost, i.reduced), top, i.dt); return true; }
+      if (!s.cruise && !i.steer) { s.speed = L.slew(v, 0, top, i.dt); return true; }
       return false;
     };
     return L;
