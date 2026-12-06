@@ -138,7 +138,7 @@ def stamp_build(html: str, build: dict[str, str]) -> str:
 
 
 def sync_pilot(site: Path, vers: dict[str, str]) -> None:
-    """Copy the Pilot page files; the page itself gets the same play tags as every other page."""
+    """Copy the Pilot page files; the page itself gets no play tags (owner addenda 38 and 39), only the build stamp."""
     src_page = HERE / PILOT_PAGE[0]
     if not src_page.is_file():
         return
@@ -235,6 +235,10 @@ def build_index(site: Path) -> dict | None:
 
 
 def page_tags(rel: str, root: str, vers: dict[str, str]) -> str:
+    if rel == PILOT_PAGE[1]:
+        # Drone View carries no play layer: no badges, streaks or praise toasts (owner addenda 38 and 39, 6 December 2026:
+        # keep the app professional and neutral). Tags left by an earlier build are still removed by inject_html.
+        return ''
     tags = []
     if 'play.css' in vers:
         tags.append(f'<link rel="stylesheet" href="{root}theme/play.css?v={vers["play.css"]}" data-ec-theme="play">')

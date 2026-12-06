@@ -164,7 +164,7 @@ class InjectTests(unittest.TestCase):
         finally:
             inject.HERE = old
         page = (self.site / 'pilot/index.html').read_text()
-        self.assertIn('href="../theme/play.css?v=', page)
+        self.assertNotIn('data-ec-theme', page)   # Drone View carries no play layer (owner addenda 38 and 39)
         self.assertEqual(text_of(page)[0], 'PPilot')
         self.assertEqual((self.site / 'pilot/places.json').read_text(), '{}')
         self.assertFalse((self.site / 'pilot/pilot.css').exists())

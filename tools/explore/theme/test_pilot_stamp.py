@@ -151,7 +151,7 @@ def test_inject_twice_is_byte_identical_to_once(tmp_path, monkeypatch, env, page
     once = _tree_hashes(site)
     assert 'pilot/build.json' in once and 'pilot/index.html' in once
     pg = (site / 'pilot' / 'index.html').read_text()
-    assert pg.count('name="pilot-build"') == 1 and pg.index('name="pilot-build"') < pg.index('data-ec-theme')
+    assert pg.count('name="pilot-build"') == 1 and 'data-ec-theme' not in pg   # no play layer on Drone View (owner addenda 38, 39)
     assert inj.run(site, quiet=True)['changed'] == 0
     assert _tree_hashes(site) == once
     inj.run(site, quiet=True)
