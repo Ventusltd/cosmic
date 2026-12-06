@@ -51,7 +51,7 @@ def test_arrival_module_shape():
     assert re.search(r"\(function \(\) \{\s*'use strict';", s)
     assert not re.search(r'https?://', s.split('*/', 1)[1]), 'no external host'
     assert 'P.lidarGated = true' in s
-    assert "'LiDAR in ' + " in s and 'LiDAR unknown here' in s
+    assert "'LiDAR in ' + " in s and 'LiDAR unknown here' not in s and 'none published for this place' in s and 'not published on this site' in s
     for ev in ("'arrive'", "'depart'", "'hyperjump:arrive'", "'navigate:arrive'", "'gridatlas:arrive'", "'gridatlas:navigate:arrive'"):
         assert ev in s, ev
     assert 'P.reduced' in s
@@ -205,6 +205,7 @@ def test_countdown_then_lidar_fades_in(served, browser):
         states = P.ev("window.__st = []; PILOT.on('arrival:state', s => __st.push([s.phase, s.left, +PILOT.lidar.gain().toFixed(3)])); 1")
         P.arrive(SITE)
         P.wait("PILOT.arrival.status().phase === 'count'", 3)
+        P.wait("!document.getElementById('p-arrival').hidden", 3)   # shown once the index answers (N3)
         assert P.pill() == 'LiDAR in 5'
         assert P.ev("[...document.querySelectorAll('#p-arrival button')].filter(b => !b.hidden).map(b => b.textContent)") == ['Now', 'Skip']
         time.sleep(2.2)
@@ -225,7 +226,7 @@ def test_countdown_then_lidar_fades_in(served, browser):
         assert P.ev('PILOT.lidar.status().enabled') is False and P.ev('PILOT.lidar.gain()') == 0
         assert P.ev(f"PILOT.ground({SITE[0]}, {SITE[1]})") < 1
         P.wait("PILOT.arrival.status().phase === 'unknown'", 5)
-        assert P.pill() == 'LiDAR unknown here'
+        assert P.pill() is None and P.ev("document.querySelector('#hud-x [data-key=lidar]').textContent") == 'Detailed ground (1 m LiDAR survey): none published for this place'
         assert not P.errs, P.errs
     finally:
         P.close()
@@ -323,7 +324,7 @@ def test_offline_and_forced(served, browser):
     try:
         P.arrive(SITE)
         P.wait("PILOT.arrival.status().phase === 'unknown'", 3)
-        assert P.pill() == 'LiDAR unknown here (offline)'
+        assert P.pill() is None and P.ev("document.querySelector('#hud-x [data-key=lidar]').textContent") == 'Detailed ground (1 m LiDAR survey): not known for this place (no connection)'
         assert not P.tiles and not P.idx
     finally:
         P.close()

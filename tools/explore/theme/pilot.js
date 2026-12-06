@@ -480,9 +480,13 @@
     $('c-ll').textContent = has ? (+o.lat).toFixed(5) + ', ' + (+o.lon).toFixed(5) : '';
     $('c-n').textContent = ''; $('c-files').textContent = ''; $('c-ctx').textContent = '';
     var x = cardExtra(); x.innerHTML = o.html || '';
-    if (has && !internal) {
-      var b = D.createElement('button'); b.type = 'button'; b.className = 'pbtn'; b.textContent = 'Fly here';
-      b.addEventListener('click', function () { PILOT.flyTo(+o.lat, +o.lon, { dist: 600, label: o.title, source: 'card', id: o.id }); });   // through PILOT.flyTo: the one clock (WP12B)
+    // one Fly here on a card (T1 item 4, RELAY-1803): a card whose own html brings a Fly here control keeps that one and the
+    // core adds none; the coordinates are written once, in #c-ll above
+    var ownFly = false, cbs = x.querySelectorAll('button');
+    for (var ci = 0; ci < cbs.length; ci++) if (/^fly here$/i.test(String(cbs[ci].textContent).trim())) ownFly = true;
+    if (has && !internal && !ownFly) {
+      var b = D.createElement('button'); b.type = 'button'; b.className = 'pbtn'; b.textContent = 'Fly here'; b.setAttribute('data-p-card-fly', '');
+      b.addEventListener('click', function () { PILOT.flyTo(+o.lat, +o.lon, { dist: 600, label: o.title, source: 'card', id: o.id }); });   // through PILOT.flyTo: the one clock (WP12B) and the framing pose (N3)
       x.appendChild(b);
     }
     return el;
