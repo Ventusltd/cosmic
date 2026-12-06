@@ -1,0 +1,27 @@
+// The small reporter the headless tests share (house form of test_gridnav_core.mjs: plain checks, one summary line).
+//   const t = suite('name'); t.ok('what must hold', () => assert...); t.skip('why'); await t.done(page);
+import assert from 'node:assert/strict';
+export { assert };
+export function suite(name) {
+  const t0 = performance.now(), quiet = process.env.HEADLESS_QUIET === '1';
+  let n = 0, skipped = 0; const notes = [];
+  return {
+    ok(what, fn) {
+      try { const r = fn(); n++; if (!quiet) console.log(`  ok  ${what}${r !== undefined && r !== null && typeof r !== 'object' ? ': ' + r : ''}`); return r; }
+      catch (e) { console.log(`  FAIL ${what}`); throw e; }
+    },
+    skip(why) { skipped++; console.log(`  skip ${why}`); },
+    note(text) { notes.push(text); if (!quiet) console.log(`  note ${text}`); },
+    seconds() { return (performance.now() - t0) / 1000; },
+    /** Last line: the count and the wall time. Pass the pages so promise rejections nobody handled are seen first. */
+    async done(...pages) {
+      for (const p of pages) { const bad = await p.done(); assert.deepEqual(bad.map(b => b.kind + ': ' + b.message), [], 'the page reported problems'); }
+      console.log(`headless ${name}: ${n} checks passed${skipped ? ', ' + skipped + ' skipped' : ''} in ${((performance.now() - t0) / 1000).toFixed(2)} s`);
+    }
+  };
+}
+/** A JavaScript block a browser test keeps in a Python raw string (NAME = r"""..."""), so the same instrument runs here. */
+export function twinBlock(pyText, name) {
+  const m = new RegExp('^' + name + '\\s*=\\s*r?(?:"""|\'\'\')([\\s\\S]*?)(?:"""|\'\'\')', 'm').exec(pyText);
+  return m ? m[1].trim() : null;
+}
