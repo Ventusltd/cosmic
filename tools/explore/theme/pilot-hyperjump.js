@@ -728,8 +728,8 @@
   }
   P.hyperjump = { version: '1', navigate: navigate, step: step, here: here, abort: function () { return stopJob(S.busy, 'user', true); },
     busy: function () { return !!S.busy; }, node: function () { return S.node; }, focus: function () { return S.focus; },
-    trail: function () { return S.trail.slice(); },
-    estimates: function (fn) { estimateFn = typeof fn === 'function' ? fn : null; return !!estimateFn; },   // addendum 18 seam; none today   // substations Previous goes back to (newest last); [] = Previous unknown
+    trail: function () { return S.trail.slice(); },   // substations Previous goes back to (newest last); [] = Previous unknown
+    estimates: function (fn) { estimateFn = typeof fn === 'function' ? fn : null; return !!estimateFn; },   // addendum 18 seam; none today
     controls: function () { return null; },   // shim: the step control is pilot-jump.js's; this module draws none
     resolver: resolver, route: route, note: NOTE,
     flySpeed: 'hyper', telemetry: function () { return telemetry() || S.lastTel || null; }, coreFly: coreFly,
