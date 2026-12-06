@@ -77,8 +77,10 @@ def test_position_depends_only_on_path():
 def test_deterministic(graph, built, tmp_path):
     out1, _ = built
     build.build(graph=graph, src="", out=str(tmp_path))
-    names = sorted(os.listdir(out1))
-    assert names == sorted(os.listdir(tmp_path))
+    def tree(root):
+        return sorted(os.path.relpath(os.path.join(d, f), root) for d, _, fs in os.walk(root) for f in fs)
+    names = tree(out1)
+    assert names == tree(tmp_path)          # including module data folders such as api/
     match, mismatch, errors = filecmp.cmpfiles(out1, tmp_path, names, shallow=False)
     assert not mismatch and not errors
 
@@ -187,3 +189,15 @@ def test_no_sibling_ordinals_collide_in_real_data(built):
         for rows in (d["folders"], d["files"]):
             keys = [(r[1], r[2]) for r in rows[1 if rows is d["folders"] else 0:]]
             assert len(keys) == len(set(keys)), repo
+
+
+def test_llms_block_added_once(tmp_path):
+    import kuiper_api
+    (tmp_path / "kuiper" / "api").mkdir(parents=True)
+    (tmp_path / "kuiper" / "api" / "index.json").write_text("{}")
+    (tmp_path / "llms.txt").write_text("# x\n\n## Licences\n\n- a: MIT\n")
+    assert kuiper_api.add_to_llms(str(tmp_path), "https://example.invalid/explore-code/")
+    assert not kuiper_api.add_to_llms(str(tmp_path), "https://example.invalid/explore-code/")
+    t = (tmp_path / "llms.txt").read_text()
+    assert t.count("## Kuiper (agent API)") == 1 and t.index("## Kuiper") < t.index("## Licences")
+    assert "https://example.invalid/explore-code/kuiper/api/lookup.json" in t

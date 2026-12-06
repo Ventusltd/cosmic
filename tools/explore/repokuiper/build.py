@@ -57,7 +57,9 @@ MAX_SIGS = 80
 # Plugin modules (contract /tmp/vk/kuiper4/CONTRACT.md, window.KUIPER in repokuiper.js): each repokuiper-<name>.js
 # (+ .css) that exists beside this file is tagged on every page in this order and copied to <out>; an optional
 # kuiper_<name>.py with build(ctx) -> {filename: obj} writes that module's small data JSON from the same build cut.
-MODULES = ("nav", "overlays", "galaxy")
+MODULES = ("nav", "overlays", "galaxy", "speed")
+# data hooks run in MODULES order, then these (api, K5, last: it reads what the overlays and galaxy hooks wrote)
+LATE_HOOKS = ("api",)
 SIG_CHARS = 60
 
 
@@ -338,7 +340,7 @@ def run_hooks(g, per_repo, idx, out, src=""):
     community); it runs before index.html/index.json are written and a failure leaves the index flat."""
     import importlib.util
     written = {}
-    for m in MODULES:
+    for m in tuple(MODULES) + LATE_HOOKS:
         path = os.path.join(HERE, f"kuiper_{m}.py")
         if not os.path.isfile(path):
             continue

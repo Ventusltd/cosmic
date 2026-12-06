@@ -169,12 +169,14 @@ window.KUIPER.use('galaxy', function galaxy(K) {
   }
   function flyWorld(wx, wy, s, ms) {
     pinned = true; flightUntil = performance.now() + (ms == null ? 900 : ms + 200);
+    pauseForInside(true);   // the onFrame check may have unpaused while the repo data loaded (K1 fix, race in enterRepo)
     if (!tour.hidden && K.W < 760) wy += (tour.offsetHeight / 2) / s;   // keep the target clear of the tour sheet
     K.flyTo(0, wx - A.fx[0], wy - A.fy[0], s, ms); K.redraw();
   }
   const fitS = (worldR, frac) => { const v = K.view(); return Math.min(v.w, v.h) * (frac || 0.46) / Math.max(1e-9, worldR); };
   const unitW = (i) => A.brw[i] * FIT / R0;               // world units per interior unit
   function enterRepo(i, f) {
+    flightUntil = performance.now() + 15000;   // hold the pause while the repo data loads; flyWorld sets the real end
     pauseForInside(true);
     return loadRepo(i).then((r) => {
       if (r.failed) { toast(`${D.files[i][0]}: its Kuiper data did not load`); return null; }
