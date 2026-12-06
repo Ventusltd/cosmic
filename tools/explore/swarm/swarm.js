@@ -2,7 +2,8 @@
 // raw.githubusercontent.com (streamed, never copied), puts it in the engine's shape (swarm-data.js), hands it to
 // repokuiper.js through body[data-json] and then registers one module on window.KUIPER (CONTRACT v1) for what the
 // file universes do not have: status marks, the run's card, travel in to its ring, the reader, and the bars.
-// It places nothing: every position is the engine's (repokuiper.js:46-49, 107-116).
+// It places nothing itself: swarm-data.js gives the engine each place (hex cell by c, wafer law on cj) as d.polar,
+// and the engine draws, hits, flies and labels as it does on every universe.
 (() => {
 'use strict';
 const S = window.SwarmData;
@@ -80,9 +81,13 @@ function mod(K) {
   function home(ms) {
     K.closeCard(); closeReader();
     const v = K.view(), top = K.safeTop, bot = Math.max(top + 120, barsTop());
-    const s = Math.min(v.w, bot - top) * 0.46 / A.fr[0];
+    // the cells' bounding box (hex cells reach past the root's radius), fitted between the header and the bars
+    let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+    for (let f = 1; f < K.NF; f++) { x0 = Math.min(x0, A.fx[f] - A.fr[f]); x1 = Math.max(x1, A.fx[f] + A.fr[f]); y0 = Math.min(y0, A.fy[f] - A.fr[f]); y1 = Math.max(y1, A.fy[f] + A.fr[f]); }
+    if (x0 > x1) { x0 = y0 = -A.fr[0]; x1 = y1 = A.fr[0]; }
+    const s = Math.min(v.w * 0.96 / (x1 - x0), (bot - top) * 0.96 / (y1 - y0));
     const want = (top + bot) / 2;
-    K.flyTo(0, 0, (v.cy - want) / s, s, ms);
+    K.flyTo(0, (x0 + x1) / 2, (y0 + y1) / 2 + (v.cy - want) / s, s, ms);
   }
   K.addKey('h', () => { home(); return true; });
   K.addKey('Escape', () => { closeReader(); return false; });
@@ -135,7 +140,8 @@ function mod(K) {
       + ` &middot; updated ${when(r.updated)} &middot; ${m == null ? 'minutes unknown' : m + ' min recorded'} &middot; ${notes.length} turns</div>`;
     if (r.summary) h += `<p class="syn">${esc(r.summary)}</p>`;
     if (Array.isArray(r.lessons) && r.lessons.length) h += `<div class="m">lessons (${r.lessons.length}):</div><ul class="les">${r.lessons.map((l) => `<li>${esc(l)}</li>`).join('')}</ul>`;
-    h += `<div class="key">${esc(rec)}<br>ordinal k = ${D.files[i][2]} (sha256(key)[:32 bits]) &middot; seq ${r.seq == null ? 'unknown' : esc(r.seq)} (issued key)</div>`;
+    h += `<div class="key">${esc(rec)}<br>ordinal k = ${D.files[i][2]} (sha256(key)[:32 bits]) &middot; seq ${r.seq == null ? 'unknown' : esc(r.seq)} (issued key)`
+      + `<br>placed by c ${esc(D.ordinals.c[r.cluster])} (its cluster's hex cell) and cj ${esc(D.ordinals.cj[r.id])} (its place in the cell)${D.ordinals.recorded ? '' : ', derived'}</div>`;
     const list = (arr, label) => arr.length ? `<div class="m">${label} (${arr.length}):</div><ul>${arr.slice(0, 16).map((j) => `<li><a data-sel="${j}" href="#">${esc(idOf(j))}</a></li>`).join('')}${arr.length > 16 ? '<li>&hellip;</li>' : ''}</ul>` : '';
     h += list(A.bout[i], 'uses') + list(A.bin[i], 'used by');
     const p = r.product;

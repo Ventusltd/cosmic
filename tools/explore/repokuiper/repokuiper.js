@@ -51,6 +51,9 @@ const omega = (rel) => W0 / Math.sqrt(0.15 + rel);
 function prepare(d) {
   D = d; NF = d.folders.length; NB = d.files.length;
   const [FI, FS] = d.band || [0.04, 0.34];
+  // optional: a page that draws another estate law computes each place itself, as [theta, d / R_parent] per folder
+  // and per file (d.polar = {folders, files}); those orbits stand still. Without d.polar nothing below changes.
+  const PF = d.polar && d.polar.folders, PB = d.polar && d.polar.files;
   fpar = new Int32Array(NF); fdepth = new Int32Array(NF); fth = new Float64Array(NF); fdr = new Float64Array(NF);
   fom = new Float64Array(NF); fx = new Float64Array(NF); fy = new Float64Array(NF); fr = new Float64Array(NF);
   fpath = []; fkids = []; fnfiles = new Int32Array(NF);
@@ -60,6 +63,7 @@ function prepare(d) {
     if (p < 0) { fr[i] = R0; fpath.push(''); continue; }
     fdepth[i] = fdepth[p] + 1; fr[i] = fr[p] * CR;
     fth[i] = key2th(k); fdr[i] = CI + CS * Math.sqrt(key2u(k)); fom[i] = omega(fdr[i]);
+    if (PF) { fth[i] = PF[i][0]; fdr[i] = PF[i][1]; fom[i] = 0; }
     fpath.push(fpath[p] ? fpath[p] + '/' + name : name); fkids[p].push(i);
   }
   bfo = new Int32Array(NB); bth = new Float64Array(NB); bdr = new Float64Array(NB); bom = new Float64Array(NB);
@@ -71,6 +75,7 @@ function prepare(d) {
     const f = d.files[i];
     bfo[i] = f[1]; fnfiles[f[1]]++;
     bth[i] = key2th(f[2]); bdr[i] = FI + FS * Math.sqrt(key2u(f[2])); bom[i] = omega(bdr[i]);
+    if (PB) { bth[i] = PB[i][0]; bdr[i] = PB[i][1]; bom[i] = 0; }
     const sq = Math.sqrt(Math.max(1, f[3]));
     brw[i] = IDX ? R0 * 0.006 * Math.min(7, Math.max(0.6, sq / 20)) : fr[f[1]] * 0.018 * Math.min(4, Math.max(0.45, sq / 8));
     bcol.push((d.roles[f[4]] || ['', '', '#4c5a65'])[2]);

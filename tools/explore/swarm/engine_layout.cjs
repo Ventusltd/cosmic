@@ -1,4 +1,4 @@
-// engine_layout.cjs <runs-index.json>: run the Kuiper universes' own engine (repokuiper/repokuiper.js, unchanged) in
+// engine_layout.cjs <runs-index.json> [--no-polar]: run the Kuiper universes' own engine (repokuiper/repokuiper.js, unchanged) in
 // node on a swarm ledger put in the engine's shape by swarm-data.js, and print {D, layout} as JSON, where layout is the
 // engine's own window.__rk.layout0() (positions at t = 0). test_swarm.py compares it with build.py layout() and with a
 // Kuiper index universe built by kuiper_galaxy.cluster_index for the same ordinals. No network, no browser.
@@ -9,6 +9,7 @@ const S = require(path.join(HERE, 'swarm-data.js'));
 const ix = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
 const groupKey = (l) => parseInt(crypto.createHash('sha256').update('group:' + l, 'utf8').digest('hex').slice(0, 8), 16);
 const D = S.toUniverse(ix, groupKey, ix.swarm);
+if (process.argv.includes('--no-polar')) delete D.polar;   // the engine's own ring law, as on every universe
 
 // a do-nothing DOM: every element and the 2D context answer any call; the engine only lays out (no frame runs)
 const any = () => new Proxy(function () {}, {

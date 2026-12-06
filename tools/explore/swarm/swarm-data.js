@@ -1,20 +1,30 @@
-// swarm-data.js: a swarm ledger (runs/index.json, schema swarm-runs.v1) in the Kuiper engine's own shape.
-// Pure functions, no DOM, no placement: POSITIONS ARE THE ENGINE'S. repokuiper.js (cosmic tools/explore/repokuiper/,
-// loaded unchanged) computes every position from the ordinals given here, by the law in its lines 46-49 and 107-116.
+// swarm-data.js: a swarm ledger (runs/index.json, schema swarm-runs.v1) in the Kuiper engine's own shape, and the
+// places it is drawn at. Pure functions, no DOM.
 //
 // Shape (cosmic tools/explore/repokuiper/build.py:231-242, the index universe after kuiper_galaxy.py cluster_index,
-// lines 199-214): folders [[name, parent, key]] with the swarm at the root; each cluster a ring keyed
-// sha256('group:' + label)[:32 bits]; each run a body [name, folder, key, size, role, flags, section, title, synopsis,
-// blob, reached, moons, lang, status] keyed by its `k` (sha256(run key)[:32 bits], build.py:84-86); band [0.08, 0.86];
-// `uses` / `used_by` as edges [a, b, kind]; the run's turns (notes, by their permanent number n) as moons.
-// `seq` is the run's issued key: shown on the card, never fed to the engine as k (it would put every body on the
-// ring's inner edge, KUIPER-STUDY section E (a)). Nothing here places by rank.
+// lines 199-214): folders [[name, parent, key]] with the swarm at the root, each cluster keyed sha256('group:' +
+// label)[:32 bits]; each run a body [name, folder, key, size, role, flags, section, title, synopsis, blob, reached,
+// moons, lang, status] keyed by its `k` (sha256(run key)[:32 bits], build.py:84-86); `uses` / `used_by` as edges;
+// the run's turns (notes, by their permanent number n) as moons. k stays the engine's key (find, card, identity).
+//
+// Placement (coordinator's decision on K01, orders/RELAY-1803.md; reports/K01.md section 2): each cluster sits in the
+// hex cell of its issued ordinal c (the Wafer view's hexCell, cosmic tools/explore/visual/app.js:171-179, ported
+// here once, verbatim), and each run inside its cell by the wafer law on its issued ordinal cj: radius
+// sqrt((cj + 0.5) / cap), turned ((cj x 2654435769) mod 2^32) / 2^32 of a circle (kuiper-belt index.html:251-252;
+// the die's capacity cap doubles, visual/app.js:182-183). The places go to the engine as d.polar; nothing is stored.
+// c and cj come from the ledger; where a record lacks them they are derived as K01 says (c by first appearance of
+// the cluster in seq order, cj by order of seq inside the cluster). `seq` is shown on the card. Nothing places by rank.
 (function (root) {
 'use strict';
 
 const RAW = 'https://raw.githubusercontent.com/Ventusltd/neural-link-between-agents/main/';
 const DEFAULT_SWARM = 'SESSIONS/2026-12-05-EXPLORE-CODE-20/SWARM-20261206';
 const BAND = [0.08, 0.86];   // kuiper_galaxy.py cluster_index (line 211): a member's band inside its group ring
+const R0 = 1000, CELL_R = 0.24 * R0;   // the engine's root and ring radius (repokuiper.js:11-12, 61)
+const PITCH = CELL_R / 0.49;           // a ring is a die of radius 0.49 pitch, the Wafer view's largest (app.js:184)
+const DIE = BAND[0] + BAND[1];         // runs fill the ring to 0.94 of its radius (K01: OUTER = ring x (0.08 + 0.86))
+const PHI32 = 2654435769;
+const TAU = Math.PI * 2;
 
 // colour by role (GridAtlas palette on black: cyan, sky, yellow, green, muted); status is never colour alone
 const ROLES = [
@@ -68,6 +78,41 @@ function clusterLabels(ix) {
   return labels.filter(Boolean);
 }
 
+// ---- the law drawn
+// hexCell: cosmic tools/explore/visual/app.js:171-179 (Apache-2.0), unchanged: cell i of a hex spiral, in pitches
+function hexCell(i) {
+  if (i === 0) return [0, 0];
+  var ring = 1; while (1 + 3 * ring * (ring + 1) <= i) ring++;
+  var j = i - (1 + 3 * ring * (ring - 1)), side = Math.floor(j / ring), off = j % ring;
+  var dirs = [[1, 0], [1, -1], [0, -1], [-1, 0], [-1, 1], [0, 1]], qq = dirs[4][0] * ring, rr = dirs[4][1] * ring;
+  for (var s = 0; s < side; s++) { qq += dirs[s][0] * ring; rr += dirs[s][1] * ring; }
+  qq += dirs[side][0] * off; rr += dirs[side][1] * off;
+  return [qq + rr / 2, rr * Math.sqrt(3) / 2];
+}
+const capOf = (n) => { let c = 1; while (c < n) c *= 2; return c; };          // visual/app.js:182-183
+// the wafer law (kuiper-belt index.html:251-252) on cj, in a die of capacity cap: [theta, radius / ring radius]
+function waferPolar(cj, cap) {
+  return [TAU * (Math.imul(cj, PHI32) >>> 0) / 4294967296, DIE * Math.sqrt((cj + 0.5) / cap)];
+}
+// c and cj per run: recorded if every run has them, else derived (K01 section 2); returns {c: {label: c}, cj: {id: cj}}
+function ordinals(ix) {
+  const runs = (ix.runs || []).filter((r) => r && r.id);
+  const rec = runs.length && runs.every((r) => Number.isInteger(r.c) && Number.isInteger(r.cj));
+  const c = {}, cj = {};
+  if (rec) {
+    for (const r of runs) { if (c[r.cluster] == null) c[r.cluster] = r.c; cj[r.id] = r.cj; }
+  } else {
+    const n = {};
+    for (const r of runs.slice().sort((a, b) => a.seq - b.seq)) {
+      if (c[r.cluster] == null) { c[r.cluster] = Object.keys(c).length; n[r.cluster] = 0; }
+      cj[r.id] = n[r.cluster]++;
+    }
+  }
+  let next = Math.max(-1, ...Object.values(c)) + 1;
+  for (const l of clusterLabels(ix)) if (c[l] == null) c[l] = next++;   // a cluster with no run yet
+  return { c, cj, recorded: !!rec };
+}
+
 // ix: the parsed runs/index.json; keyOf(label) -> sha256('group:' + label)[:32 bits] (computed by the caller:
 // crypto.subtle in the page, node:crypto in the tests).
 function toUniverse(ix, keyOf, folder) {
@@ -95,12 +140,23 @@ function toUniverse(ix, keyOf, folder) {
     for (const u of r.used_by || []) add(u, r.id);      // u uses r
   }
   edges.sort((x, y) => x[0] - y[0] || x[1] - y[1]);
+  // places: cluster -> hex cell by c; run -> wafer law on cj inside it
+  const ord = ordinals(ix), cap = {};
+  for (const r of runs) cap[r.cluster] = Math.max(cap[r.cluster] || 1, capOf((ord.cj[r.id] || 0) + 1));
+  const pf = folders.map((f, i) => {
+    if (i === 0) return [0, 0];
+    const h = hexCell(ord.c[f[0]]), x = h[0] * PITCH, y = h[1] * PITCH;
+    return [Math.atan2(y, x), Math.hypot(x, y) / R0];
+  });
+  const pb = runs.map((r) => waferPolar(ord.cj[r.id] || 0, cap[r.cluster] || 1));
   const name = String(folder || ix.swarm || '').split('/').pop() || 'swarm';
   return {
     schema: 'repokuiper-v1', repo: name, commit: '', cut: ix.generated || '', base: '', gh: '', repo_page: '',
-    law: 'run k = sha256(run key)[:32 bits] (as in runs/index.json); cluster k = sha256(\'group:\' + label)[:32 bits]; '
-       + 'u = k/2^32; theta = frac(k*0.6180339887498949)*2pi; cluster d = R0*(0.44+0.40*sqrt(u)), R = 0.24*R0; '
-       + 'run d = R*(0.08+0.86*sqrt(u)); R0 = 1000',
+    law: 'cluster: hex cell number c (cosmic visual/app.js:171-179), pitch = R/0.49, R = 0.24*R0, R0 = 1000; '
+       + 'run: r = 0.94*R*sqrt((cj+0.5)/cap), theta = ((cj*2654435769) mod 2^32)/2^32 * 2pi (kuiper-belt index.html:251-252), '
+       + 'cap = the power of two at or above the cluster\'s runs (visual/app.js:182-183); c, cj issued once in the ledger'
+       + (ord.recorded ? '' : ' (derived here: the ledger does not carry them)') + '; k = sha256(key)[:32 bits] is the key on the card',
+    polar: { folders: pf, files: pb }, ordinals: { c: ord.c, cj: ord.cj, recorded: ord.recorded, cap },
     fields: ['name', 'folder', 'key', 'minutes', 'role', 'flags(1 started)', 'section', 'title', 'summary', 'blob',
       'reached', 'turns', 'model', 'status'],
     band: BAND, folders, files, edges, roles: ROLES, kinds: ['uses'],
@@ -144,7 +200,7 @@ function pick(text, frag) {
   return typeof f === 'object' && typeof f.prompt === 'string' ? f.prompt + '\n\n' + JSON.stringify(Object.assign({}, f, { prompt: undefined }), null, 1) : JSON.stringify(f, null, 1);
 }
 
-const api = { RAW, DEFAULT_SWARM, BAND, ROLES, swarmFolder, indexUrl, rawUrl, recordPath, minutes, notesOf, clusterLabels,
+const api = { RAW, DEFAULT_SWARM, BAND, ROLES, R0, PITCH, DIE, hexCell, capOf, waferPolar, ordinals, swarmFolder, indexUrl, rawUrl, recordPath, minutes, notesOf, clusterLabels,
   toUniverse, tally, activeRuns, elapsed, pick };
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 root.SwarmData = api;

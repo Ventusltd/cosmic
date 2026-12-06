@@ -1,14 +1,17 @@
 """SUN-1: the swarm as Kuipers. No browser, no network (pytest; node runs the engine).
 
-1. Placement is the engine's own function: repokuiper.js itself (unchanged, run in node by engine_layout.cjs) lays out
-   the fixture ledger, and its coordinates equal build.py layout() (the universes' reference law) and those of a Kuiper
-   index universe made by kuiper_galaxy.cluster_index for the same ordinals.
+1. Placement. The engine is the universes' repokuiper.js (run in node by engine_layout.cjs). Given the swarm's places
+   (d.polar: clusters in hex cells by c, runs by the wafer law on cj; coordinator's decision on K01) it draws exactly
+   the K01 law, coded independently here; the hex cell is the Wafer view's own function; no two cells overlap and no
+   two runs in a cell are closer than a 44 px tap on a 390 px phone; an arrival moves nothing. Without d.polar the
+   engine still gives build.py layout() and a Kuiper index universe's coordinates for the same ordinals (k).
 2. The shape: bodies = runs, rings = the index's clusters, keys as stated (run k = sha256(key)[:32], ring k =
    sha256('group:'+label)[:32]), seq never used as k, edges from uses / used_by.
 3. Static: the only external host the page reads is raw.githubusercontent.com; swarm code holds no placement law.
 Fixture: a copy of the live ledger, fixtures/runs-index.json (SWARM-20261206 runs/index.json, 2026-12-06 17:39Z).
 """
 import json
+import math
 import os
 import re
 import subprocess
@@ -33,11 +36,68 @@ def ix():
         return json.load(fh)
 
 
-@pytest.fixture(scope='module')
-def eng():
-    out = subprocess.run(['node', os.path.join(HERE, 'engine_layout.cjs'), FIX], capture_output=True, text=True, timeout=60)
+def engine(path, *flags):
+    out = subprocess.run(['node', os.path.join(HERE, 'engine_layout.cjs'), str(path)] + list(flags), capture_output=True, text=True, timeout=60)
     assert out.returncode == 0, out.stderr
     return json.loads(out.stdout)
+
+
+@pytest.fixture(scope='module')
+def eng():
+    return engine(FIX)
+
+
+@pytest.fixture(scope='module')
+def eng_k():
+    return engine(FIX, '--no-polar')
+
+
+# the K01 law, coded here from reports/K01-work/k01_measure.py (hex_cell, wafer_die) and visual/app.js:171-187
+G32, R0 = 2654435769, 1000.0
+RING = 0.24 * R0
+PITCH = RING / 0.49
+
+
+def hex_cell(i):
+    if i == 0:
+        return 0.0, 0.0
+    ring = 1
+    while 1 + 3 * ring * (ring + 1) <= i:
+        ring += 1
+    j = i - (1 + 3 * ring * (ring - 1))
+    side, off = divmod(j, ring)
+    dirs = [(1, 0), (1, -1), (0, -1), (-1, 0), (-1, 1), (0, 1)]
+    q, r = dirs[4][0] * ring, dirs[4][1] * ring
+    for s in range(side):
+        q, r = q + dirs[s][0] * ring, r + dirs[s][1] * ring
+    q, r = q + dirs[side][0] * off, r + dirs[side][1] * off
+    return q + r / 2.0, r * math.sqrt(3) / 2
+
+
+def cap_of(n):
+    c = 1
+    while c < n:
+        c *= 2
+    return c
+
+
+def k01_places(ix):
+    """{cluster: (x, y)}, {run id: (x, y)} at t = 0 by the decided law, from the ledger's c and cj."""
+    runs = ix['runs']
+    cell = {}
+    for r in runs:
+        cell.setdefault(r['cluster'], r['c'])
+    n = {}
+    for r in runs:
+        n[r['cluster']] = max(n.get(r['cluster'], 0), r['cj'] + 1)
+    cen = {l: (hex_cell(c)[0] * PITCH, hex_cell(c)[1] * PITCH) for l, c in cell.items()}
+    pos = {}
+    for r in runs:
+        cx, cy = cen[r['cluster']]
+        rad = RING * 0.94 * math.sqrt((r['cj'] + 0.5) / cap_of(n[r['cluster']]))
+        th = 2 * math.pi * ((r['cj'] * G32) % 4294967296) / 4294967296.0
+        pos[r['id']] = (cx + rad * math.cos(th), cy + rad * math.sin(th))
+    return cen, pos
 
 
 def close(a, b, tol=1e-9):
@@ -46,18 +106,57 @@ def close(a, b, tol=1e-9):
 
 # ------------------------------------------------------------------ 1. placement is the engine's
 
-def test_engine_layout_is_the_universe_law(eng):
+def test_engine_draws_the_decided_law(eng, ix):
     D, L = eng['D'], eng['layout']
+    cen, pos = k01_places(ix)
+    for f, xy in zip(D['folders'][1:], L['folders'][1:]):
+        assert abs(xy[0] - cen[f[0]][0]) < 1e-6 and abs(xy[1] - cen[f[0]][1]) < 1e-6, f[0]
+        assert abs(xy[2] - RING) < 1e-9
+    for f, xy in zip(D['files'], L['files']):
+        assert math.hypot(xy[0] - pos[f[0]][0], xy[1] - pos[f[0]][1]) < 1e-6, f[0]
+    assert D['ordinals']['recorded'] is True
+
+
+def test_hex_cell_is_the_wafer_views_own():
+    with open(os.path.join(EXPLORE, 'visual', 'app.js'), encoding='utf-8') as fh:
+        app = fh.read()
+    m = re.search(r"  function hexCell\(i\) \{\n.*?\n  \}\n", app, re.S)
+    assert m, 'hexCell not found in visual/app.js'
+    body = m.group(0).strip()
+    mine = read('swarm-data.js')
+    assert '\n'.join(l.strip() for l in body.splitlines()[1:]) in '\n'.join(l.strip() for l in mine.splitlines()), 'port differs'
+    out = subprocess.run(['node', '-e', body + '; const S = require(process.argv[1]); let bad = 0;'
+                          'for (let i = 0; i < 400; i++) { const a = hexCell(i), b = S.hexCell(i); if (a[0] !== b[0] || a[1] !== b[1]) bad++; }'
+                          'console.log(bad)', os.path.join(HERE, 'swarm-data.js')], capture_output=True, text=True, timeout=30)
+    assert out.stdout.strip() == '0', out.stderr
+
+
+def test_no_overlap_and_a_tap_apart_on_a_phone(eng):
+    """K01 section 2: a ring fitted to a 390 px phone has a 180 px radius; a tap is 44 px."""
+    D, L = eng['D'], eng['layout']
+    F = L['folders'][1:]
+    near = min(math.hypot(a[0] - b[0], a[1] - b[1]) for i, a in enumerate(F) for b in F[i + 1:])
+    assert near >= 2 * RING, near
+    px = 180.0 / RING
+    by = {}
+    for f, xy in zip(D['files'], L['files']):
+        by.setdefault(f[1], []).append(xy)
+    worst = min(math.hypot(a[0] - b[0], a[1] - b[1]) * px for ps in by.values() for i, a in enumerate(ps) for b in ps[i + 1:])
+    assert worst >= 44, worst
+
+
+def test_engine_law_without_polar_is_the_universe_law(eng_k):
+    D, L = eng_k['D'], eng_k['layout']
     fx, files = kb.layout(D['folders'], D['files'], D['band'])
     assert len(L['files']) == len(files) == len(D['files'])
     assert close(L['files'], files), 'engine positions differ from build.py layout()'
     assert close(L['folders'], [list(f) for f in fx])
 
 
-def test_same_ordinals_give_a_kuiper_index_universe(eng, ix):
+def test_same_ordinals_give_a_kuiper_index_universe(eng_k, ix):
     """A Kuiper index universe (repositories grouped by kuiper_galaxy.cluster_index) whose bodies carry the runs'
-    ordinals and whose groups are the clusters lands every body where the swarm page's engine puts it."""
-    D, L = eng['D'], eng['layout']
+    ordinals and whose groups are the clusters lands every body where the engine puts it by its own law (k)."""
+    D, L = eng_k['D'], eng_k['layout']
     labels = [f[0] for f in D['folders'][1:]]
     idx = {'files': [[r[0], 0, r[2], r[3], 0, 1, '', r[0], '', '', 0, [], '', '', '', ''] for r in D['files']]}
     gal = {'communities': [[l, '', [f[0] for f in D['files'] if D['folders'][f[1]][0] == l]] for l in labels]}
@@ -76,18 +175,24 @@ def test_engine_file_is_the_estate_engine_unchanged(eng):
 
 
 def test_an_arrival_moves_no_body(ix, tmp_path):
-    """Identity is position: add a run and a cluster, every other body keeps its coordinates exactly."""
+    """Identity is position: a new run (next cj in a cluster below its capacity) and a new cluster (next c) leave
+    every other body exactly where it was. (Passing a power of two zooms that one cell evenly: K01 section 2.)"""
     more = json.loads(json.dumps(ix))
-    new = dict(more['runs'][1]); new.update(id='ZZ-NEW', key='x/ZZ-NEW.json', k=kb.ordinal('x/ZZ-NEW.json'), cluster='new lane', seq=9999)
-    more['runs'].insert(0, new)
+    count = {}
+    for r in more['runs']:
+        count[r['cluster']] = count.get(r['cluster'], 0) + 1
+    lane = next(l for l, n in count.items() if n < cap_of(n))
+    c_of = {r['cluster']: r['c'] for r in more['runs']}
+    a = dict(more['runs'][1]); a.update(id='ZZ-A', key='x/ZZ-A.json', k=kb.ordinal('x/ZZ-A.json'), cluster=lane, c=c_of[lane], cj=count[lane], seq=9998)
+    b = dict(more['runs'][1]); b.update(id='ZZ-B', key='x/ZZ-B.json', k=kb.ordinal('x/ZZ-B.json'), cluster='new lane', c=max(c_of.values()) + 1, cj=0, seq=9999)
+    more['runs'] += [a, b]
     more['clusters']['new lane'] = 1
     p = tmp_path / 'more.json'
     p.write_text(json.dumps(more))
-    run = lambda f: json.loads(subprocess.run(['node', os.path.join(HERE, 'engine_layout.cjs'), str(f)], capture_output=True, text=True, timeout=60).stdout)
-    a, b = run(FIX), run(p)
-    pa = {f[0]: xy for f, xy in zip(a['D']['files'], a['layout']['files'])}
-    pb = {f[0]: xy for f, xy in zip(b['D']['files'], b['layout']['files'])}
-    assert len(pb) == len(pa) + 1
+    x, y = engine(FIX), engine(p)
+    pa = {f[0]: xy for f, xy in zip(x['D']['files'], x['layout']['files'])}
+    pb = {f[0]: xy for f, xy in zip(y['D']['files'], y['layout']['files'])}
+    assert len(pb) == len(pa) + 2
     assert all(pa[k] == pb[k] for k in pa)
 
 
@@ -163,13 +268,16 @@ def test_only_external_host_is_raw_githubusercontent():
     assert 'cdn' not in (js + page).lower()
 
 
-def test_no_placement_and_no_rank_in_swarm_code():
-    js = read('swarm.js') + read('swarm-data.js')
-    # code only: drop comments and string literals (the law is stated in words on the page and in D.law)
-    code = re.sub(r"//[^\n]*", '', js)
-    code = re.sub(r"'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`", "''", code)
-    for law in ('0.618', '2654435769', '2.39996', 'Math.sqrt(', 'Math.cos(', 'GA =', '.sort((a, b) => a.k', 'indexOf(r)'):
+def test_placement_only_in_the_law_and_never_by_rank():
+    """swarm.js places nothing; swarm-data.js places only from issued ordinals (c, cj), in hexCell and waferPolar."""
+    strip = lambda js: re.sub(r"'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`", "''", re.sub(r"//[^\n]*", '', js))
+    code = strip(read('swarm.js'))
+    for law in ('0.618', '2654435769', 'PHI32', '2.39996', 'Math.sqrt(', 'Math.cos(', 'hexCell', 'waferPolar'):
         assert law not in code, law
+    data = strip(read('swarm-data.js'))
+    assert data.count('Math.sqrt(') == 2           # hexCell's sqrt(3) and the wafer radius
+    assert 'Math.imul(cj, PHI32)' in data and 'hexCell(ord.c[f[0]])' in data and 'waferPolar(ord.cj[r.id]' in data
+    assert 'indexOf(r' not in data and 'findIndex' not in data
     assert 'repokuiper.js' in read('swarm.js') and 'KUIPER.use(' in read('swarm.js')
 
 

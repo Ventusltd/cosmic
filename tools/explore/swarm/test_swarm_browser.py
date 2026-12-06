@@ -21,8 +21,17 @@ RK = os.path.join(os.path.dirname(HERE), 'repokuiper')
 FIX = os.path.join(HERE, 'fixtures', 'runs-index.json')
 RAW = 'https://raw.githubusercontent.com/Ventusltd/neural-link-between-agents/main/'
 LEDGER = RAW + 'SESSIONS/2026-12-05-EXPLORE-CODE-20/SWARM-20261206/runs/index.json'
+SHOTS = os.environ.get('SWARM_SHOTS', '/tmp/vk/build/SUN-1/shots')
 with open(FIX, encoding='utf-8') as fh:
     IX = json.load(fh)
+
+
+def shot(page, name):
+    try:
+        os.makedirs(SHOTS, exist_ok=True)
+        page.screenshot(path=os.path.join(SHOTS, name + '.png'))
+    except OSError:
+        pass
 
 
 class Quiet(http.server.SimpleHTTPRequestHandler):
@@ -110,6 +119,7 @@ def test_bodies_clusters_and_active_count(phone):
     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
     assert seen['errors'] == [] and seen['blocked'] == []
     assert seen['raw'] == [LEDGER]
+    shot(page, '1-home')
 
 
 def test_tap_opens_card_with_links_and_edges_draw(phone):
@@ -143,6 +153,7 @@ def test_tap_opens_card_with_links_and_edges_draw(phone):
       for (let k = 0; k < a.length; k += 4) if ((a[k] !== b[k] || a[k + 1] !== b[k + 1] || a[k + 2] !== b[k + 2]) && a[k + 2] > 150 && a[k] < 140 && a[k + 1] > 100) n++;
       return n; }""", snap)
     assert blue > 30, blue
+    shot(page, '2-card')
     page.evaluate('__swarm.hold = false')
 
 
@@ -156,6 +167,7 @@ def test_travel_in_shows_report_text(phone):
     assert page.locator('#reader').is_visible()
     assert page.locator('#rd-text').inner_text() == 'STAND-IN TEXT for ' + r['report']
     assert RAW + r['report'] in seen['raw']
+    shot(page, '3-travel-in')
     assert seen['blocked'] == []
 
 
