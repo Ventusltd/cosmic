@@ -371,18 +371,22 @@ export class Page {
     if (out === '__promise__') throw new Error('headless: eval() got a promise; use page.wait(fn) to run frames until it settles');
     return JSON.parse(out);
   }
-  /** Evaluate something that returns a promise, then run frames until it settles (at most `frames`, default 1,800 = 30 s). */
+  /** Evaluate something that returns a promise, then run frames until it settles (at most `frames`, default 1,800).
+      A last argument { frames, idle } sets the limit and, with idle, lets that many ms pass between frames with nothing
+      drawn, so a scenario that mostly waits costs little. */
   wait(fn, ...args) {
-    let frames = 1800;
-    if (args.length && args[args.length - 1] && typeof args[args.length - 1] === 'object' && 'frames' in args[args.length - 1]) frames = args.pop().frames;
+    let frames = 1800, idle = 0;
+    const last = args.length ? args[args.length - 1] : null;
+    if (last && typeof last === 'object' && !Array.isArray(last) && ('frames' in last || 'idle' in last) && Object.keys(last).every(k => k === 'frames' || k === 'idle')) { args.pop(); if (last.frames) frames = last.frames; idle = last.idle || 0; }
     const out = this._run('__headless.call(' + this._src(fn) + ', ' + JSON.stringify(JSON.stringify(args)) + ', true)');
     if (out !== '__promise__') return JSON.parse(out);
     for (let i = 0; i <= frames; i++) {
       const w = JSON.parse(this._run('JSON.stringify({ done: __headless.waiting.done, error: __headless.waiting.error, stack: __headless.waiting.stack, json: __headless.waiting.json })'));
       if (w.done) { if (w.error != null) { const e = new Error('in the page: ' + w.error); e.stack = 'in the page: ' + (w.stack || w.error); throw e; } return JSON.parse(w.json); }
+      if (idle > 0) this.sleep(idle);
       this._frame();
     }
-    throw new Error(`headless: the promise did not settle in ${frames} frames (${(frames * FRAME_MS / 1000).toFixed(1)} s of page time). ${this.state()}`);
+    throw new Error(`headless: the promise did not settle in ${frames} frames (${(this.now / 1000).toFixed(1)} s of page time). ${this.state()}`);
   }
   /** Run frames until cond (function or expression, evaluated in the page) is truthy. Returns the frames it took.
       idle: ms of page time to let pass between frames with nothing drawn (waiting for a load is then cheap). */

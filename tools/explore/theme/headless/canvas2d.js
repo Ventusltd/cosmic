@@ -155,7 +155,7 @@
         if (m) { var tx = m[0] * x + m[2] * y + m[4]; y = m[1] * x + m[3] * y + m[5]; x = tx; }
         x /= k; y /= k;
         if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
-        if (i) { pieces++; var L = insideLen(px, py, x, y, W, H); if (L >= 0) { on++; len += L; } sh += px * y - x * py; } else { fx = x; fy = y; }
+        if (i) { pieces++; var L = insideLen(px, py, x, y, W, H); if (L > 0) { on++; len += L; } sh += px * y - x * py; } else { fx = x; fy = y; }
         if (sub) sub.push(r2(x), r2(y));
         px = x; py = y;
       }
@@ -163,7 +163,7 @@
       if (sub && sub.length >= 4) pts.push(sub);
     }
     // n: counted line segments (lineTo, sides of rect); pieces: every drawn piece (arcs and curves are polylines here);
-    // on: pieces that cross the canvas rectangle; len: their length inside it
+    // on: pieces with some length inside the canvas rectangle (touching a corner is not enough); len: that length
     var out = { n: P.n, pieces: pieces, on: on, len: r2(len), box: x1 >= x0 ? [r2(x0), r2(y0), r2(x1), r2(y1)] : null };
     if (P.arcs) out.arcs = P.arcs; if (P.curves) out.curves = P.curves; if (P.rects) out.rects = P.rects;
     if (wantArea) out.area = r2(area);

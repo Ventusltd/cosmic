@@ -82,8 +82,8 @@ for (const [k, la, lo, agl, pitch] of CASES) {
   const row = { kv: k, agl, lod: on.view.lod, colour: col, on: on.onScreen(hue), inkOn: on.ink(hue), inkOff: off.ink(hue), onBy: hueBy(on, col), offBy: hueBy(off, col), zoom: stats && stats[k] ? stats[k] : null, spyOff: spy };
   table.push(row);
   const wide = agl >= 25000 || undefined;   // from 25 km the wide layer is the only one that draws lines: the part B11 builds
-  t.ok(`dark view, ${where}: switched on, its hue is stroked on screen`, () => { assert.ok(row.on > 0 && row.inkOn >= 40, JSON.stringify(row.onBy)); return `${row.on} pieces by ${JSON.stringify(row.onBy)}`; }, { unless: wide && unless });
-  t.ok(`dark view, ${where}: switching it on adds ink (estimate ${row.inkOn} against ${row.inkOff} px^2)`, () => assert.ok(row.inkOn - row.inkOff >= 40), { unless: wide && unless });
+  t.ok(`dark view, ${where}: switched on, its hue is stroked on screen`, () => { assert.ok(row.on > 0 && row.inkOn >= 40, 'nothing in its hue from any layer (layers that drew: ' + Object.keys(on.byLayer()).join(', ') + ')'); return `${row.on} pieces by ${JSON.stringify(row.onBy)}`; }, { unless: wide && unless });
+  t.ok(`dark view, ${where}: switching it on adds ink (estimate ${row.inkOn} against ${row.inkOff} px^2)`, () => assert.ok(row.inkOn - row.inkOff >= 40, 'no more ink with it on than with it off'), { unless: wide && unless });
   t.ok(`dark view, ${where}: switched off, grid and zoom-wide stroke nothing in its hue`, () => {
     const left = off.strokes({ ...hue, layer: LINE_LAYERS }).filter(c => c.on > 0); assert.deepEqual(left.map(c => c.layer + ' ' + c.color), []);
   });
@@ -108,7 +108,7 @@ for (const [k, la, lo, agl, pitch] of CASES) {
   sat.grid({ [k]: true });
   const by = hueBy(on, col), n = on.onScreen(hue);
   table.push({ view: 'default', kv: k, agl, lod: on.view.lod, mode: on.mode, on: n, onBy: by, offBy: hueBy(off, col) });
-  t.ok(`default view (${on.mode}), ${where}: switched on, it is stroked on screen`, () => { assert.ok(n > 0, 'nothing in its hue from any layer: ' + JSON.stringify(on.byLayer())); return `${n} pieces by ${JSON.stringify(by)}`; }, { unless });
+  t.ok(`default view (${on.mode}), ${where}: switched on, it is stroked on screen`, () => { assert.ok(n > 0, 'nothing in its hue from any layer (layers that drew: ' + Object.keys(on.byLayer()).join(', ') + ')'); return `${n} pieces by ${JSON.stringify(by)}`; }, { unless });
   t.ok(`default view, ${where}: switched off, no layer strokes it`, () => assert.deepEqual(off.strokes(hue).filter(c => c.on > 0).map(c => c.layer + ' ' + c.color), []));
 }
 

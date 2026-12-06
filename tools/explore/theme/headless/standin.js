@@ -31,10 +31,10 @@
   function FakeDate() {
     if (!new.target) return new FakeDate().toString();
     var a = Array.prototype.slice.call(arguments);
-    return a.length ? Reflect.construct(RealDate, a, new.target) : Reflect.construct(RealDate, [clock.epoch + clock.t + clock.extra], new.target);
+    return a.length ? Reflect.construct(RealDate, a, new.target) : Reflect.construct(RealDate, [FakeDate.now()], new.target);
   }
   FakeDate.prototype = RealDate.prototype;
-  FakeDate.now = function () { return clock.epoch + clock.t + clock.extra; };
+  FakeDate.now = function () { return Math.floor(clock.epoch + clock.t + clock.extra); };   // whole milliseconds, as a real clock gives
   FakeDate.parse = RealDate.parse; FakeDate.UTC = RealDate.UTC;
   G.Date = FakeDate;
   var seed = (O.seed >>> 0) || 1;
