@@ -1,8 +1,9 @@
-/* Drone View: ARRIVAL (Grid Highway lane ARRIVAL, TMINUS-05). Two owner rules (Grid Highway brief, addendum 1):
-   1. Highway is the default view: the dark wireframe ground (pilot-dark.js 'wire') with every grid layer on, over the core
-      stylised 'grid' ground, so no satellite or map tiles are downloaded. Satellite and street stay as opt-ins in VIEW
-      (Drone View > Highway | Satellite | Street). The choice is kept in localStorage 'pilot.view'; a link with #mode=sat
-      (or street, map) opens that view, #view=highway forces the Highway.
+/* Drone View: ARRIVAL (Grid Highway lane ARRIVAL, TMINUS-05). Two owner rules (Grid Highway brief, addenda 1 and 4):
+   1. Highway is the default view (addendum 4): every grid layer over satellite ground near the camera (core 'sat' mode),
+      fading into the dark wireframe out to the horizon (pilot-horizon.js feathers the lit imagery into the wire).
+      Dark (pure wireframe: pilot-dark.js 'wire' over the core 'grid' ground, no imagery tiles), Satellite and Street are
+      choices in VIEW (Drone View > Highway | Dark | Satellite | Street). The choice is kept in localStorage 'pilot.view';
+      a link with #mode=sat (or street, map) opens that view, #view=highway forces the Highway, #view=wire the Dark one.
    2. LiDAR waits: after every arrival (navigate / hyperjump, Fly here, a place, any PILOT.flyTo) a small see-through
       "LiDAR in 5" countdown shows under the HUD. At zero pilot-lidar.js resumes and its heights fade into the ground over
       1.5 s (no fade under reduced motion). Moving away, a new jump or Skip cancels it, so nothing is fetched for a place
@@ -24,7 +25,7 @@
 
   var CFG = { seconds: 5, fadeMs: 1500, moveM: 40, climbM: 25, settleMs: 2000 };
   var VIEWS = ['sat', 'street', 'map'], KEY = 'pilot.view';
-  var LABEL = { highway: 'Highway', sat: 'Satellite', street: 'Street', map: 'Map' };
+  var LABEL = { highway: 'Highway', wire: 'Dark', sat: 'Satellite', street: 'Street', map: 'Map' };
   var S = { phase: 'idle', tok: 0, t0: 0, left: 0, at: null, why: '', pend: 0, fadeT: 0, hideT: 0, cov: null,
             still: 0, view: 'highway', darkByUs: false, applying: false };
 
@@ -173,27 +174,29 @@
   function store(v) { try { localStorage.setItem(KEY, v); } catch (e) {} }
   function initial() {
     var hv = P.hash ? P.hash('view') : null, hm = P.hash ? P.hash('mode') : null, ls = stored();
-    if (hv === 'highway') return 'highway';
+    if (hv === 'highway' || hv === 'wire') return hv;
     if (VIEWS.indexOf(hm) >= 0) return hm;                  // a shared link with #mode=sat opens satellite
-    if (VIEWS.indexOf(ls) >= 0) return ls;                  // the person opted in before
+    if (VIEWS.indexOf(ls) >= 0 || ls === 'wire') return ls; // the person chose before
     return 'highway';
   }
   function applyView(v, persist) {
-    if (v !== 'highway' && VIEWS.indexOf(v) < 0) return S.view;
+    if (v !== 'highway' && v !== 'wire' && VIEWS.indexOf(v) < 0) return S.view;
+    var hw = v === 'highway' || v === 'wire';
     S.applying = true;
     try {
-      if (v === 'highway') {
-        if (P.registerMode && P.mode && P.mode() !== 'grid') P.setMode('grid');   // core stylised ground: no tiles
+      if (v === 'wire') {   // pure dark Highway: core stylised ground, no imagery tiles
+        if (P.registerMode && P.mode && P.mode() !== 'grid') P.setMode('grid');
         P.emit('dark:set', { on: true, ground: 'wire' }); S.darkByUs = true;
-      } else {
+      } else {              // Highway (addendum 4): satellite near the camera, wire to the horizon; or Satellite / Street
         if (S.darkByUs) { P.emit('dark:set', { on: false }); S.darkByUs = false; }
-        if (P.mode && P.mode() !== v) P.setMode(v);
+        var m = v === 'highway' ? 'sat' : v;
+        if (P.mode && P.mode() !== m) P.setMode(m);
       }
     } finally { S.applying = false; }
     S.view = v;
-    D.documentElement.classList.toggle('p-highway', v === 'highway');
+    D.documentElement.classList.toggle('p-highway', hw);
     if (persist) store(v);
-    P.emit('highway:set', { on: v === 'highway', view: v });
+    P.emit('highway:set', { on: hw, view: v });
     sync();
     return v;
   }
@@ -219,10 +222,10 @@
     sec.className = 'p-sheet-grp p-arrival-view'; sec.setAttribute('data-p-sheet-cat', 'view'); sec.setAttribute('aria-labelledby', 'p-arrival-h');
     sec.innerHTML = '<h3 class="p-sheet-h" id="p-arrival-h">Drone View</h3>' +
       '<div class="p-arrival-views" role="radiogroup" aria-label="Drone View ground">' +
-      ['highway', 'sat', 'street'].map(function (v) {
+      ['highway', 'wire', 'sat', 'street'].map(function (v) {
         return '<button type="button" role="radio" aria-checked="false" class="p-arrival-v" data-p-view="' + v + '">' + LABEL[v] + '</button>';
       }).join('') + '</div>' +
-      '<p class="p-sheet-dim p-arrival-dim">Highway: dark wireframe with every grid layer, no imagery downloads. Satellite and Street download map tiles (opt-in). LiDAR loads 5 s after you arrive, only where tiles exist.</p>';
+      '<p class="p-sheet-dim p-arrival-dim">Highway: every grid layer over satellite near you, fading to a dark wireframe at the horizon. Dark: wireframe only, no imagery downloads. Satellite and Street: full imagery or map. LiDAR loads only after you arrive (5 s), only where tiles exist.</p>';
     var first = D.querySelector('#p-sheet [data-p-sheet-cat="view"], [data-p-sheet-cat="view"]');
     if (first && first.parentNode) first.parentNode.insertBefore(sec, first);
     else if (P.hud) { var h = P.hud('top:view', sec); if (!h) return; }
