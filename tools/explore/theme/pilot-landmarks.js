@@ -141,15 +141,30 @@
       g.restore();
       st.drawn = S.drawn.length; layer._drawn = st.drawn;
     }
-    function pick(sx, sy) {
+    function pick(sx, sy, v) {
       var best = null, bd = 1e9;
       for (var k = 0; k < S.drawn.length; k++) {
         var o = S.drawn[k], d = Math.min(Math.hypot(o.x - sx, o.y - sy), Math.hypot(o.fx - sx, o.fy - sy));
         if (d <= Math.max(22, o.r + 8) && d < bd) { bd = d; best = o; }
       }
       if (!best) return null;
+      // Freeze fix (T01, train 4): a substation under the finger wins over a landmark that is only near it (a tap on
+      // City Road at the whole country opened a solar farm 26.8 km away). On the landmark's own drawn diamond it keeps the tap.
+      if (Math.hypot(best.x - sx, best.y - sy) > best.r + 2 && nearerSub(sx, sy, bd, v)) return null;
       var s = S.sites[best.i]; S.cur = best.i; ui.now();
       return cardOf(s);
+    }
+    function nearerSub(sx, sy, bd, v) {   // the substation layers the core asks after this one, each with its 22 px reach
+      var lod = (v && v.lod) || 0, ids = lod >= 4 ? ['zoom-wide'] : ['grid-subs'];
+      for (var j = 0; j < ids.length; j++) {
+        var l = P.layer && P.layer(ids[j]), dr = l && l.visible !== false ? l._drawn : null;
+        if (!dr || !dr.length) continue;
+        for (var k = 0; k < dr.length; k++) {
+          var d = Math.hypot(dr[k].x - sx, dr[k].y - sy);
+          if (d <= 22 && d < bd) return true;
+        }
+      }
+      return false;
     }
     function cardOf(s) {
       var E = P.esc, f = R.siteFootprint(s), rows = s.records.map(function (r) {
