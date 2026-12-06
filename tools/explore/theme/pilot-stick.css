@@ -2,7 +2,7 @@
    Owner: "almost transparent and not in the way of the full screen". So: no fills, thin rings, faint knob; every part
    brightens only while touched (.p-stick-drag) or keyboard-focused. Labels are CSS text with a two-tone halo so they read
    on bright and dark imagery without a backing plate.
-   Two thumbs: the disc lower left (#p-bl), the climb rail + forward / FAST / back lower right (#p-stick-r, a fixed child of
+   Two thumbs: the disc lower left (#p-bl), the climb rail + forward / FAST / brake lower right (#p-stick-r, a fixed child of
    #p-bl so it stays in the bl zone). pilot-stick.js lifts both 8 px above anything docked under them (category row,
    credit, ticker). Selectors use #p-bl and classes only, and win over the old pilot.css #joy / #knob / #p-fast rules. */
 #p-bl { --st-line: rgba(255, 255, 255, .42); --st-dark: rgba(0, 0, 0, .28); --st-live: #00ffff; --st-halo: 0 0 2px #000, 0 0 1px #000, 0 1px 2px #000;
@@ -46,9 +46,11 @@
   background: none; border: 1px solid var(--st-line); box-shadow: 0 0 0 1px var(--st-dark), inset 0 0 0 1px var(--st-dark);
   -webkit-tap-highlight-color: transparent; transition: border-color .15s, background-color .15s; }
 #p-bl .p-stick-btn:hover { color: #fff; }
-#p-bl .p-stick-hold::before { content: ''; width: 9px; height: 9px; margin-top: 4px; border: solid #fff; border-width: 2px 0 0 2px; transform: rotate(45deg);
-  filter: drop-shadow(0 0 1px #000) drop-shadow(0 0 1px #000); opacity: .75; }
-#p-bl #p-stick-back::before { margin: -4px 0 0; transform: rotate(225deg); }
+/* forward / brake glyphs (flight test F01: two chevrons beside the rail read as climb / descend). Forward is a filled
+   navigation arrowhead, the "go ahead" of a satnav; brake is a stop square. Neither shares the rail's thin chevrons. */
+#p-bl .p-stick-hold::before { content: ''; width: 12px; height: 13px; background: #fff; opacity: .8;
+  clip-path: polygon(50% 0, 100% 100%, 50% 74%, 0 100%); filter: drop-shadow(0 0 1px #000) drop-shadow(0 0 1px #000); }
+#p-bl #p-stick-back::before { width: 10px; height: 10px; border-radius: 1.5px; clip-path: none; }
 #p-bl #p-fast::after { content: attr(data-label); }
 #p-bl #p-fast[aria-pressed="true"] { color: var(--st-live); border-color: var(--st-live); background: rgba(0, 255, 255, .14); }
 #p-bl #p-fast[data-level="3"] { color: var(--warn, #ffae00); border-color: var(--warn, #ffae00); background: rgba(255, 174, 0, .14); }
@@ -61,6 +63,17 @@
 #p-bl .p-stick-joy:focus-visible .p-stick-disc { border-color: #fff; }
 /* two-tone focus ring: white outline + black halo, 3:1 on bright and dark imagery */
 #p-bl .p-stick-joy:focus-visible, #p-bl .p-stick-btn:focus-visible { outline: 2px solid #fff; outline-offset: 2px; box-shadow: 0 0 0 5px rgba(0, 0, 0, .9); }
+
+/* ---- the hand-over cue after "touch to fly": the stick lights up for 2.6 s (no animation; a colour change) */
+#p-bl.p-stick-cue .p-stick-disc { border-color: var(--st-live); box-shadow: 0 0 0 1px rgba(0, 0, 0, .45), 0 0 12px rgba(0, 255, 255, .45); }
+#p-bl.p-stick-cue .p-stick-rail::before { background: var(--st-live); }
+#p-bl.p-stick-cue .p-stick-disc, #p-bl.p-stick-cue .p-stick-rail::before { transition: border-color .4s, box-shadow .4s, background-color .4s; }
+
+/* ---- ground rush (pilot-stick.js feel): an edge shade over the flight view only, under every control; see-through,
+   opacity set per frame (0 to 0.30), hidden at rest */
+.p-feel-rush { position: fixed; inset: 0; z-index: 0; pointer-events: none;
+  background: radial-gradient(ellipse 75% 70% at 50% 50%, rgba(0, 0, 0, 0) 55%, rgba(0, 0, 0, .85) 100%); }
+.p-feel-rush[hidden] { display: none; }
 
 /* ---- phones: an open sheet has the bottom to itself (class names used by the sheet/category lanes) */
 @media (max-width: 899px) { body.p-panel-open #p-bl, body.p-sheet-open #p-bl { display: none; } }
@@ -82,4 +95,5 @@
 }
 @media (prefers-reduced-motion: reduce) {
   #p-bl *, #p-bl *::before, #p-bl *::after { transition: none !important; animation: none !important; }
+  .p-feel-rush { display: none !important; }
 }
