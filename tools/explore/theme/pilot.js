@@ -128,14 +128,22 @@
     im.src = DEM.replace('{z}', DZ).replace('{x}', tx).replace('{y}', ty);
   }
   function demAt(lat, lon) { var t = tileXY(lat, lon, DZ); loadDem(Math.floor(t[0]), Math.floor(t[1])); }
-  function groundLL(lat, lon) {
+  function awsLL(lat, lon) {
     if (!demOK) return 0;
     var t = tileXY(lat, lon, DZ), tx = Math.floor(t[0]), ty = Math.floor(t[1]);
     var d = dems[tx + '/' + ty]; if (!d || !d.ok) { if (!d) loadDem(tx, ty); return 0; }
     var px = Math.min(255, Math.max(0, Math.floor((t[0] - tx) * 256))), py = Math.min(255, Math.max(0, Math.floor((t[1] - ty) * 256)));
     return Math.max(0, d.h[py * 256 + px]);
   }
-  function ground(x, y) { if (!demOK) return 0; var ll = toLL(x, y); return groundLL(ll[0], ll[1]); }
+  // optional finer ground (pilot-lidar.js): fn(lat, lon, awsHeight) -> metres AMSL, or null to keep AWS
+  var gsrc = null;
+  PILOT.groundSource = function (fn) { gsrc = typeof fn === 'function' ? fn : null; return !!gsrc; };
+  function groundLL(lat, lon) {
+    var b = awsLL(lat, lon);
+    if (gsrc) { try { var r = gsrc(lat, lon, b); if (r != null && isFinite(r)) return Math.max(-10, r); } catch (e) { warnOnce('groundSource', e); gsrc = null; } }
+    return b;
+  }
+  function ground(x, y) { if (!demOK && !gsrc) return 0; var ll = toLL(x, y); return groundLL(ll[0], ll[1]); }
 
   // ---- helpers (W01-S03)
   var RAD = Math.PI / 180;

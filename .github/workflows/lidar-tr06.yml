@@ -1,0 +1,141 @@
+name: lidar-tr06
+
+# LiDAR proof of concept (TRIGPOINT-62; plan in the LiDAR VERDICT, section 9): one OS 10 km square of Environment
+# Agency 1 m DTM -> Terrarium height tiles z14-z16 on the Web-Mercator grid that the satellite imagery uses.
+# Run by hand only (Actions tab -> lidar-tr06 -> Run workflow), so it never slows the main deploy.
+# Commits nothing. Publishes:
+#   - a workflow artifact "lidar-<square>" (tiles tarball, .pmtiles, index.json, probe.json, sources.json, 30 days)
+#   - a GitHub Release "lidar-<square>" holding the same files (kept until replaced), from which the deploy
+#     workflow can unpack lidar/ into the Pages site (snippet in tools/lidar/README.md)
+# Free sources only: Source Cooperative rebalance-earth/ea-dem COGs, else the EA WCS for the same product. OGL v3.
+# GDAL from apt (Ubuntu 24.04: GDAL 3.8.4), PROJ OSTN15 grid from cdn.proj.org via projsync.
+
+on:
+  workflow_dispatch:
+    inputs:
+      square:
+        description: 'OS 10 km square (TR06 = Faversham / Cleve Hill)'
+        default: 'TR06'
+      source:
+        description: 'auto (Source Cooperative, then EA WCS) | sourcecoop | ea-wcs'
+        default: 'auto'
+      format:
+        description: 'png (safest) | webp (lossless)'
+        default: 'png'
+      vstep:
+        description: 'height quantum in metres (0.0625 = 6 cm; 0 = full 1/256 m)'
+        default: '0.0625'
+      release:
+        description: 'also publish a GitHub Release asset (true/false)'
+        default: 'true'
+
+permissions:
+  contents: write          # only for the Release; nothing is pushed
+
+concurrency:
+  group: lidar-${{ github.event.inputs.square }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      SQUARE: ${{ github.event.inputs.square }}
+      SOURCE: ${{ github.event.inputs.source }}
+      FORMAT: ${{ github.event.inputs.format }}
+      VSTEP: ${{ github.event.inputs.vstep }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: tools/lidar
+
+      - name: Check the inputs
+        run: |
+          echo "$SQUARE" | grep -Eq '^[A-Za-z]{2}[0-9]{2}$' || { echo "::error::square must look like TR06"; exit 1; }
+          case "$SOURCE" in auto|sourcecoop|ea-wcs) ;; *) echo "::error::bad source"; exit 1;; esac
+          case "$FORMAT" in png|webp) ;; *) echo "::error::bad format"; exit 1;; esac
+          echo "$VSTEP" | grep -Eq '^[0-9.]+$' || { echo "::error::bad vstep"; exit 1; }
+          echo "SQ=$(echo "$SQUARE" | tr 'A-Z' 'a-z')" >> "$GITHUB_ENV"
+
+      - name: Install GDAL, PROJ, numpy, Pillow (apt) and pmtiles (pip)
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends gdal-bin python3-gdal python3-numpy python3-pil proj-bin proj-data
+          /usr/bin/python3 -m pip install --user --break-system-packages -q 'pmtiles>=3.4,<4'
+          gdalinfo --version; projinfo 2>&1 | head -1 || true
+          /usr/bin/python3 -c "from osgeo import gdal; import numpy, PIL, pmtiles; print('python', gdal.__version__, numpy.__version__, PIL.__version__)"
+          gdalinfo --formats | grep -i gtiff; gdalinfo --format GTiff | grep -io 'LERC[_A-Z]*' | sort -u | tr '\n' ' '; echo
+
+      - name: OSTN15 grid for the OSGB36 -> WGS84 step
+        run: |
+          projsync --file uk_os_OSTN15_NTv2_OSGBtoETRS.tif --user-writable-directory \
+            || echo "::warning::OSTN15 grid not downloaded; PROJ uses the 7-parameter Helmert (about 2 m)"
+          projinfo -s EPSG:27700 -t EPSG:3857 --spatial-test intersects --summary | head -4 | tee work-proj.txt
+          grep -q OSTN15 work-proj.txt && echo "OSTN15 in use" || echo "::warning::OSTN15 not the first operation"
+
+      - name: Download the 1 m DTM for the square
+        run: |
+          mkdir -p work/src
+          /usr/bin/python3 tools/lidar/fetch_dtm.py --square "$SQUARE" --source "$SOURCE" --out work/src
+          for f in work/src/*.tif; do gdalinfo "$f" | grep -E 'Size is|COMPRESSION|NoData' | tr '\n' ' '; echo " $f"; done
+
+      - name: Build Terrarium tiles z14-z16, PMTiles and index.json
+        run: |
+          mkdir -p work/site/lidar
+          /usr/bin/python3 tools/lidar/build_tiles.py --src work/src/*.tif --square "$SQUARE" \
+            --sources work/src/sources.json --out work/site/lidar --zooms 14 15 16 \
+            --format "$FORMAT" --vstep "$VSTEP" --probe --max-total-mb 300 \
+            --run-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          cp work/src/sources.json work/site/lidar/sources-$SQ.json
+
+      - name: Package (tiles tarball) and report measured bytes
+        run: |
+          mkdir -p dist
+          tar -czf "dist/lidar-$SQ-tiles.tar.gz" -C work/site lidar
+          mv "work/site/lidar-$SQ.pmtiles" dist/ 2>/dev/null || true
+          cp work/site/lidar/index.json work/site/lidar/probe.json work/src/sources.json dist/ 2>/dev/null || true
+          ls -l dist
+          /usr/bin/python3 - <<'EOF' >> "$GITHUB_STEP_SUMMARY"
+          import json, os
+          sq = os.environ['SQUARE'].upper()
+          e = json.load(open('work/site/lidar/index.json'))['squares'][0]
+          src = json.load(open('work/src/sources.json'))
+          print(f"## LiDAR {sq}: measured tile bytes\n")
+          print(f"Source: {src['source']} ({src['bytes']:,} B downloaded in {len(src['files'])} files). "
+                f"Reprojection: {e['reprojection']['operation']}\n")
+          print("| zoom | tiles | total B | mean B | median B | p95 B | max B |\n|---|---|---|---|---|---|---|")
+          for z, s in e['stats'].items():
+              if s.get('count'):
+                  print(f"| {z} | {s['count']} | {s['bytes_total']:,} | {s['bytes_mean']:,} | {s['bytes_median']:,} | {s['bytes_p95']:,} | {s['bytes_max']:,} |")
+          print(f"\nTotal {e['total_bytes']:,} B ({e['total_bytes'] / 1e6:.1f} MB); z16 block ~{e['tile_m_at_centre']} m; "
+                f"format {e['format']}, vstep {e['vstep_m']} m. Mean z16 block at 0.5 Mbps (62,500 B/s): "
+                f"{e['stats']['16'].get('bytes_mean', 0) / 62500:.2f} s; 3x3 ring {9 * e['stats']['16'].get('bytes_mean', 0) / 62500:.1f} s.\n")
+          try:
+              p = json.load(open('work/site/lidar/probe.json'))
+              print("### Other encodings, same z16 heights (sample)\n\n| encoding | tiles | mean B | median B |\n|---|---|---|---|")
+              for k, s in p.items():
+                  if isinstance(s, dict) and s.get('count'):
+                      print(f"| {k} | {s['count']} | {s['bytes_mean']:,} | {s['bytes_median']:,} |")
+          except FileNotFoundError:
+              pass
+          EOF
+          cat "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lidar-${{ env.SQ }}
+          path: dist/
+          retention-days: 30
+          compression-level: 0       # already compressed
+
+      - name: Publish the Release asset (replaces the previous build of this square)
+        if: github.event.inputs.release == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="lidar-$SQ"
+          NOTE="EA LIDAR Composite DTM 1 m for OS square $SQUARE as Terrarium z14-z16 tiles. Built by run $GITHUB_RUN_ID. Contains Environment Agency information (c) Environment Agency and/or database right, OGL v3."
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "LiDAR $SQUARE (data, not code)" --notes "$NOTE" --latest=false
+          gh release upload "$TAG" dist/* --clobber
+          gh release edit "$TAG" --notes "$NOTE"

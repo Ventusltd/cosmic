@@ -1,0 +1,4 @@
+/* Pilot module "darkfx" (DARK GRID 2, NOCTILUCENT-27): caption for the dark Pilot effects. Prefix p-darkfx-. */
+.p-darkfx-cap { display: inline-block; max-width: 100%; color: #b9c8e6; font-size: 11px; line-height: 1.35; letter-spacing: .01em; text-shadow: 0 0 6px rgba(80,140,255,.35); }
+.p-darkfx-cap b { color: #dff6ff; font-weight: 600; }
+@media (prefers-reduced-motion: reduce) { .p-darkfx-cap { text-shadow: none; } }
