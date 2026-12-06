@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="dark"><meta name="theme-color" content="#000000">
+<title>The swarm as Kuipers: Explore Code</title>
+<meta name="description" content="A swarm of agents drawn as a Kuiper universe: lanes of work as rings, each run a body placed by its permanent key, its turns as moons, with bars of the active runs. Read live from the public ledger.">
+<link rel="stylesheet" href="repokuiper.css">
+<link rel="stylesheet" href="swarm.css">
+</head><body data-json="" data-index="0">
+<!-- The engine is the Kuiper universes' own repokuiper.js (cosmic tools/explore/repokuiper/), copied unchanged by
+     extras.py. It reads body[data-json]; swarm.js sets it to the ledger in the engine's shape, then loads the engine. -->
+<canvas id="sky" aria-label="The swarm as a Kuiper universe: canvas"></canvas>
+<header id="hud"><div id="line1"><b>The swarm as Kuipers</b> &middot; <span id="sw-sum">reading the ledger&hellip;</span></div><div id="line2"><span id="crumb"></span></div>
+<nav id="tools"><button data-k="Backspace" title="pull back (backspace)">&#8592; back</button><button data-k="h" title="home (h)">home</button><button data-k="e" title="edges (e)">edges</button><button data-k="l" title="names (l)">names</button><button data-k="x" title="x-ray (x)">x-ray</button><button data-k="p" title="pause (p)">pause</button><button data-k="f" title="find (f)">find</button><button data-k="?" title="how this works">?</button><a id="up" href="../kuiper/index.html">all repos</a><a href="../more.html">more</a></nav></header>
+<aside id="card" hidden></aside>
+<div id="find" hidden><input id="q" type="search" placeholder="filter by run id or title" autocomplete="off"><ol id="list"></ol></div>
+<div id="help" hidden>
+<p><b>No claim without a key; no position without an ordinal.</b></p>
+<p>A swarm is a universe. Each lane of work (a cluster in the ledger) is a ring, keyed by sha256('group:' + its label), as the repository galaxy keys its communities. Each run is a body inside its ring, keyed by <code>k</code> from the ledger: the first 32 bits of sha256 of the run's record path, exactly as the universes key a file. Its turns (notes, each with its permanent number) are its moons. <b>edges</b> or a tap draws who it uses and who uses it.</p>
+<p>The law drawn (the Kuiper universes' engine, repokuiper.js, unchanged): u = k/2<sup>32</sup>, &theta; = frac(k &times; 0.6180339887498949) &times; 2&pi;; a ring sits at d = R0(0.44 + 0.40&radic;u) with R = 0.24 R0; a run at d = R(0.08 + 0.86&radic;u). A place depends only on the item's own key: nothing is stored, nothing is ranked, and a new run never moves another. Rings may overlap: the universes pack nothing.</p>
+<p><code>seq</code>, the run's issued key, is shown on its card. It is not used for placement here: as k it would put every body on its ring's inner edge.</p>
+<p>Colour = role; size = recorded minutes. Status is a mark as well as a word: a slow pulse = active, hollow = queued, a cross and the word = blocked, stopped or failed; solid = ready or done.</p>
+<p class="m" id="sw-law"></p>
+<p class="m">Recorded by the agents and the coordinator in the public ledger; read from raw.githubusercontent.com, never copied here. The ledger can lag by a few minutes. &sim; marks a time the coordinator estimated. A run with no end time is not assumed finished; unknown is shown as unknown, never zero.</p>
+<button data-k="?">close</button></div>
+<div id="err" hidden></div>
+<section id="bars" aria-label="Active runs and elapsed time">
+<div id="bars-head"><button id="bars-tog" type="button" aria-expanded="true" title="show or hide the rows">bars</button><span id="bars-sum">reading the ledger&hellip;</span></div>
+<p id="bars-note">Recorded by the agents and the coordinator; the ledger can lag by a few minutes. &sim; = coordinator's estimate.</p>
+<ol id="bars-rows"></ol>
+<button id="sw-redraw" type="button" hidden>redraw</button>
+</section>
+<section id="reader" hidden aria-label="Reader"><div id="rd-head"><span id="rd-title"></span><button id="rd-x" type="button" aria-label="close the reader">&#215;</button></div><div id="rd-key"></div><pre id="rd-text"></pre></section>
+<noscript><div class="ns"><h1>The swarm as Kuipers</h1><p>This page draws the swarm ledger with JavaScript. The ledger itself is public: <a href="https://raw.githubusercontent.com/Ventusltd/neural-link-between-agents/main/SESSIONS/2026-12-05-EXPLORE-CODE-20/SWARM-20261206/runs/index.json">runs/index.json</a>.</p></div></noscript>
+<script src="swarm-data.js"></script>
+<script src="swarm.js"></script>
+</body></html>

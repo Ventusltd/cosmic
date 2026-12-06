@@ -61,6 +61,12 @@ SVG = {
               '<circle cx="118" cy="61" r="2.5"/><circle cx="138" cy="44" r="2"/><circle cx="112" cy="24" r="3"/>'
               '<circle cx="60" cy="22" r="2"/><circle cx="46" cy="36" r="2"/></g>'
               '<g fill="#66ccff"><circle cx="100" cy="35" r="2"/><circle cx="96" cy="56" r="2.5"/><circle cx="57" cy="51" r="2"/></g>',
+    'swarm': '<g fill="none" stroke="#2f343d"><circle cx="52" cy="40" r="24"/><circle cx="100" cy="34" r="22"/>'
+             '<circle cx="84" cy="64" r="20"/></g>'
+             '<g fill="#66ccff"><circle cx="46" cy="34" r="3"/><circle cx="58" cy="48" r="2.5"/><circle cx="104" cy="28" r="3"/></g>'
+             '<circle cx="94" cy="40" r="3" fill="#ffff00"/><circle cx="94" cy="40" r="7" fill="none" stroke="#ffff00" opacity=".6"/>'
+             '<circle cx="80" cy="68" r="3" fill="#000" stroke="#33ff99"/>'
+             '<g fill="#00ffff"><rect x="20" y="80" width="54" height="3"/><rect x="20" y="85" width="32" height="3"/></g>',
     'chess': '<g transform="translate(44 5)">' + ''.join(
         '<rect x="%d" y="%d" width="10" height="10" fill="%s"/>' % (c * 10, r * 10, '#2f343d' if (r + c) % 2 else '#0b0e14')
         for r in range(8) for c in range(8)) +
@@ -210,6 +216,14 @@ EXTRAS = [
      'desc': 'See each repository as its own small solar system of files, sized and coloured by what they do.',
      'slim': slim_kuiper,
      'steps': [{'files': ['repokuiper/build.py']}]},
+    # SUN-1: the agent swarm drawn by the same engine. Static: the page streams the public ledger
+    # (raw.githubusercontent.com) at view time; the engine file is copied unchanged from repokuiper/.
+    {'slug': 'swarm', 'title': 'The swarm as Kuipers', 'owner': 'SUN-1',
+     'desc': 'The agents building this site, drawn as a Kuiper universe: lanes of work as rings, each run a body, '
+             'its turns as moons, with bars of the runs active now. Read live from the public ledger.',
+     'steps': [{'files': ['swarm/index.html'],
+                'copy': ['swarm/index.html', 'swarm/swarm.js', 'swarm/swarm-data.js', 'swarm/swarm.css',
+                         'repokuiper/repokuiper.js', 'repokuiper/repokuiper.css']}]},
     {'slug': 'identity', 'title': 'Code identity genome', 'owner': 'identity agent',
      'desc': 'A fingerprint of each repository: the mix of roles, stages and patterns that makes it what it is.',
      # genome.py writes JSON only (no page yet): integrated as data (llms-extras.txt), no hub card until a page exists.
