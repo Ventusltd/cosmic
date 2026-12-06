@@ -462,7 +462,8 @@ def test_51_miles_climbs_goes_supersonic_and_hovers(scratch, browser):
     c2 = pg.evaluate('PILOT.camLL()')                                  # hovering: holds position and height
     assert abs(c2['lat'] - c1['lat']) < 1e-6 and abs(c2['alt'] - c1['alt']) < 1
     hud = pg.evaluate('window._hud')
-    assert hud and all('HEIGHT' in h and 'km to go' in h for h in hud), hud[:3]
+    fl = [h for h in hud if 'km to go' in h]                           # in flight (the arrival line ends 'away')
+    assert fl and all('HEIGHT' in h for h in fl) and all('km to go' in h or h.endswith(' away') for h in hud), hud[:3]
     assert any(h.startswith('MACH') or h.startswith('WARP') for h in hud), hud   # true speed: MACH n up to Mach 10, WARP beyond
     assert not errs, errs
     ctx.close()
@@ -479,7 +480,7 @@ SHEETS = {
 }
 SHEET_FILES = {'subfind': 'pilot-subfind.js', 'goto': 'pilot-goto.js', 'repd': 'pilot-repd.js', 'ukpn': 'pilot-ukpn.js',
                'vicinity': 'pilot-vicinity.js', 'grid': 'pilot-grid.js'}
-BUS = """(() => { window._bus = {}; ['navigate:start', 'navigate:arrive', 'navigate:abort', 'hyperjump:start', 'hyperjump:arrive'].forEach(n =>
+BUS = """(() => { window._bus = {}; if (window._busOn) return 0; window._busOn = 1; ['navigate:start', 'navigate:arrive', 'navigate:abort', 'hyperjump:start', 'hyperjump:arrive'].forEach(n =>
   PILOT.on(n, d => { (window._bus[n] = window._bus[n] || []).push(d); })); return 0; })()"""
 FLY = """async ([lat, lon, opts]) => {
   const tr = []; const off = PILOT.onFrame(() => { const c = PILOT.camLL(); tr.push([performance.now(), c.lat, c.lon, c.alt]); });
