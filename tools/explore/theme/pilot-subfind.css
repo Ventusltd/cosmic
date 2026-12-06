@@ -43,7 +43,7 @@ p.p-subfind-error, p.p-subfind-warn, p.p-subfind-none { margin: 6px 0; overflow-
 .p-subfind-fly { color: #000; background: var(--acc, #00ffff); border-color: var(--acc, #00ffff); font-weight: 600; }
 .p-subfind-ga { color: var(--link, #66ccff); }
 .p-subfind-rhead { display: flex; align-items: center; justify-content: space-between; margin-top: 12px; }
-.p-subfind-cav { font-size: 10px; color: var(--dim, #a6adbb); margin: 10px 0 0; overflow-wrap: anywhere; }
+.p-subfind-cav { font-size: 10px; color: #c9ced8; margin: 10px 0 0; overflow-wrap: anywhere; }   /* WP09: 4.5:1 over bright satellite now SUBS opens on this panel (declutter contrast[sat]) */
 .p-subfind-cmeta { margin: 2px 0; overflow-wrap: anywhere; }
 .p-subfind-link { display: inline-flex; align-items: center; min-height: 44px; }
 @media (max-width: 899px) { .p-subfind-wide, #p-subfind-hint { display: none; } .p-subfind-chips { gap: 5px; margin-top: 6px; } .p-subfind-chip { padding: 0 10px; } }

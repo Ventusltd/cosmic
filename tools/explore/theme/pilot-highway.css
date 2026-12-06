@@ -46,7 +46,7 @@ html.p-highway-on #hud .rt { color: #66ccff; }
 .p-view-help { margin: 4px 0 0; }
 /* one view control only: the ground buttons of pilot-modes.js (MAP · SAT · STREET) give way to the row above; RELIEF stays */
 html.p-view-ready .p-modes-bar [data-p-mode] { display: none; }
-.p-view-r small { display: block; margin-top: 2px; font-size: 9px; font-weight: 400; color: #7a9aa6; letter-spacing: .3px; }
+.p-view-r small { display: block; margin-top: 2px; font-size: 9px; font-weight: 400; color: #a9c4cd; letter-spacing: .3px; }   /* WP09: 4.5:1 over bright satellite (declutter contrast[sat]) */
 
 /* Always dark (owner addendum 7 rule 2): no view or Map style turns the interface light. Under the Light comparison
    the see-through chrome takes more of the GridAtlas panel colour, so it stays dark over light tiles. */
