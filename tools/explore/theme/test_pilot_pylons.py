@@ -79,6 +79,10 @@ def test_one_flag_for_rule_drawn_equipment_and_it_is_off():
 def test_label_wording_and_honesty():
     s = JS.read_text(encoding='utf-8')
     assert "drawn by voltage class, not surveyed'" in s and 'mapped points of lines tagged overhead in OpenStreetMap' in s
+    # a mapped point is usually a tower but is not tagged as one in the data: markers at mapped points, not surveyed towers
+    label = re.search(r"var LABEL = '([^']+)'", s).group(1); note = re.search(r"var NOTE = '([^']+)'", s).group(1)
+    assert label.startswith('Tower markers stand at the mapped points') and 'not tagged as one' in label and 'not tagged as one' in note
+    assert note.startswith('Tower markers stand at') and len(note) < 150, 'one short note for a phone'
     assert 'Substation outlines © OpenStreetMap contributors (ODbL)' in s
     code = _code()
     assert code.count('P.note(NOTE') == 1 and "P.credit('pylons', towers ? LABEL : '')" in code, 'said once: one note, one credit entry'
@@ -621,7 +625,7 @@ def test_arrival_at_294_m_towers_stand_up_nearest_first(served, browser):
         ck(wired and wired[0]['standing'] >= 2 and steps[-1]['spans'] >= 8, f'{T}: wires wait for two standing towers: {DIAG["clock"]}')
         pg.wait_for_function(f"PILOT.pylons.stats().frame.standing === {N}", timeout=10000)   # back on the page's own clock
         # closer in, a tower is a lattice
-        pg.evaluate(f"PILOT.flyTo({N400[4][0]}, {N400[4][1]}, {{ alt: 45, dist: 110, duration: 0.6, source: 'test' }})")
+        pg.evaluate(f"PILOT.flyTo({N400[4][0]}, {N400[4][1]}, {{ alt: 45, dist: 110, duration: 3, source: 'test' }})")   # 1.5 km in 3 s: a hop, not a jump
         _settle(pg, 900)
         near = pg.evaluate(STATS)['frame']
         DIAG['near'] = near
@@ -672,6 +676,16 @@ def test_only_seen_sections_and_the_grid_switches(served, browser):
         seen = pg.evaluate("['400','275','132','66'].map(k => PILOT.layer('grid')._api.lines(k).lines.map(L => PILOT.seen(L.pl)))")
         ck(seen == [['seen'], ['hidden'], ['seen', 'not recorded'], ['seen']], f'{T}: PILOT.seen: {seen}')
         DIAG['accessor'] = pg.evaluate("['400','275','132','66'].map(k => PILOT.lines3d.seenPoints(k).length)")   # WP15B's accessor, as wired on this page
+        ck(DIAG['accessor'] == [1, 0, 1, 1], f'{T}: the grid module hands over the seen sections: {DIAG["accessor"]}')
+        # another reader of mapped points (a published side file) can take a voltage over; what it does not call seen is ignored
+        side = [SUB[0] + 0.010, LO + 0.004]
+        pg.evaluate("""([la, lo]) => PILOT.pylons.source((k, box) => k !== '400' ? null : [
+            { id: 'side-1', kind: '400', seen: 'seen', pts: new Float32Array([la, lo, la + 0.003, lo, la + 0.006, lo]) },
+            { id: 'side-2', kind: '400', seen: 'hidden', pts: new Float32Array([la, lo + 0.01, la + 0.003, lo + 0.01]) },
+            { id: 'side-3', kind: '400', pts: new Float32Array([la, lo + 0.02, la + 0.003, lo + 0.02]) }])""", side)
+        pg.wait_for_function(f"PILOT.pylons.stats().window.towers === {3 + TOWERS['132'] + TOWERS['66']}", timeout=5000)
+        pg.evaluate("PILOT.pylons.source(null)")
+        pg.wait_for_function(f"PILOT.pylons.stats().window.towers === {N}", timeout=5000)
         pg.evaluate("PILOT.layer('grid')._api.setOn('400', false)")
         pg.wait_for_function("PILOT.pylons.towers().every(t => t.kind !== '400')", timeout=5000)
         ck(pg.evaluate(STATS)['window']['towers'] == TOWERS['132'] + TOWERS['66'], f'{T}: 400 kV off: {pg.evaluate(STATS)["window"]}')

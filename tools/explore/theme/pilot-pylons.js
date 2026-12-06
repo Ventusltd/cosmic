@@ -1,7 +1,9 @@
-/* Pilot module "pylons" (FLUID-5 lane N4; owner addenda 5, 16, 17, 19 and 20): lattice towers that stand up along the
-   line, their conductors, and the mapped fence of a substation, inside the local survey window.
+/* Pilot module "pylons" (FLUID-5 lane N4; owner addenda 5, 16, 17, 19 and 20): lattice tower markers that stand up
+   along the line, their conductors, and the mapped fence of a substation, inside the local survey window.
 
    What is mapped and what is drawn by class
+     - A mapped point of an overhead line is usually a tower in OpenStreetMap, but the data held here does not tag it
+       as one. What stands there is a tower-shaped MARKER AT A MAPPED POINT, not a surveyed tower ("tower" below).
      - WHERE a tower stands: only at a mapped point of a section that PILOT.seen calls 'seen' (the source way is tagged
        as an overhead line). pilot-lines3d.js keeps that index and hands the sections over through
        PILOT.lines3d.seenPoints(kind, box); this module reads no other data and guesses nothing. Never between mapped
@@ -24,10 +26,11 @@
    pilot-budget.js allows towers, and every line segment drawn is taken from its shared pool (nearest first; when the
    pool is short a tower falls back to a plain mast before any tower is left out).
    The window (owner addendum 20): every seen section inside a 10 km square round the place being surveyed, not the
-   country. Measured on the pinned release with these rules: 54 towers in a window at the median, 520 at most.
+   country. Measured on the pinned release with these rules, for the 10 km window round each of the 5,800 substations:
+   54 towers at the median, 309 at the 99th percentile, 506 at most (Thurcroft). None is dropped.
 
-   API (window.PILOT.pylons): active(), stats(), byRule() (false), plan(sections, opts) (pure; tests), shape(kind),
-   rebuild(), replay(). Layer id 'pylons'. No globals besides window.PILOT. No library; Canvas 2D only.
+   API (window.PILOT.pylons): active(), stats(), byRule() (false), source(fn) (another reader of mapped points),
+   plan(sections, opts) (pure; tests), shape(kind), rebuild(), replay(). Layer id 'pylons'. No globals besides window.PILOT. No library; Canvas 2D only.
 
    Licence: Apache-2.0 for this file, with the grants noted per item (see theme/LICENSE-MANIFEST.md). Reused from the
    owner's own code (Ventus Ltd):
@@ -80,8 +83,8 @@
 
   // ---- the numbers
   var WINDOW_M = 10000;      // the survey window is a square of this side (owner addendum 20)
-  var RECENTRE_M = 3000;     // the window follows once the viewer is this far from its centre
-  var MAX_TOWERS = 800;      // one window (measured maximum 520); past it the nearest are kept and the rest are counted
+  var RECENTRE_M = 1000;     // the window follows once the viewer is this far from its centre, so its edge stays 4 km off
+  var MAX_TOWERS = 800;      // one window (measured maximum 506); past it the nearest are kept and the rest are counted
   var RISE_MS = 700, STRING_MS = 550, STRING_AT = 0.7, FENCE_MS = 1600;   // See Through's timeline (model.js:54)
   var WAVE_MPS = 360 / 0.24; // the start travels one typical 400 kV span every 0.24 s (See Through's step)
   var START_MS = 250, HIDE_MS = 300, CHECK_MS = 700;
@@ -93,9 +96,9 @@
   // conductor colours come from the grid module at run time; only if it gives none, GridAtlas's own (gridatlas@98b5004c5eda
   // atlas/releases/202608300453-atlas-v9/index.html lines 146-150)
   var COL = { '400': '#0054ff', '275': '#ff0000', '132': '#00cc00', '66': '#b200ff' };
-  var LABEL = 'Towers stand at the mapped points of lines tagged overhead in OpenStreetMap; tower shape and conductor sag are drawn by voltage class, not surveyed';
+  var LABEL = 'Tower markers stand at the mapped points of lines tagged overhead in OpenStreetMap (a mapped point is usually a tower but is not tagged as one here); their shape and the conductor sag are drawn by voltage class, not surveyed';
   var FP_CREDIT = 'Substation outlines © OpenStreetMap contributors (ODbL)';
-  var NOTE = 'Towers stand at the line’s mapped points. Their shape and the sag are drawn by voltage class, not surveyed.';
+  var NOTE = 'Tower markers stand at the line’s mapped points: usually a tower, not tagged as one here. Shape and sag are drawn by voltage class, not surveyed.';
   // The equipment See Through draws by rule inside a fence (model.js:269-413) is assumed, not mapped. ONE flag, off
   // until the owner rules. While it is off this module draws the mapped outline and nothing inside it.
   var BY_RULE = false;
@@ -210,10 +213,17 @@
   }
   function boxRound(lat, lon) { var dLat = WINDOW_M / 2 / 111320, dLon = WINDOW_M / 2 / (111320 * Math.cos(lat * RAD)); return { s: lat - dLat, n: lat + dLat, w: lon - dLon, e: lon + dLon }; }
 
+  // Where the sections come from. Today the grid module. When the mapped points of every overhead section are
+  // published as a side file (GridAtlas release work, order RELAY-1858 / WP39), its reader takes over with
+  // PILOT.pylons.source(fn): fn(kind, box) returns the same shape for sections PILOT.seen calls seen,
+  // [{ id, kind, seen: 'seen', pts: [lat, lon, ...] in order, ends }], or null to leave a voltage to the grid module.
+  // The plan, the drawing and the budget do not change.
+  var provider = null;
   // The seen sections of one voltage inside the box, from the grid module's own accessor. If that accessor answers
   // nothing while the voltage is switched on and loaded (it is wired when the grid module loads, which can be before
   // pilot-lines3d.js exists), the same sections are read from the grid layer with the same verdict, towerOK.
   function sectionsOf(k, box, a) {
+    if (provider) { var mine = provider(k, box); if (mine) return mine.filter(function (s) { return s && s.seen === 'seen' && s.pts; }); }
     var got = P.lines3d.seenPoints(k, box) || [];
     if (got.length || !a || !a.on || !a.on[k] || !a.lines || !P.lines3d.towerOK) return got;
     var Lk = a.lines(k); if (!Lk || !Lk.lines) return got;
@@ -229,7 +239,11 @@
     var box = boxRound(lat, lon), secs = [], a = gridApi();
     KINDS.forEach(function (k) { try { sectionsOf(k, box, a).forEach(function (s) { if (!s.seen || s.seen === 'seen') secs.push(s); }); } catch (e) { /* one voltage failing leaves the others */ } });
     var isSub = a && a.endSub ? function (la, lo) { var r = a.endSub(la, lo); return !!r && r.d < 3; } : null;
-    var pl = plan(secs, { box: box, centre: [lat, lon], isSub: isSub, inFence: fp.state === 'ready' ? inFence : null, max: MAX_TOWERS });
+    var rings = windowRings(box, a), fenced = !rings ? (fp.state === 'ready' ? inFence : null) : !rings.length ? null : function (la, lo) {
+      for (var i = 0; i < rings.length; i++) { var q = rings[i]; if (la >= q.s && la <= q.n && lo >= q.w && lo <= q.e && inRing(la, lo, q.r)) return true; }
+      return false;
+    };
+    var pl = plan(secs, { box: box, centre: [lat, lon], isSub: isSub, inFence: fenced, max: MAX_TOWERS });
     var old = {}; if (win) win.towers.forEach(function (t) { old[t.key] = t; });
     pl.towers.forEach(function (t) { var q = old[t.key]; if (q && q.t0 !== undefined) t.t0 = q.t0; t.ov = -1; t.gz = 0; });
     win = { lat: lat, lon: lon, box: box, towers: pl.towers, spans: pl.spans, stats: pl.stats, sections: secs.length };
@@ -280,6 +294,19 @@
     if (!fpApplies()) return false;
     var a = gridApi(), near = a && a.endSub ? a.endSub(la, lo) : null, r = near ? ring(near.i) : null;
     return !!r && inRing(la, lo, r);
+  }
+  // the mapped outlines of the substations in and just round the window (null: the grid module does not list them)
+  function windowRings(box, a) {
+    var S = a && a.subs ? a.subs() : null; if (!S || !S.lat) return null;
+    var out = [], m = 0.01; if (!fpApplies()) return out;
+    for (var i = 0; i < S.n; i++) {
+      var la = S.lat[i], lo = S.lon[i]; if (la < box.s - m || la > box.n + m || lo < box.w - m * 2 || lo > box.e + m * 2) continue;
+      var r = ring(i); if (!r) continue;
+      var q = { r: r, s: 90, n: -90, w: 180, e: -180 };
+      for (var k = 0; k < r.length; k += 2) { if (r[k] < q.s) q.s = r[k]; if (r[k] > q.n) q.n = r[k]; if (r[k + 1] < q.w) q.w = r[k + 1]; if (r[k + 1] > q.e) q.e = r[k + 1]; }
+      out.push(q);
+    }
+    return out;
   }
   function fenceFor(o, now, dist) {   // o: one entry of what the substation layer drew this frame
     var f = fences[o.i]; if (f !== undefined) return f;
@@ -500,7 +527,7 @@
     F = st;
   }
 
-  var layer = { id: 'pylons', title: 'Towers at mapped line points and mapped substation fences (shape by voltage class, not surveyed)', order: 36,
+  var layer = { id: 'pylons', title: 'Tower markers at mapped line points and mapped substation fences (shape by voltage class, not surveyed)', order: 36,
     visible: true, group: 'grid', draw: draw, onOrigin: function () { originVer++; } };
   if (P.on) {
     P.on('grid:ready', function () { dirty = true; });
@@ -514,6 +541,7 @@
     stats: function () { return { window: win ? { lat: win.lat, lon: win.lon, sideM: WINDOW_M, sections: win.sections, towers: win.towers.length, spans: win.spans.length, plan: JSON.parse(JSON.stringify(win.stats)) } : null,
       frame: F ? JSON.parse(JSON.stringify(F)) : null, footprints: { state: fp.state, count: fp.count, applies: fpApplies() }, reduced: REDUCED, byRule: BY_RULE }; },
     plan: plan, shape: shape, ease: ease,
+    source: function (fn) { provider = typeof fn === 'function' ? fn : null; dirty = true; return !!provider; },
     rebuild: function () { dirty = true; }, replay: function () { hiddenAt = hiddenAt || 1; drawn = false; },
     towers: function () { return win ? win.towers.map(function (t) { return { lat: t.lat, lon: t.lon, kind: t.kind, t0: t.t0, lod: t._f === frameNo ? t._lod : -1 }; }) : []; },
     _setFootprints: setFootprints, NUM: { WINDOW_M: WINDOW_M, MAX_TOWERS: MAX_TOWERS, MERGE_M: MERGE_M, RISE_MS: RISE_MS, STRING_MS: STRING_MS, WAVE_MPS: WAVE_MPS, START_MS: START_MS, PX: PX }, LABEL: LABEL, NOTE: NOTE
