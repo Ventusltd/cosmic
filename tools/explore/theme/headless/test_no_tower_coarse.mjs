@@ -22,6 +22,12 @@ const page = openPage({ theme: THEME, dpr: 3, mirror: MIRROR, storage: { 'p-grid
 page.until(() => PILOT.debug().ready, { what: 'core ready' });
 page.pose({ lat: 51.5074, lon: -0.1278, agl: 2400, pitch: P28 });
 page.until(() => { const a = PILOT.layer('grid') && PILOT.layer('grid')._api; return a && ['400', '275', '132', '66', 'subs'].every(k => a.state[k].state === 'ready'); }, { frames: 3600, idle: 20, what: 'grid files loaded' });
+// The plain tower markers this file counts are the stand-in for the pylon layer (pilot-pylons.js, N4), which stands them down
+// while it is on: switch it off first, as test_pilot_lines3d.py does (coordinator's ruling 22:52Z; I3 for train 5). The layer
+// is fetched on the first frame below its height (B14's pilot-lazy), so wait for it when the page names it.
+const lazyPylons = page.eval(() => !!document.querySelector('meta[name="pilot-lazy"][content*="pilot-pylons"]') || !!document.querySelector('script[src*="pilot-pylons"]'));
+if (lazyPylons) page.until(() => !!PILOT.layer('pylons'), { frames: 1200, idle: 10, what: 'the pylon layer fetched' });
+page.eval(() => !!(PILOT.layer('pylons') && PILOT.setLayerVisible('pylons', false)));
 page.eval(() => {
   const L3 = PILOT.lines3d, A = PILOT.layer('grid')._api, orig = L3.strokeKind, after = new WeakMap();
   window.__spy = { calls: [] };
