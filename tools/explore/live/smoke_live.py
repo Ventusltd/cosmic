@@ -194,6 +194,9 @@ def reason_of(att):
         return 'bad certificate (' + f + ')'
     if re.search(r'NAME_NOT_RESOLVED|DNS', f, re.I):
         return 'host name does not resolve (' + f + ')'
+    dv = att.get('devtools_failure') or {}
+    if dv.get('cors'):
+        return 'blocked by browser: CORS (%s)' % dv['cors'] + (', missing CORS header' if 'AllowOrigin' in dv['cors'] else '')
     if f and st and 200 <= st < 300 and not att.get('acao'):
         return 'missing CORS header: blocked by browser (status %d seen, no access-control-allow-origin)' % st
     if f:
@@ -214,6 +217,35 @@ class NetLog:
         self.reqs = []          # (request, t0)
         self.t0 = time.time()
         self.hop = {}           # id(request) -> response info of that hop
+        self.cdp_url = {}       # Chromium only: CDP requestId -> url
+        self.cdp_hop = {}       # url -> redirect or response seen by DevTools (also for responses the page may not read)
+        self.cdp_fail = {}      # url -> loadingFailed (errorText, corsError, blockedReason)
+
+    def attach_cdp(self, cdp):
+        """Chromium: DevTools sees CORS-refused responses and redirects that Playwright reports only as a failure."""
+        def hd(h, k):
+            return next((v for kk, v in (h or {}).items() if kk.lower() == k), None)
+
+        def sent(e):
+            self.cdp_url[e['requestId']] = e['request']['url']
+            r = e.get('redirectResponse')
+            if r:
+                self.cdp_hop.setdefault(r['url'], {'url': r['url'], 'status': r['status'], 'acao': hd(r.get('headers'), 'access-control-allow-origin'),
+                                                   'location': hd(r.get('headers'), 'location'), 'via': 'devtools'})
+
+        def got(e):
+            r = e['response']
+            self.cdp_hop.setdefault(r['url'], {'url': r['url'], 'status': r['status'], 'acao': hd(r.get('headers'), 'access-control-allow-origin'),
+                                               'location': hd(r.get('headers'), 'location'), 'via': 'devtools'})
+
+        def failed(e):
+            u = self.cdp_url.get(e['requestId'])
+            if u:
+                self.cdp_fail[u] = {'error': e.get('errorText'), 'cors': (e.get('corsErrorStatus') or {}).get('corsError'),
+                                    'blocked': e.get('blockedReason')}
+        cdp.on('Network.requestWillBeSent', sent)
+        cdp.on('Network.responseReceived', got)
+        cdp.on('Network.loadingFailed', failed)
 
     def wanted(self, url):
         return any(url.startswith(p) for p in self.prefixes) or match_entry(self.urls, url, self.page_dir) is not None
@@ -241,11 +273,21 @@ class NetLog:
             hops = [dict(self.hop.get(id(x), {'url': x.url})) for x in chain]
             if hops and urlsplit(hops[0].get('url', '')).hostname != urlsplit(asked).hostname:
                 hops[0]['url'] = asked         # self-test only: the fake host stands in for the asked one
-            info = hops[-1]
+            for x, hp in zip(chain, hops):     # fill hops Playwright did not report from DevTools
+                if hp.get('status') is None and x.url in self.cdp_hop:
+                    hp.update({k: v for k, v in self.cdp_hop[x.url].items() if k != 'url'})
+            if last.failure and last.url in self.cdp_hop and len(hops) == len(chain):
+                dv = self.cdp_hop[last.url]
+                if dv.get('location') and dv.get('status', 0) // 100 == 3:
+                    hops.append({'url': dv.get('location'), 'status': None, 'note': 'redirect target refused by the browser'})
+                    hops[-2].update({k: v for k, v in dv.items() if k != 'url'})
+                elif hops[-1].get('status') is None:
+                    hops[-1].update({k: v for k, v in dv.items() if k != 'url'})
+            info = hops[-1] if hops[-1].get('status') is not None or len(hops) == 1 else hops[-2]
             fail = last.failure
             row = {'url': asked, 'final_url': last.url if len(chain) > 1 else asked, 'redirects': len(chain) - 1, 'hops': hops,
                    'status': info.get('status'), 'acao': info.get('acao'), 'content_type': info.get('content_type'),
-                   'failure': fail, 'bytes': None, 'features': None, 'content_error': None,
+                   'failure': fail, 'devtools_failure': self.cdp_fail.get(last.url), 'bytes': None, 'features': None, 'content_error': None,
                    'ms': None, 't_start_s': round(t0 - self.t0, 2)}
             try:
                 tm = last.timing
@@ -347,10 +389,13 @@ def run_profile(pw, name, url, urls, out_dir, args, fake=None):
         if fake:
             fake['install'](ctx)           # self-test only: the live run never routes
         pg = ctx.new_page()
-        if spec.get('throttle_kbit'):
+        cdp = None
+        if spec['engine'] == 'chromium':
             cdp = ctx.new_cdp_session(pg)
-            bps = spec['throttle_kbit'] * 1000 / 8
+            log.attach_cdp(cdp)
             cdp.send('Network.enable')
+        if spec.get('throttle_kbit'):
+            bps = spec['throttle_kbit'] * 1000 / 8
             cdp.send('Network.emulateNetworkConditions', {'offline': False, 'latency': spec['latency_ms'],
                                                           'downloadThroughput': bps, 'uploadThroughput': bps})
         pg.on('pageerror', lambda e: res['page_errors'].append(str(e)[:300]))
@@ -752,7 +797,7 @@ def fake_hosts(urls, fault, fake_base):
             else:   # healthy, redirect, cors, cert: a real HTTPS response from the local fake
                 hd = dict(route.request.headers)
                 hd.update({'x-smoke-mode': f or 'ok', 'x-smoke-asked': route.request.url})
-                route.continue_(url=fake_base + 'f', headers=hd)
+                route.continue_(url=fake_base + 'f/' + route.request.url.split('://', 1)[1], headers=hd)
         return h
 
     def lt_handler(route):
