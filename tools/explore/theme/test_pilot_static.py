@@ -28,6 +28,7 @@ ALLOWED_HOSTS = {
     'tile.openstreetmap.org': 'OpenStreetMap standard tiles (overview / MAP)',
     'www.openstreetmap.org': 'OpenStreetMap copyright link (attribution)',
     'ventusltd.github.io': 'GridAtlas published data (photon rule: stream, never copy)',
+    'gridatlas.globalgrid2050.com': 'GridAtlas on its own domain (same published data)',
     'raw.githubusercontent.com': 'estate published data files',
     'basemaps.cartocdn.com': 'CARTO basemap (MAP mode, as GridAtlas uses)',
     'router.project-osrm.org': 'OSRM public router (SatNav road routing, as the simulator uses)',

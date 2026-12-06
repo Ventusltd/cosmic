@@ -576,9 +576,20 @@
     if (o.cache !== false) { memo[key] = p; p.catch(function () { if (memo[key] === p) delete memo[key]; }); }
     return p;
   }
-  PILOT.data = { GA: 'https://ventusltd.github.io/gridatlas/',
-    fetchJSON: function (url, o) { return fetchAny(url, o, 'json'); },
-    fetchText: function (url, o) { return fetchAny(url, o, 'text'); } };
+  // GridAtlas moved to its own domain (gridatlas.globalgrid2050.com). The old address now answers with a
+  // cross-origin redirect that browsers can refuse, so read from the new host and fall back to the old once.
+  var GA_NEW = 'https://gridatlas.globalgrid2050.com/', GA_OLD = 'https://ventusltd.github.io/gridatlas/';
+  function gaFix(url) { return String(url).indexOf(GA_OLD) === 0 ? GA_NEW + String(url).slice(GA_OLD.length) : url; }
+  function fetchGA(url, o, kind) {
+    var u = gaFix(url);
+    return fetchAny(u, o, kind).catch(function (e) {
+      if (String(u).indexOf(GA_NEW) !== 0) throw e;
+      return fetchAny(GA_OLD + String(u).slice(GA_NEW.length), o, kind);
+    });
+  }
+  PILOT.data = { GA: GA_NEW, GA_FALLBACK: GA_OLD,
+    fetchJSON: function (url, o) { return fetchGA(url, o, 'json'); },
+    fetchText: function (url, o) { return fetchGA(url, o, 'text'); } };
 
   // ---- URL hash state (keeps every module's keys)
   function hashPairs() { return location.hash.replace(/^#/, '').split('&').filter(Boolean).map(function (kv) { var i = kv.indexOf('='); return i < 0 ? [kv, ''] : [kv.slice(0, i), kv.slice(i + 1)]; }); }
