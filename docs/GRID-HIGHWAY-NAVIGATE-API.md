@@ -72,7 +72,7 @@ gridatlas.navigate(target: Target, opts?: Options): Promise<Record & { arrival: 
 | `via` | `'arc'` \| `'network'` | `'arc'` | `arc`: a great-circle flight. It climbs to a peak of 0.35 x the ground distance, kept between 300 m and 1000 km (`GRIDNAV.arcPeakAltitudeM`). `network`: hops node to node along `neighbours`. |
 | `zoom` | number, 3 to 18 | set by node kind | GridAtlas zoom on arrival. Drone View converts it to altitude. |
 | `alt` | metres, above 0 and up to 1 000 000 | set by node kind | Drone View altitude on arrival. GridAtlas converts it to zoom. |
-| `updateUrl` | boolean | `true` | On arrival, writes the section 8 params with `history.replaceState`. Nothing is pushed to history during the flight. |
+| `updateUrl` | boolean | `true` (Drone View: `false` until it can read the link back on load) | On arrival, writes the section 8 params with `history.replaceState`. Nothing is pushed to history during the flight. |
 | `signal` | `AbortSignal` | none | Aborting the signal rejects the call with `ABORTED`. |
 | `source` | `'api'` \| `'go'` \| `'url'` \| `'step'` \| `'handoff'` | `'api'` | Who asked. Passed through in events. |
 

@@ -52,7 +52,7 @@ Neither app may overwrite an existing `window.gridatlas` from another script; ex
 | `speed` | `'hyper'` \| `'fast'` \| `'normal'` | `'fast'` | base 1.2 s / 2.5 s / 5 s; `GRIDNAV.flightDurationMs(distKm, speed, reducedMotion)` gives the duration, capped at 3x base |
 | `via` | `'arc'` \| `'network'` | `'arc'` | arc: great-circle flight with altitude hump `GRIDNAV.arcPeakAltitudeM(distKm)` = 0.35 x distance, clamped 300 m .. 1000 km. network: hop node-to-node along `neighbours` (app's graph search); if no path is known it flies an arc and says so (`arrival.via = 'arc'`, `arrival.note = 'network path unknown'`) |
 | `zoom` / `alt` | number | app picks a sensible arrival view for the node kind | arrival view; GridAtlas uses zoom 3..18, Drone View uses altitude metres; convert with `GRIDNAV.zoomToAltitudeM` / `altitudeToZoom` |
-| `updateUrl` | boolean | `true` | `history.replaceState` with section 4 params on arrival (never `pushState` during flight) |
+| `updateUrl` | boolean | `true` (Drone View: `false` until its reader, `PILOT.fuse`, ships) | `history.replaceState` with section 4 params on arrival (never `pushState` during flight) |
 | `signal` | `AbortSignal` | none | aborting rejects with `ABORTED` |
 | `source` | string | `'api'` | who asked (`'api'`, `'go'`, `'url'`, `'step'`, `'handoff'`); echoed in events |
 

@@ -215,7 +215,8 @@
             var arrival = { via: via, speed: o.speed, distanceKm: Math.round(job.km * 1000) / 1000, durationMs: Math.round(job.ms), at: new Date().toISOString() };
             if (note) arrival.note = note;
             if (stops) { arrival.hops = plan.length; arrival.pathHops = stops.hops; }
-            if (o.updateUrl !== false) writeUrl(dst);
+            // the shared address is written only once a reader ships (PILOT.fuse); until then a reload would open a SatNav route
+            if (o.updateUrl === true || (o.updateUrl !== false && P.fuse)) writeUrl(dst);
             if (S.busy === job) { S.busy = null; D.body.classList.remove('p-hj-busy'); }
             syncUI();
             var out = frozen(dst, arrival);

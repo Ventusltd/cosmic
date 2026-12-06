@@ -222,7 +222,8 @@ def test_network_hops_and_step(scratch, browser):
     lats = [h['lat'] for h in hops]; assert lats[0] < lats[-1]   # heading north along the network
     seq = pg.evaluate('window._seq'); assert seq[-2][0] == 'start' and seq[-1] == ['arrive', seq[-2][1]]
     assert r['ms'] < 25000
-    assert pg.evaluate("location.search").find('node=' + harker.replace(':', '%3A')) >= 0
+    # no reader of the shared address ships yet (PILOT.fuse absent): the default writes nothing (R7 item 1)
+    assert pg.evaluate("location.search").find('node=') < 0 or pg.evaluate("!!PILOT.fuse")
     assert pg.evaluate("gridatlas.here().id") == harker
     # on a node: the see-through buttons show; '.' steps to the neighbour ahead, ',' to the one behind
     assert pg.evaluate("!document.getElementById('p-hj').hidden")
