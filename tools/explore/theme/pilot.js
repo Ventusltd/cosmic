@@ -359,7 +359,7 @@
     for (var q = 0; q < nn; q++) { cxm += near[q][0]; cym += near[q][1]; }
     var dir = nn ? [cxm / nn, cym / nn] : [420, 680];
     cardMode = 'place'; renderCard(); credits();
-    return flyTo(P.lat, P.lon, { hdg: Math.atan2(dir[0], dir[1]) / RAD, dist: 800, alt: 230, pitch: -0.26, label: P.name, source: 'place', id: idx, instant: instant, _swoop: first });
+    return PILOT.flyTo(P.lat, P.lon, { hdg: Math.atan2(dir[0], dir[1]) / RAD, dist: 800, alt: 230, pitch: -0.26, label: P.name, source: 'place', id: idx, instant: instant, _swoop: first });   // through PILOT.flyTo: the one clock (rule H38)
   }
   PILOT.flyTo = flyTo;
   PILOT.flyCaps = { duration: true, peak: true };   // flyTo honours o.duration and o.peak (HYPERJUMP)
