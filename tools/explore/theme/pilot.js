@@ -580,12 +580,17 @@
   // cross-origin redirect that browsers can refuse, so read from the new host and fall back to the old once.
   var GA_NEW = 'https://gridatlas.globalgrid2050.com/', GA_OLD = 'https://ventusltd.github.io/gridatlas/';
   function gaFix(url) { return String(url).indexOf(GA_OLD) === 0 ? GA_NEW + String(url).slice(GA_OLD.length) : url; }
+  // Order: new host (short wait), then the same file pinned on GitHub raw (CORS open), then the old host.
+  var GA_RAW = 'https://raw.githubusercontent.com/Ventusltd/gridatlas/main/';
   function fetchGA(url, o, kind) {
     var u = gaFix(url);
-    return fetchAny(u, o, kind).catch(function (e) {
-      if (String(u).indexOf(GA_NEW) !== 0) throw e;
-      return fetchAny(GA_OLD + String(u).slice(GA_NEW.length), o, kind);
-    });
+    if (String(u).indexOf(GA_NEW) !== 0) return fetchAny(u, o, kind);
+    var rest = String(u).slice(GA_NEW.length), first = {}, k;
+    for (k in (o || {})) first[k] = o[k];
+    first.timeout = Math.min((o && o.timeout) || 20000, 8000);
+    return fetchAny(u, first, kind)
+      .catch(function () { return fetchAny(GA_RAW + rest, o, kind); })
+      .catch(function () { return fetchAny(GA_OLD + rest, o, kind); });
   }
   PILOT.data = { GA: GA_NEW, GA_FALLBACK: GA_OLD,
     fetchJSON: function (url, o) { return fetchGA(url, o, 'json'); },
