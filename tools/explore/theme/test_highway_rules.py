@@ -1481,7 +1481,8 @@ def verdict(rule, size, checks, detail=None):
     pending = [c for c in bad if not c['built']]
     status = 'pass' if not bad else 'fail' if (broken or STRICT) else 'xfail'
     pk = sorted({w for c in pending for w in (c.get('waiting_for') or [c['pkg']])})
-    RESULTS.setdefault(rule, {})[size] = {'status': status, 'pass': status == 'pass', 'class': 'pass' if not bad else 'broken' if broken else 'expected',
+    blind = bool(broken) and all(c['check'].startswith('NOT MEASURED') for c in broken)     # the test could not measure: its own fault, never a pass
+    RESULTS.setdefault(rule, {})[size] = {'status': status, 'pass': status == 'pass', 'class': 'pass' if not bad else 'not measured' if blind else 'broken' if broken else 'expected',
                                           'checks': checks, 'detail': detail, 'pending_packages': pk, 'waiting_for': pk,
                                           'kind': 'no browser' if size == NB else 'browser',
                                           'data': 'the tree\'s own code (no browser, no data files)' if size == NB else 'live page' if LIVE else 'local mirror'}
@@ -1491,7 +1492,7 @@ def verdict(rule, size, checks, detail=None):
     if status == 'xfail':
         pytest.xfail(exp[:1100])
     if broken:
-        msg = f'BROKEN: {rule} @ {size}: {names(broken)}' + (f' | also {exp}' if exp else '')
+        msg = (f'{rule} @ {size}: {names(broken)}' if blind else f'BROKEN: {rule} @ {size}: {names(broken)}') + (f' | also {exp}' if exp else '')
     else:
         msg = f'{exp} | failed here only because this is a strict run (QA_STRICT=1): {rule} @ {size}'
     pytest.fail(msg[:1800] + ' :: ' + json.dumps({'checks': checks, 'detail': detail}, default=str)[:2400], pytrace=False)
