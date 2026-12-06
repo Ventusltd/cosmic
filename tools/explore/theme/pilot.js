@@ -455,16 +455,24 @@
   }
   PILOT.card = function (o) { return showCard(o || null, false); };
   var noteT = 0;
-  // PILOT.note(text, ms, act): ms 0 = stays until dismissed (a close button is added); act {label, run} adds one action button
-  // (B09: "The tour places could not be loaded... Retry"). Without act and with ms > 0 it behaves as before.
-  PILOT.note = function (text, ms, act) {
+  // PILOT.note(text, ms, act): ms 0 = stays until dismissed (a close button is added) and comes back after any shorter note
+  // that covers it; act {label, run} adds one action button (B09: "The tour places could not be loaded... Retry").
+  // PILOT.note(null) / the close button / PILOT.noteClear() remove the lasting note. Any other ms (or none) behaves as before.
+  var noteKeep = null;
+  function noteShow(text, ms, act) {
     var n = $('note'); n.textContent = String(text); n.hidden = false; clearTimeout(noteT);
     function btn(label, aria, fn) { var b = D.createElement('button'); b.type = 'button'; b.className = 'note-btn'; b.textContent = label; if (aria) b.setAttribute('aria-label', aria);
       b.addEventListener('click', function (e) { e.stopPropagation(); try { fn(); } catch (x) { warnOnce('note action', x); } }); n.appendChild(b); return b; }
     if (act && act.label && typeof act.run === 'function') btn(act.label, null, act.run).setAttribute('data-note-act', '');
-    if (ms === 0) btn('\u00d7', 'Dismiss', function () { n.hidden = true; }).setAttribute('data-note-close', '');
-    else noteT = setTimeout(function () { n.hidden = true; }, ms || 5000);
+    if (ms === 0) btn('\u00d7', 'Dismiss', function () { PILOT.noteClear(); }).setAttribute('data-note-close', '');
+    else noteT = setTimeout(function () { if (noteKeep) noteShow(noteKeep.text, 0, noteKeep.act); else n.hidden = true; }, ms || 5000);
+  }
+  PILOT.note = function (text, ms, act) {
+    if (text == null) { PILOT.noteClear(); return; }
+    if (ms === 0) noteKeep = { text: String(text), act: act };
+    noteShow(text, ms, act);
   };
+  PILOT.noteClear = function () { noteKeep = null; clearTimeout(noteT); $('note').hidden = true; };
 
   // ---- HUD slots (W01-S16)
   var slots = {};
@@ -1288,34 +1296,35 @@
   if (W.visualViewport) W.visualViewport.addEventListener('resize', resize);   // iOS toolbars and standalone launch change 100dvh without a window resize
   credits();
   // B09 (review R5 item 3): the app always starts. places.json is only the place tour: grid data, GO, SUBS and find do not need
-  // it. It is fetched with an 8 s deadline, twice (the second 1.5 s later). If both fail the flight begins anyway, at the
-  // address pose or at the place a normal start picks first (London), and a note that stays offers Retry, which fills the
-  // tour without restarting the flight.
+  // it. It is fetched with an 8 s deadline. If that fails the flight begins at once, at the address pose or at the place a
+  // normal start picks first (London), and it is asked once more 1.5 s later; if that fails too, a note that stays offers
+  // Retry, which fills the tour without restarting the flight.
   var PLACES_START = [51.5072, -0.1276];
-  function loadPlaces() {
-    function once() { return fetchAny('places.json', { timeout: 8000, cache: false }, 'json').then(function (d) { if (!d || !d.places || !d.places.length) throw new Error('no places'); return d; }); }
-    return once().catch(function () { return new Promise(function (r) { setTimeout(r, 1500); }).then(once); });
+  function placesOnce() {
+    return fetchAny('places.json', { timeout: 8000, cache: false }, 'json').then(function (d) { if (!d || !d.places || !d.places.length) throw new Error('no places'); return d; });
   }
   function nearestPlace() {
     var c = camLL(), best = 0, bd = Infinity;
     DATA.places.forEach(function (p, i) { var dy = p.lat - c.lat, dx = (p.lon - c.lon) * Math.cos(c.lat * RAD), d = dx * dx + dy * dy; if (d < bd) { bd = d; best = i; } });
     return best;
   }
+  function placesLate(d) {   // the tour arrived after the flight began: the tour continues from the nearest place
+    DATA = d; idx = nearestPlace(); P = DATA.places[idx];
+    PILOT.noteClear(); PILOT.emit('places', { count: DATA.places.length });
+  }
   function placesFailed(e) {
     warnOnce('places', e);
     PILOT.note('The tour places could not be loaded. The grid still works.', 0, { label: 'Retry', run: function () {
       PILOT.note('Loading the tour places\u2026', 8000);
-      loadPlaces().then(function (d) {
-        DATA = d; idx = nearestPlace(); P = DATA.places[idx];   // the tour continues from the nearest place; the flight is not restarted
-        $('note').hidden = true; PILOT.emit('places', { count: DATA.places.length });
-      }, placesFailed);
+      placesOnce().then(placesLate, placesFailed);
     } });
   }
-  loadPlaces().then(function (d) {
+  placesOnce().then(function (d) {
     DATA = d; begin(pick());
   }, function (e) {
     var at = atParam(params());
     if (!isReady) begin({ at: at || PLACES_START });
-    placesFailed(e);
+    warnOnce('places (first try)', e);
+    new Promise(function (r) { setTimeout(r, 1500); }).then(placesOnce).then(placesLate, placesFailed);
   });
 })();
