@@ -85,7 +85,7 @@
   var RISE_MS = 700, STRING_MS = 550, STRING_AT = 0.7, FENCE_MS = 1600;   // See Through's timeline (model.js:54)
   var WAVE_MPS = 360 / 0.24; // the start travels one typical 400 kV span every 0.24 s (See Through's step)
   var START_MS = 250, HIDE_MS = 300, CHECK_MS = 700;
-  var PX = { min: 2.5, bar: 8, frame: 26, lattice: 80, exact: 220 };   // on-screen tower height at which each form begins
+  var PX = { min: 2.5, bar: 6, frame: 16, lattice: 70, exact: 220 };   // on-screen tower height (px) at which each form begins
   var OWN_SEG = { phone: 2600, desk: 6000 };   // this module's own ceiling inside the shared pool
   var FENCE_H = 2.4, POST_M = 8, FENCE_RANGE_M = 2500, FP_LOAD_M = 3000, FP_LOAD_AGL = 1500;
   var STEEL = '156,219,255'; // #9cdbff, the simulator's wire colour
@@ -219,7 +219,7 @@
     dirty = false; gcur = 0;
   }
   function maybeRebuild(v, now) {
-    if (!dirty && now - lastCheck < CHECK_MS) return;
+    if (!dirty && now >= lastCheck && now - lastCheck < CHECK_MS) return;
     lastCheck = now;
     var c = v.cam, at = want || (win ? [win.lat, win.lon] : [c.lat, c.lon]), pr = probe();
     if (win && !want) { var m = metres(win.lat, win.lon, c.lat, c.lon); if (Math.abs(m[0]) > RECENTRE_M || Math.abs(m[1]) > RECENTRE_M) at = [c.lat, c.lon]; }
@@ -419,10 +419,10 @@
       if (fp.state === 'idle' && o.d < FP_LOAD_M && v.cam.agl < FP_LOAD_AGL && (!B || !B.allow || B.allow('pylons')) &&
           (o.seen === 1 || P.seen({ type: 'substation', index: o.i }) === 'seen')) loadFootprints();
       if (fp.state !== 'ready') continue;
-      var fe = fenceFor(o, now, o.d); if (fe) fl.push(fe);
+      var fe = fenceFor(o, now, o.d); if (fe && now > fe.t0) fl.push(fe);
     }
     if (fl.length) {
-      var askF = Math.min(fl.length * 260, 1200), leftF = B && B.take ? B.take('pylons', askF) : askF;
+      var askF = Math.min(fl.length * 260, 1200), leftF = B && B.take ? B.take('pylons', askF) : askF; st.granted += leftF;
       for (i = 0; i < fl.length && leftF >= 4; i++) {
         var cf = drawFence(fenceP || (fenceP = new Path2D()), fl[i], v, now, leftF);
         if (cf) { leftF -= cf; st.segs += cf; st.fences++; }
