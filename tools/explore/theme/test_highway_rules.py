@@ -4,9 +4,10 @@ Source: /tmp/vk/hwy/BRIEF.md (owner request 2026-12-06 14:45 Europe/London and a
 rules in /tmp/vk/ui2/BRIEF.md, HWY-LEAD decisions (/tmp/vk/hwy/LEAD-DECISIONS.md) and /tmp/vk/scope/MASTER-SCOPE.md
 (WP10). Helpers (CENSUS, bottom_row, is_flight ...) come from _v2rules.py, a frozen copy of the UI v2 owner-rule test.
 
-  H0  (addendum 4) default view on a fresh profile: Highway grid lines and beacons over SATELLITE ground near the
-      camera, fading into the dark wireframe out to the horizon; pure-dark Highway, Satellite and Street are choices
-      in VIEW.
+  H0  (addendum 4; addenda 6 to 8) default view on a fresh profile: Highway grid lines and beacons over SATELLITE
+      ground near the camera, fading into the dark wireframe out to the horizon; VIEW holds Satellite (default),
+      Grid Highway (the dark wireframe) and Map (CARTO); there is no Street choice (the OpenStreetMap light tiles
+      were removed by the owner's order).
   H1  the pure-dark Highway choice in VIEW: canvas dark (mean / median luminance), grid lines, substations, UKPN
       secondaries and REPD layers on, a voltage-glow layer; lines, substations and UKPN draw at street level.
   H2  wireframe to the horizon, no hard edge, at street, mid-air and national height.
@@ -116,6 +117,8 @@ GB_POINTS = {"Land's End": (50.066, -5.714), 'Thurso': (58.594, -3.527), 'Kent (
 LANDMARK_RULE = {'status': 'operational', 'solar_mw_gt': 48, 'battery_mw_gt': 100}   # owner addendum 3, 2026-12-06 15:08
 SUBS_MIN = 5000                                     # owner addendum 2: all ~5,800 substations nationwide
 HWY = re.compile(r'highway', re.I)
+MAP_CHOICE = re.compile(r'^\s*map\b', re.I)          # the VIEW choice named "Map" (owner addendum 6: Street is renamed Map)
+STREET_CHOICE = re.compile(r'^\s*street\b|\bstreet (view|map|tiles?)\b|openstreetmap standard', re.I)   # a Street view choice (gone: addendum 8)
 IMAGERY = re.compile(r'arcgisonline\.com|World_Imagery', re.I)
 KVS = ('400', '275', '132', '66')
 # rest census at 3d674be (pre-Highway), used when no BASELINE dir is found (both sizes gave the same set)
@@ -124,7 +127,7 @@ BASELINE_EMBEDDED = {'sha': '3d674be', 'cats': ['GO: Search, places and SatNav',
                      'MORE: News, credits and about'],
                      'buttons': ['cat:GO', 'cat:GRID', 'cat:MORE', 'cat:SUBS', 'cat:VIEW', 'hud:#b-back', 'hud:#b-hudx']}
 # Patterns this file matches controls and words by (lanes that rename a control should keep a match here):
-#   VIEW sheet: /highway/, /satellite|\bsat\b/, /street/, pure dark /dark|night|wire/;  GO: /landmark/, /node|jump/;
+#   VIEW sheet: /highway/, /satellite|\bsat\b/, /^map\b/ (no /street/ choice), pure dark /dark|night|wire/;  GO: /landmark/, /node|jump/;
 #   national: /whole (gb|network|grid)|national|zoom out|overview/;  honesty: /not live/, /illustrative|public data/,
 #   /not a connection study/;  LiDAR skip: /skip|cancel|now/;  GPS: /my location|you are here|locate me|gps/;
 #   offline: /make available offline/.  Package ids: /tmp/vk/scope/PACKAGES.json.
@@ -1437,6 +1440,7 @@ def test_h0_default_satellite_near_wire_far(sc):
     s = sc['street']; sig = sc['default_sig']; items = sc['view_items_default']
     sat_default = sig.get('mode') == 'sat'           # imagery requests are reported, not counted (other modules ask for tiles too)
     horizon_ops = ops_of({'layers': s['layers']}, r'^horizon$|wire', r'lidar')
+    street = [x for x in items if STREET_CHOICE.search(x)]
     checks = [
         chk('Highway grid lines draw at load', lines_ops(s) > 0, 'WP13', ops=lines_ops(s)),
         chk('substation beacons draw at load', beacon_ops(s) > 0, 'WP13', ops=beacon_ops(s)),
@@ -1444,8 +1448,12 @@ def test_h0_default_satellite_near_wire_far(sc):
             core_mode=sig.get('mode'), view=sig.get('view'), imagery_requests=sc['imagery_requests_by_street']),
         chk('dark wireframe beyond the satellite tiles out to the horizon', horizon_ops > 0 and s['wire'].get('ok') in (True, None), 'WP18', built=sat_default,
             horizon_ops=horizon_ops, wire_ok=s['wire'].get('ok')),
-        chk('VIEW offers pure-dark Highway, Satellite and Street', any(HWY.search(x) or re.search(r'dark', x, re.I) for x in items)
-            and any(re.search(r'satellite|\bsat\b', x, re.I) for x in items) and any(re.search(r'street', x, re.I) for x in items), 'WP13', view_items=items),
+        # Owner addenda 6 to 8 (15:49, 16:03, 16:05): "Street" is renamed "Map", Map is CARTO, the OpenStreetMap light
+        # tiles are removed from the choices, Satellite is the default and the dark wireframe Highway is one tap away
+        # in VIEW, named plainly. So VIEW holds Satellite | Grid Highway | Map and no Street (WP13, 985c783).
+        chk('VIEW offers Satellite, Grid Highway (dark wireframe) and Map', any(re.search(r'satellite|\bsat\b', x, re.I) for x in items)
+            and any(HWY.search(x) or re.search(r'dark\s+wire', x, re.I) for x in items) and any(MAP_CHOICE.search(x) for x in items), 'WP13', view_items=items),
+        chk('VIEW offers no Street choice (OpenStreetMap light tiles removed: owner addendum 8)', not street, 'WP13', street_items=street),
     ]
     verdict('H0 default: Highway over satellite near the camera, dark wire to the horizon', sc['_size'], checks, {'default_sig': sig, 'state': sc['default_state']})
 
