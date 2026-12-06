@@ -95,7 +95,7 @@
       parts.forEach(function (c) {
         if (!c || c.length < 2) return;
         var L = { name: pr.name || '', op: pr.operator || '', v: pr.voltage || '', kind: kind, s: at, n: c.length, cs: cll.length / 2, cn: 0,
-                  pl: P.lines3d ? P.lines3d.classify(kind, pr, fi, fs.length, release) : 0 };   // LINES3D: place (0 not recorded, 1 overhead, 2 cable) | source << 2
+                  pl: P.lines3d ? P.lines3d.classify(kind, pr, fi, fs.length, release) : 0 };   // LINES3D: place | source << 2 | seen << 4 | nodes 64 (PILOT.seen)
         var li = lines.length; lines.push(L);
         for (var i = 0; i < c.length; i++) {
           ll[at * 2] = c[i][1]; ll[at * 2 + 1] = c[i][0];
@@ -128,20 +128,25 @@
 
   // ---- S05 pack substations
   function packSubs(gj) {
+    var subsRelease = base().indexOf(REL) >= 0 && !/[?&]ga=/.test(location.search);
     var fs = ((gj && gj.features) || []).filter(function (f) { return f.geometry && f.geometry.type === 'Point'; }), n = fs.length;
-    var S = { n: n, lat: new Float64Array(n), lon: new Float64Array(n), cls: new Uint16Array(n), unk: new Uint8Array(n), name: [], op: [], volt: [], named: new Uint8Array(n), idx: new Map() };
+    var S = { n: n, lat: new Float64Array(n), lon: new Float64Array(n), cls: new Uint16Array(n), unk: new Uint8Array(n), seen: new Uint8Array(n), name: [], op: [], volt: [], named: new Uint8Array(n), idx: new Map() };
     fs.forEach(function (f, i) {
       var c = f.geometry.coordinates, pr = f.properties || {}, vs = voltages(pr.voltage);
       S.lat[i] = c[1]; S.lon[i] = c[0];
       S.cls[i] = vs.length ? clsOf(Math.max.apply(null, vs)) : 33;   // no voltage: ranked with the lowest class for level of detail only
       S.unk[i] = vs.length ? 0 : 1;                                  // ...but drawn, carded and reported as "voltage unknown"
+      S.seen[i] = P.lines3d ? P.lines3d.subCode(i, n, subsRelease, pr) : 0;   // PILOT.seen: 0 not recorded, 1 seen, 2 hidden
       S.named[i] = pr.name ? 1 : 0;
       S.name.push(pr.name || 'Substation (unnamed in OSM)'); S.op.push(pr.operator || ''); S.volt.push(pr.voltage || '');
       addCell(S.idx, ckey(c[1], c[0]), i);
     });
     S.lname = S.name.map(function (s, i) { return S.named[i] ? s.toLowerCase() : ''; });
     S.lop = S.op.map(function (s) { return s.toLowerCase(); });
-    SB = S; return n;
+    SB = S;
+    if (P.lines3d && P.lines3d.attachSubs) P.lines3d.attachSubs({ code: function (i) { return SB && i < SB.n ? SB.seen[i] : 0; },
+      near: function (la, lo) { var r = endSub(la, lo); return r && r.d <= 100 ? r.i : -1; } });
+    return n;
   }
 
   // ---- S03 lazy loader
@@ -204,7 +209,7 @@
         var L3 = P.lines3d && P.lines3d.active() ? P.lines3d : null;
         if (L3) {
           var own = useCoarse ? Lk.cowner : Lk.owner, plc = Lk.place;
-          L3.strokeKind(g, v, k, segs, ll, function (s) { return plc[own[s]]; }, K[k].col, function (x1, y1, x2, y2, s) { pts.push(x1, y1, x2, y2, s); }, now);
+          L3.strokeKind(g, v, k, segs, ll, useCoarse ? function (s) { return plc[own[s]] & ~64; } : function (s) { return plc[own[s]]; }, K[k].col, function (x1, y1, x2, y2, s) { pts.push(x1, y1, x2, y2, s); }, now);   // coarse points are not source nodes: no tower markers
         } else {
         // dark casing for contrast on imagery, then the voltage colour
         g.beginPath();
@@ -257,7 +262,7 @@
         for (var i = 0; i < a.length; i++) {
           var s = a[i]; if (S.cls[s] < minC) continue;
           var p = v.project(S.lat[s], S.lon[s], null); if (!p || p.x < -20 || p.y < -20 || p.x > v.w + 20 || p.y > v.h + 20) continue;
-          dr.push({ i: s, x: p.x, y: p.y, d: p.d, c: S.cls[s], u: S.unk[s], la: S.lat[s], lo: S.lon[s] });   // c/u/la/lo: LINES3D beacons (u = voltage unknown)
+          dr.push({ i: s, x: p.x, y: p.y, d: p.d, c: S.cls[s], u: S.unk[s], seen: S.seen[s], la: S.lat[s], lo: S.lon[s] });   // c/u/la/lo: LINES3D beacons (u = voltage unknown)
         }
       });
       var nMax = P.budget ? P.budget.caps(v).nodes : 3000;   // PERF: node markers by level of detail
@@ -306,6 +311,8 @@
       title: S.name[i], lat: S.lat[i], lon: S.lon[i], id: 'grid-sub-' + i, cap: u ? 'SUBSTATION · VOLTAGE UNKNOWN' : 'SUBSTATION ' + c + ' kV CLASS',
       html: '<div class="p-grid-card"><p><b>' + esc(kvText(S.volt[i])) + '</b>' + (S.op[i] ? ' · ' + esc(S.op[i]) : ' · operator not mapped') + '</p>' +
         '<p class="p-grid-dim">' + S.lat[i].toFixed(5) + ', ' + S.lon[i].toFixed(5) + '</p>' +
+        '<p class="p-grid-dim" data-p-seen="' + ['not recorded', 'seen', 'hidden'][S.seen[i] & 3] + '">Seen from above: ' + ['not recorded', 'seen', 'hidden'][S.seen[i] & 3] +
+        ' (from OpenStreetMap tags and the mapped lines that arrive, not from imagery).</p>' +
         flyBtn(S.lat[i], S.lon[i], S.name[i], c) + srcLine('subs') + '</div>'
     };
   }

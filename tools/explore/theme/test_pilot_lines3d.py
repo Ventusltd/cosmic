@@ -17,7 +17,7 @@ Run: python3 -m pytest -q tools/explore/theme/test_pilot_lines3d.py
 """
 from __future__ import annotations
 
-import functools, http.server, importlib.util, json, os, re, shutil, socketserver, subprocess, sys, tempfile, threading
+import functools, http.server, importlib.util, json, math, os, re, shutil, socketserver, subprocess, sys, tempfile, threading
 from pathlib import Path
 
 import pytest
@@ -45,8 +45,8 @@ def test_module_shell_and_no_data_fetch():
 
 def test_honesty_wording():
     s = JS.read_text(encoding='utf-8')
-    for t in ('Overhead or underground: not recorded.', 'not capacity or load', 'Data only: drawn the same as every route',
-              '© OpenStreetMap contributors (ODbL)', 'not a survey',
+    for t in ('Overhead or underground: not recorded.', 'not capacity or load', 'Overhead line (as tagged in OpenStreetMap). ',
+              "Tower markers at the line\\'s mapped points.", 'Drawn as its route; nothing is animated.', '© OpenStreetMap contributors (ODbL)',
               "repo: 'Ventusltd/globalgrid2050', sha: 'bec6cdd6af5aa0fa7a8c7abaf3a1f57dfbe851bc'", "path: 'repd_grid_atlasv7/data/grid_{kv}kv.geojson'",
               'power=cable (cable) / power=line (overhead), as queried by repd_grid_atlasv7/scripts/fetch_grid_datav6.py'):
         assert t in s, t
@@ -205,36 +205,53 @@ FAKE = r"""
   const v = { w, h, f: Math.max(w, h) * 0.62, cam: { agl: 300 }, lod: 0,
     project: (la, lo, alt) => { rec.push(alt); return { x: w / 2 + (lo - 0.1) * 2e4, y: h / 2 - (la - 52) * 2e4 - alt, d: dist }; },
     line: () => {} };
-  const ll = new Float32Array(N * 4), segs = [];
-  for (let i = 0; i < N; i++) { ll.set([52 + i * 1e-7, 0.1, 52 + i * 1e-7 + args.dlat, 0.1], i * 4); segs.push(i * 2); }
+  let ll, segs = [];
+  if (args.chain) {   // one polyline of N segments through N + 1 mapped points
+    ll = new Float32Array((N + 1) * 2); for (let i = 0; i <= N; i++) ll.set([52 + i * args.dlat, 0.1 + i * 1e-4], i * 2);
+    for (let i = 0; i < N; i++) segs.push(i);
+  } else {
+    ll = new Float32Array(N * 4);
+    for (let i = 0; i < N; i++) { ll.set([52 + i * 1e-7, 0.1, 52 + i * 1e-7 + args.dlat, 0.1], i * 4); segs.push(i * 2); }
+  }
   const c = new OffscreenCanvas(w, h).getContext('2d'), picks = []; let dash = 0;
   c.setLineDash = () => { dash++; };
   const t0 = performance.now();
   const F = L3.strokeKind(c, v, args.kv, segs, ll, () => args.code, '#4080ff', (a, b, c2, d, s) => picks.push(s), 'fake' + Math.random());
   const G = L3.geo(args.kv);
   return { ms: performance.now() - t0, alts: [...new Set(rec)], n: rec.length, towers: F.towers, segs: F.segs, picks: picks.length,
-           dash, raised: F.raised, cable: F.cable, sagged: F.sagged, top: G.top };
+           dash, raised: F.raised, cable: F.cable, sagged: F.sagged, rising: F.rising, top: G.top, seen: PILOT.seen(args.code) };
 }
 """
-TAG, IDX = 1, 2   # source codes (code = place | source << 2)
+TAG, IDX = 1, 2   # source codes (code = place | source << 2 | seen << 4 | 64 when the points are the source's own nodes)
+SEEN, HIDDEN, NODES = 1 << 4, 2 << 4, 64
+LINE_TAGGED = 1 | TAG << 2 | SEEN | NODES            # own power=line tag: 'seen', markers at its points
+CABLE_TAGGED = 2 | TAG << 2 | HIDDEN | NODES         # own power=cable tag: 'hidden'
+CABLE_ABOVE = 2 | TAG << 2 | SEEN | NODES            # cable tagged above ground: 'seen', still no towers
+IDX_CABLE = 2 | IDX << 2 | HIDDEN | NODES
+IDX_LINE_OFF_NODES = 1 | IDX << 2 | SEEN             # tagged line, but the drawn points are not the source's nodes
 
 
 @needs_browser
 def test_one_clean_route_no_visual_claim(served, browser):
-    """Untagged, indexed cable, indexed overhead and own-tagged cable: all at ground, no towers, no dashes."""
+    """Every section draws its route the same way (a cable included); towers only on a 'seen' line at its own points."""
     ctx, pg, errs = _open(browser, served)
     try:
         for kv in (400, 275, 132, 66):
-            for code in (0, 2 | IDX << 2, 1 | IDX << 2, 2 | TAG << 2):
+            for code in (0, IDX_CABLE, IDX_LINE_OFF_NODES, CABLE_TAGGED, CABLE_ABOVE, 1 | IDX << 2, 2 | IDX << 2):
                 r = pg.evaluate(FAKE, {'kv': str(kv), 'code': code, 'dist': 400, 'w': 390, 'h': 844, 'dlat': 0.009})
                 assert r['alts'] == [0] and r['n'] == 2, (kv, code, r)       # two ground points, no sag sub-points
                 assert r['towers'] == 0 and r['dash'] == 0 and r['segs'] == 1 and r['picks'] == 1, (kv, code, r)
-                assert r['raised'] == 0 and r['cable'] == 0 and r['sagged'] == 0
+                assert r['raised'] == 0 and r['cable'] == 0 and r['sagged'] == 0 and r['rising'] == 0
         # own explicit overhead tag: markers at the two mapped points only (no infill on a ~1 km section)
-        r = pg.evaluate(FAKE, {'kv': '400', 'code': 1 | TAG << 2, 'dist': 400, 'w': 390, 'h': 844, 'dlat': 0.009})
-        assert r['towers'] == 2 and sorted(r['alts']) == [0, r['top']], r
+        r = pg.evaluate(FAKE, {'kv': '400', 'code': LINE_TAGGED, 'dist': 400, 'w': 390, 'h': 844, 'dlat': 0.009})
+        assert r['towers'] == 2 and sorted(r['alts']) == [0, r['top']] and r['seen'] == 'seen', r
+        # a tagged line of 5 segments draws exactly its 6 mapped points, none between them
+        r = pg.evaluate(FAKE, {'kv': '400', 'code': LINE_TAGGED, 'dist': 400, 'w': 390, 'h': 844, 'dlat': 0.002, 'n': 5, 'chain': True})
+        assert r['towers'] == 6 and r['segs'] == 5, r
+        r = pg.evaluate(FAKE, {'kv': '400', 'code': IDX_CABLE, 'dist': 400, 'w': 390, 'h': 844, 'dlat': 0.002, 'n': 5, 'chain': True})
+        assert r['towers'] == 0 and r['segs'] == 5 and r['seen'] == 'hidden', r   # the cable still draws its whole route
         # far away a marker would be under 8 px: none
-        r = pg.evaluate(FAKE, {'kv': '400', 'code': 1 | TAG << 2, 'dist': 60000, 'w': 390, 'h': 844, 'dlat': 0.009})
+        r = pg.evaluate(FAKE, {'kv': '400', 'code': LINE_TAGGED, 'dist': 60000, 'w': 390, 'h': 844, 'dlat': 0.009})
         assert r['towers'] == 0 and r['alts'] == [0]
         assert pg.evaluate("PILOT.lines3d.altAt(400, 52.2, 0.12)") == 0   # lines are never lifted (ground is 0 offline)
         assert pg.evaluate("PILOT.lines3d.unknownRaised(true)") is False
@@ -256,9 +273,9 @@ def test_placement_tags_and_card_wording(served, browser):
             return out; })()""")
         # fixture via ?ga=: never the release, so PLACE-INDEX is not applied; own tags only (place | source << 2)
         assert notes['400'][0] == 0 and notes['400'][1] == 'Overhead or underground: not recorded.'
-        assert notes['275'][0] == 2 | TAG << 2 and 'underground or subsea cable, tagged in this file' in notes['275'][1] and 'Drawn the same as every route' in notes['275'][1]
-        assert notes['132'][0] == 1 | TAG << 2 and 'overhead line, tagged in this file' in notes['132'][1] and 'Tower markers at its mapped points only' in notes['132'][1]
-        assert notes['66'][0] == 2 | TAG << 2
+        assert notes['275'][0] == CABLE_TAGGED and notes['275'][1].startswith('Underground or subsea cable (as tagged in OpenStreetMap). Drawn as its route; nothing is animated.')
+        assert notes['132'][0] == LINE_TAGGED and notes['132'][1].startswith("Overhead line (as tagged in OpenStreetMap). Tower markers at the line's mapped points.")
+        assert notes['66'][0] == CABLE_TAGGED and 'tagged in this file' in notes['66'][1]
         assert not errs, errs
     finally:
         ctx.close()
@@ -271,9 +288,9 @@ def test_phone_cost_and_tower_cap(served, browser):
         r = pg.evaluate(FAKE, {'kv': '400', 'code': 0, 'dist': 300, 'w': 390, 'h': 844, 'dlat': 0.009, 'n': 3000})
         assert r['segs'] == 3000 and r['picks'] == 3000 and r['n'] == 6000 and r['towers'] == 0
         assert r['ms'] < 60, r['ms']   # loose: the machine is shared; typical is a few ms
-        r = pg.evaluate(FAKE, {'kv': '400', 'code': 1 | TAG << 2, 'dist': 300, 'w': 390, 'h': 844, 'dlat': 0.009, 'n': 3000})
+        r = pg.evaluate(FAKE, {'kv': '400', 'code': LINE_TAGGED, 'dist': 300, 'w': 390, 'h': 844, 'dlat': 0.009, 'n': 3000})
         assert r['towers'] == 80 and r['segs'] == 3000, r          # phone tower-marker cap
-        r = pg.evaluate(FAKE, {'kv': '400', 'code': 1 | TAG << 2, 'dist': 300, 'w': 1366, 'h': 768, 'dlat': 0.009, 'n': 3000})
+        r = pg.evaluate(FAKE, {'kv': '400', 'code': LINE_TAGGED, 'dist': 300, 'w': 1366, 'h': 768, 'dlat': 0.009, 'n': 3000})
         assert r['towers'] == 240, r
         assert pg.evaluate("[0, 1199, 1200, 4999, 5000, 19999, 20000, 1e6].map(PILOT.lines3d.band)") == [0, 0, 1, 1, 2, 2, 3, 3]
         assert not errs, errs
@@ -330,11 +347,10 @@ def test_place_index_classify_and_card_source(served, browser):
             out.noteOhl = L.cardNote(400, L.classify('400', {}, 0, 4106, true));
             out.noteNone = L.cardNote(400, 0);
             return out; })()""")
-        assert r['code'] == 2 | 2 << 2 and r['notRelease'] == 0 and r['wrongN'] == 0 and r['tagWins'] == 1 | 1 << 2
-        assert ('Overhead or underground: underground or subsea cable by the OpenStreetMap tag power=cable, from GridAtlas v7 '
-                'repd_grid_atlasv7/data/grid_132kv.geojson (Ventusltd/globalgrid2050@bec6cdd), © OpenStreetMap contributors (ODbL).') in r['note']
-        assert 'Data only: drawn the same as every route' in r['note'] and 'Tower markers' not in r['noteOhl']
-        assert 'overhead line by the OpenStreetMap tag power=line, from GridAtlas v7 repd_grid_atlasv7/data/grid_400kv.geojson' in r['noteOhl']
+        assert r['code'] & 15 == 2 | 2 << 2 and r['code'] & 48 == HIDDEN and r['notRelease'] == 0 and r['wrongN'] == 0 and r['tagWins'] == LINE_TAGGED
+        assert r['note'] == ('Underground or subsea cable (as tagged in OpenStreetMap). Drawn as its route; nothing is animated. Source: OpenStreetMap '
+                             'power=cable, from GridAtlas v7 repd_grid_atlasv7/data/grid_132kv.geojson (Ventusltd/globalgrid2050@bec6cdd), © OpenStreetMap contributors (ODbL).')
+        assert r['noteOhl'].startswith('Overhead line (as tagged in OpenStreetMap). ') and 'power=line, from GridAtlas v7 repd_grid_atlasv7/data/grid_400kv.geojson' in r['noteOhl']
         assert r['noteNone'] == 'Overhead or underground: not recorded.'
         if HAVE_REPOS:   # the sampled feature numbers really are power=cable / power=line in the v7 file
             feats = json.loads(subprocess.run(['git', '-C', GG, 'show', f'{GG_SHA}:repd_grid_atlasv7/data/grid_132kv.geojson'],
@@ -360,11 +376,33 @@ def test_release_files_get_cables_from_index(served, browser):
             L.place.forEach(x => { c[x & 3]++; if ((x >> 2) !== 2) c[0] += 1000000; }); return [k, c]; }))""")
         for k, n in CABLES.items():
             assert got[k][2] == n and got[k][0] == 0, (k, got[k])   # cables as indexed, none unknown, all from PLACE-INDEX
-        pg.evaluate("PILOT.flyTo(51.4925, -0.4590, {alt: 600, dist: 2500, pitch: -0.3, instant: true, beacon: false}).catch(() => 0)")
+        # PILOT.seen over the release (order WP15B): counts match SEEN-INDEX as generated (see seen-report.json)
+        cnt = pg.evaluate("""(() => { const A = PILOT.layer('grid')._api, L3 = PILOT.lines3d, o = {};
+            for (const k of ['66', '132', '275', '400']) { const c = { seen: 0, hidden: 0, nr: 0, towers: 0 };
+              A.lines(k).lines.forEach(l => { const s = PILOT.seen(l.pl); c[s === 'seen' ? 'seen' : s === 'hidden' ? 'hidden' : 'nr']++; if (L3.towerOK(l.pl)) c.towers++; }); o[k] = c; }
+            const S = A.subs(), sc = [0, 0, 0]; for (let i = 0; i < S.n; i++) sc[S.seen[i]]++; o.subs = sc; o.idx = L3.seenCounts(); return o; })()""")
+        assert cnt['subs'] == [3356, 1591, 853], cnt['subs']          # not recorded, seen, hidden of the 5,800
+        for k, (seen, hidden, mk) in {'66': (755, 416, 206), '132': (4772, 1455, 1422), '275': (2571, 364, 652), '400': (3749, 357, 1316)}.items():
+            assert (cnt[k]['seen'], cnt[k]['hidden'], cnt[k]['nr'], cnt[k]['towers']) == (seen, hidden, 0, mk), (k, cnt[k])
+        sv = pg.evaluate("""[PILOT.seen({type: 'substation', index: 2425}), PILOT.seen({type: 'substation', lat: 51.5304051, lon: -0.0958493}),
+            PILOT.seen({type: 'substation', index: 2445})]""")
+        assert sv == ['hidden', 'hidden', 'hidden'], sv               # City Road (only cables arrive), Leicester Square (tagged)
+        # the tunnel circuits over central London: zero tower markers
+        pg.evaluate("PILOT.flyTo(51.5304, -0.0958, {alt: 300, dist: 1500, pitch: -0.3, instant: true, beacon: false}).catch(() => 0)")
         _frames(pg, 10)
         s = pg.evaluate("PILOT.lines3d.stats()")
-        assert s and s['segs'] >= 1 and s['towers'] == 0 and s['raised'] == 0 and s['cable'] == 0, s   # release data has no own tags: no towers
+        assert s and s['segs'] >= 1 and s['towers'] == 0 and s['raised'] == 0, s
         SHOTS.mkdir(parents=True, exist_ok=True)
+        pg.screenshot(path=str(SHOTS / 'lines3d-release-london-390x844.png'))
+        # a section tagged as an overhead line, whose points are the source's own: markers at its points
+        at = pg.evaluate("""(() => { const A = PILOT.layer('grid')._api, Lk = A.lines('400');
+            const l = Lk.lines.filter(x => PILOT.lines3d.towerOK(x.pl) && x.n >= 8).sort((a, b) => b.n - a.n)[0], m = l.s + (l.n >> 1);
+            return [Lk.ll[m * 2], Lk.ll[m * 2 + 1], Lk.ll[m * 2 + 2], Lk.ll[m * 2 + 3], l.name]; })()""")
+        hdg = math.degrees(math.atan2((at[3] - at[1]) * math.cos(math.radians(at[0])), at[2] - at[0])) + 60
+        pg.evaluate(f"PILOT.flyTo({at[0]}, {at[1]}, {{alt: 160, dist: 700, hdg: {hdg}, pitch: -0.22, instant: true, beacon: false}}).catch(() => 0)")
+        _frames(pg, 10)
+        s = pg.evaluate("PILOT.lines3d.stats()")
+        assert s['towers'] >= 2 and s['rising'] == 0, (at, s)        # reduced motion: no rise animation
         pg.screenshot(path=str(SHOTS / 'lines3d-release-390x844.png'))
         errs = [e for e in errs if 'gridatlas.globalgrid2050.com' not in e]   # the new host was failed on purpose
         assert not errs, errs
@@ -411,13 +449,13 @@ COUNT = r"""
 LAYERS = ['places', 'grid', 'grid-subs', 'lines3d-beacons']
 
 
-def _london(browser, url, on):
+def _london(browser, url, on, fixture=True):
     ctx = browser.new_context(viewport={'width': 390, 'height': 844}, has_touch=True, is_mobile=True, reduced_motion='reduce')
     pg = ctx.new_page(); errs = []
     pg.on('pageerror', lambda e: errs.append(str(e)))
     pg.route('**/*', lambda r: r.continue_() if r.request.url.startswith('http://127.0.0.1') else r.abort())
     pg.add_init_script(f"try {{ localStorage.setItem('p-grid-on', JSON.stringify({json.dumps(on)})); }} catch (e) {{}}")
-    pg.goto(url + '?ga=/fx/', wait_until='load')
+    pg.goto(url + ('?ga=/fx/' if fixture else ''), wait_until='load')
     pg.wait_for_function('window.PILOT && PILOT.layer("places") && window.__pilot && PILOT.places().length', timeout=15000)
     name = pg.evaluate("PILOT.places()[0].name")
     assert name == 'London', name
@@ -441,8 +479,8 @@ def test_places_layer_obeys_grid_toggles_over_london(served, browser):
         assert not errs, errs
     finally:
         ctx.close()
-    ctx, pg, errs = _london(browser, served, dict(off, **{'400': True}))
-    try:   # control: the counter sees the places route when 400 kV is on
+    ctx, pg, errs = _london(browser, served, dict(off, **{'400': True}), fixture=False)
+    try:   # control: with 400 kV on and no GridAtlas file reachable, the counter sees the places extract's route
         assert pg.evaluate("__pilot.towers()") == 0
         got = pg.evaluate(COUNT, ['places'])
         assert got['places'] >= 1, got
@@ -454,4 +492,70 @@ def test_places_layer_obeys_grid_toggles_over_london(served, browser):
 def test_places_layer_has_no_assumed_towers_static():
     js = (HERE / 'pilot.js').read_text(encoding='utf-8')
     assert 'estimated tower' not in js and 'est: true' not in js
+    assert 'Towers: assumed' not in js and 'Tower markers only at the mapped points of sections tagged as overhead lines; none assumed.' in js
     assert "function gridOn(k)" in js and "localStorage.getItem('p-grid-on')" in js
+
+
+@needs_browser
+def test_seen_api(served, browser):
+    """PILOT.seen: 'hidden' for a cable and for a substation fed only by cables (release index), 'seen' for a tagged line
+    and a substation it reaches or tagged outdoor, 'not recorded' where the source is silent."""
+    ctx, pg, errs = _open(browser, served)
+    try:
+        r = pg.evaluate("""[PILOT.seen === PILOT.lines3d.seen,
+            PILOT.seen({type: 'section', kind: '132', props: {power: 'cable'}}),
+            PILOT.seen({type: 'section', kind: '132', props: {power: 'line'}}),
+            PILOT.seen({type: 'section', kind: '132', props: {power: 'line', location: 'underground'}}),
+            PILOT.seen({type: 'section', kind: '400', props: {power: 'cable', location: 'overground'}}),
+            PILOT.seen({type: 'section', kind: '132', props: {}}),
+            PILOT.seen({type: 'substation', props: {location: 'outdoor'}}),
+            PILOT.seen({type: 'substation', props: {building: 'yes'}}),
+            PILOT.seen({type: 'substation', props: {location: 'indoor'}}),
+            PILOT.seen({type: 'substation', lat: 10, lon: 10}),
+            PILOT.seen(null), PILOT.seen('x'),
+            PILOT.lines3d.subCode(2425, 5800, true, {}), PILOT.lines3d.subCode(2425, 5800, false, {}), PILOT.lines3d.subCode(2425, 5799, true, {})]""")
+        assert r == [True, 'hidden', 'seen', 'hidden', 'seen', 'not recorded', 'seen', 'hidden', 'hidden', 'not recorded',
+                     'not recorded', 'not recorded', 2, 0, 0], r
+        # the fixture's substations carry no tags and are not the release file: all 'not recorded', on cards too
+        st = pg.evaluate("""(() => { const S = PILOT.layer('grid')._api.subs(); return Array.from(S.seen); })()""")
+        assert st and all(x == 0 for x in st), st
+        card = pg.evaluate("PILOT.layer('grid')._api.subCard(0).html")
+        assert 'data-p-seen="not recorded"' in card and 'not from imagery' in card
+        if HAVE_REPOS:   # a substation an overhead line reaches comes out 'seen' (the generator's own answer)
+            spec = importlib.util.spec_from_file_location('place', HERE / 'pilot_lines3d_place.py')
+            m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+            blk = m.build_seen(GG, GA, GG_SHA)[0]
+            import base64
+            b = base64.b64decode(re.search(r"SEEN_SUB = \{[^}]*b: '([^']+)'", blk).group(1))
+            seen_i = next(i for i in range(5800) if (b[i >> 2] >> ((i & 3) * 2)) & 3 == 1)
+            assert pg.evaluate(f"PILOT.lines3d.subCode({seen_i}, 5800, true, {{}})") == 1
+        assert not errs, errs
+    finally:
+        ctx.close()
+
+
+@needs_browser
+def test_tower_rise_only_with_motion_and_only_when_seen(served, browser):
+    """Without reduced motion the markers of a 'seen' line stand up over ~1.2 s, then stay; nothing else animates."""
+    ctx = browser.new_context(viewport={'width': 390, 'height': 844}, has_touch=True, is_mobile=True, reduced_motion='no-preference')
+    pg = ctx.new_page(); errs = []
+    pg.on('pageerror', lambda e: errs.append(str(e)))
+    pg.route('**/*', lambda r: r.continue_() if r.request.url.startswith('http://127.0.0.1') else r.abort())
+    pg.add_init_script("try { localStorage.setItem('p-grid-on', JSON.stringify({'400': true, '275': true, '132': true, '66': true, subs: true})); } catch (e) {}")
+    try:
+        pg.goto(served + '?ga=/fx/', wait_until='load')
+        pg.wait_for_function('window.PILOT && PILOT.lines3d && PILOT.layer("grid") && PILOT.layer("grid")._api', timeout=15000)
+        pg.evaluate("Promise.all(['400','275','132','66','subs'].map(k => PILOT.layer('grid')._api.load(k)))")
+        pg.evaluate(f"PILOT.flyTo({LA}, {LO}, {{alt: 260, dist: 1400, hdg: 0, pitch: -0.25, instant: true, beacon: false}}).catch(() => 0)")
+        _frames(pg, 3)
+        s0 = pg.evaluate("PILOT.lines3d.stats()")
+        assert s0['towers'] >= 1 and s0['rising'] >= 1, s0      # the fixture's own power=line section (132 kV) stands up
+        pg.wait_for_timeout(1600); _frames(pg, 3)
+        s1 = pg.evaluate("PILOT.lines3d.stats()")
+        assert s1['towers'] >= 1 and s1['rising'] == 0, s1      # standing, still
+        # the hidden or untagged fixture sections (400 untagged, 275 and 66 cables) never get a marker
+        codes = pg.evaluate("['400', '275', '66'].map(k => PILOT.layer('grid')._api.lines(k).place[0])")
+        assert all(not pg.evaluate(f"PILOT.lines3d.towerOK({c})") for c in codes), codes
+        assert not errs, errs
+    finally:
+        ctx.close()
