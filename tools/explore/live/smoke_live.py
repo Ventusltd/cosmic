@@ -245,7 +245,14 @@ class NetLog:
                                     'blocked': e.get('blockedReason')}
         cdp.on('Network.requestWillBeSent', sent)
         cdp.on('Network.responseReceived', got)
+        def extra(e):           # raw status and headers, also for a redirect the browser refused to follow
+            u = self.cdp_url.get(e['requestId'])
+            if u and u not in self.cdp_hop:
+                h = e.get('headers')
+                self.cdp_hop[u] = {'url': u, 'status': e.get('statusCode'), 'acao': hd(h, 'access-control-allow-origin'),
+                                   'location': hd(h, 'location'), 'via': 'devtools'}
         cdp.on('Network.loadingFailed', failed)
+        cdp.on('Network.responseReceivedExtraInfo', extra)
 
     def wanted(self, url):
         return any(url.startswith(p) for p in self.prefixes) or match_entry(self.urls, url, self.page_dir) is not None
@@ -273,11 +280,13 @@ class NetLog:
             hops = [dict(self.hop.get(id(x), {'url': x.url})) for x in chain]
             if hops and urlsplit(hops[0].get('url', '')).hostname != urlsplit(asked).hostname:
                 hops[0]['url'] = asked         # self-test only: the fake host stands in for the asked one
+            def dvt(table, x):   # DevTools keeps the URL the page asked for; a self-test route may rewrite x.url
+                return table.get(x.url) or (table.get(asked) if x is chain[0] else None)
             for x, hp in zip(chain, hops):     # fill hops Playwright did not report from DevTools
-                if hp.get('status') is None and x.url in self.cdp_hop:
-                    hp.update({k: v for k, v in self.cdp_hop[x.url].items() if k != 'url'})
-            if last.failure and last.url in self.cdp_hop and len(hops) == len(chain):
-                dv = self.cdp_hop[last.url]
+                if hp.get('status') is None and dvt(self.cdp_hop, x):
+                    hp.update({k: v for k, v in dvt(self.cdp_hop, x).items() if k != 'url'})
+            if last.failure and dvt(self.cdp_hop, last) and len(hops) == len(chain):
+                dv = dvt(self.cdp_hop, last)
                 if dv.get('location') and dv.get('status', 0) // 100 == 3:
                     hops.append({'url': dv.get('location'), 'status': None, 'note': 'redirect target refused by the browser'})
                     hops[-2].update({k: v for k, v in dv.items() if k != 'url'})
@@ -287,7 +296,7 @@ class NetLog:
             fail = last.failure
             row = {'url': asked, 'final_url': last.url if len(chain) > 1 else asked, 'redirects': len(chain) - 1, 'hops': hops,
                    'status': info.get('status'), 'acao': info.get('acao'), 'content_type': info.get('content_type'),
-                   'failure': fail, 'devtools_failure': self.cdp_fail.get(last.url), 'bytes': None, 'features': None, 'content_error': None,
+                   'failure': fail, 'devtools_failure': self.cdp_fail.get(last.url) or self.cdp_fail.get(asked), 'bytes': None, 'features': None, 'content_error': None,
                    'ms': None, 't_start_s': round(t0 - self.t0, 2)}
             try:
                 tm = last.timing
