@@ -120,36 +120,63 @@
   function tileXY(lat, lon, z) { var n = Math.pow(2, z), x = (lon + 180) / 360 * n, r = lat * Math.PI / 180;
     return [x, (1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * n]; }
   function tileLL(x, y, z) { var n = Math.pow(2, z), lon = x / n * 360 - 180, r = Math.atan(Math.sinh(Math.PI * (1 - 2 * y / n))); return [r * 180 / Math.PI, lon]; }
+  // R5 item 2: a failed tile is asked again after 4 s, 15 s, 60 s (then every 60 s while it is wanted), inside the same
+  // in-flight cap. Too many failures before the first success pause the source (one probe tile every 30 s), never switch it
+  // off for the session; the window 'online' event and a return to the tab clear every wait (healTiles).
+  var TILE_RETRY = [4000, 15000, 60000], SRC_PAUSE = 30000, satFailAt = 0, demFailAt = 0;
+  function retryAt(tries) { return performance.now() + TILE_RETRY[Math.min(tries, TILE_RETRY.length) - 1]; }
+  function srcOpen(ok, fails, max, failAt, busy) {   // may a source ask for one more tile now?
+    if (ok || fails < max) return true;
+    return !busy && performance.now() - failAt >= SRC_PAUSE;   // paused: one probe at a time, every 30 s
+  }
+  var demBusy = 0;
   function loadDem(tx, ty) {
-    var k = tx + '/' + ty; if (dems[k] || NO_NET || demPause || (demFails >= 3 && !demOK)) return;
-    dems[k] = { ok: false };
+    var k = tx + '/' + ty, d = dems[k];
+    if (d && (d.ok || d.loading || performance.now() < d.retryAt)) return;
+    if (NO_NET || demPause || !srcOpen(demOK, demFails, 3, demFailAt, demBusy)) return;
+    d = dems[k] = { ok: false, loading: true, tries: d ? d.tries : 0, retryAt: 0 }; demBusy++;
     var im = new Image(); im.crossOrigin = 'anonymous';
     im.onload = function () {
+      demBusy--; d.loading = false;
       try { var c = D.createElement('canvas'); c.width = c.height = 256; var g = c.getContext('2d'); g.drawImage(im, 0, 0);
-        var d = g.getImageData(0, 0, 256, 256).data, h = new Float32Array(65536);
-        for (var i = 0; i < 65536; i++) h[i] = d[i * 4] * 256 + d[i * 4 + 1] + d[i * 4 + 2] / 256 - 32768;
-        dems[k] = { ok: true, h: h }; demOK = true; credits(); } catch (e) { dems[k] = { ok: false, err: 1 }; }
+        var px = g.getImageData(0, 0, 256, 256).data, h = new Float32Array(65536);
+        for (var i = 0; i < 65536; i++) h[i] = px[i * 4] * 256 + px[i * 4 + 1] + px[i * 4 + 2] / 256 - 32768;
+        d.ok = true; d.h = h; d.err = 0; demOK = true; credits(); tileWake(); } catch (e) { d.err = 1; d.tries = 9; d.retryAt = Infinity; }   // unreadable (CORS): do not ask again
     };
-    im.onerror = function () { dems[k] = { ok: false, err: 1 }; demFails++; };
+    im.onerror = function () { demBusy--; d.loading = false; d.err = 1; d.tries++; d.retryAt = retryAt(d.tries); demFails++; demFailAt = performance.now(); };
     im.src = DEM.replace('{z}', DZ).replace('{x}', tx).replace('{y}', ty);
   }
   function demAt(lat, lon) { var t = tileXY(lat, lon, DZ); loadDem(Math.floor(t[0]), Math.floor(t[1])); }
+  // R5: null (unknown), never 0, where the terrain tile is failed or still loading
   function awsLL(lat, lon) {
-    if (!demOK) return 0;
+    if (!demOK) return null;
     var t = tileXY(lat, lon, DZ), tx = Math.floor(t[0]), ty = Math.floor(t[1]);
-    var d = dems[tx + '/' + ty]; if (!d || !d.ok) { if (!d) loadDem(tx, ty); return 0; }
-    var px = Math.min(255, Math.max(0, Math.floor((t[0] - tx) * 256))), py = Math.min(255, Math.max(0, Math.floor((t[1] - ty) * 256)));
-    return Math.max(0, d.h[py * 256 + px]);
+    var d = dems[tx + '/' + ty]; if (!d || !d.ok) { loadDem(tx, ty); return null; }
+    // bilinear between the four nearest pixel centres (edges clamp inside this tile), so the ground has no 1-pixel steps
+    var fx = (t[0] - tx) * 256 - 0.5, fy = (t[1] - ty) * 256 - 0.5, x0 = Math.floor(fx), y0 = Math.floor(fy), ax = fx - x0, ay = fy - y0;
+    var xa = x0 < 0 ? 0 : x0 > 255 ? 255 : x0, xb = x0 + 1 > 255 ? 255 : x0 + 1 < 0 ? 0 : x0 + 1,
+        ya = y0 < 0 ? 0 : y0 > 255 ? 255 : y0, yb = y0 + 1 > 255 ? 255 : y0 + 1 < 0 ? 0 : y0 + 1, h = d.h;
+    var top = h[ya * 256 + xa] * (1 - ax) + h[ya * 256 + xb] * ax, bot = h[yb * 256 + xa] * (1 - ax) + h[yb * 256 + xb] * ax;
+    return Math.max(0, top * (1 - ay) + bot * ay);
   }
   // optional finer ground (pilot-lidar.js): fn(lat, lon, awsHeight) -> metres AMSL, or null to keep AWS
   var gsrc = null;
   PILOT.groundSource = function (fn) { gsrc = typeof fn === 'function' ? fn : null; return !!gsrc; };
+  // drawing keeps the last known ground where a terrain tile is missing (not a hole to sea level); groundKnown says whether
+  // the height here is known, so the HUD reads "unknown" instead of a height built on a guess
+  var lastGround = 0;
   function groundLL(lat, lon) {
     var b = awsLL(lat, lon);
-    if (gsrc) { try { var r = gsrc(lat, lon, b); if (r != null && isFinite(r)) return Math.max(-10, r); } catch (e) { warnOnce('groundSource', e); gsrc = null; } }
-    return b;
+    if (gsrc) { try { var r = gsrc(lat, lon, b == null ? lastGround : b); if (r != null && isFinite(r)) return Math.max(-10, r); } catch (e) { warnOnce('groundSource', e); gsrc = null; } }
+    if (b == null) return lastGround;
+    lastGround = b; return b;
+  }
+  function groundKnownLL(lat, lon) {
+    if (gsrc) { try { var r = gsrc(lat, lon, null); if (r != null && isFinite(r)) return true; } catch (e) { /* groundLL reports it */ } }
+    return awsLL(lat, lon) != null;
   }
   function ground(x, y) { if (!demOK && !gsrc) return 0; var ll = toLL(x, y); return groundLL(ll[0], ll[1]); }
+  PILOT.groundKnown = function (lat, lon) { try { return groundKnownLL(+lat, +lon); } catch (e) { return false; } };
 
   // ---- helpers (W01-S03)
   var RAD = Math.PI / 180;
@@ -172,24 +199,146 @@
   }
 
   // ---- imagery tiles (z10-15 by height round the camera; W01-S11 pauses loading in the FAST arc cruise)
-  function tileImg(x, y, z) {
-    var k = z + '/' + x + '/' + y; if (tiles[k]) return tiles[k];
-    if (NO_NET || imgPause || (satFails >= 8 && !satOK)) return { ok: false };
-    if ((!satOK && satFails < 8 && inflight >= 3) || inflight >= 12) return { ok: false };   // probe gently until one tile works
-    var t = tiles[k] = { im: new Image(), ok: false, x: x, y: y, z: z, ov: -1, used: frameNo }; nTiles++;
-    inflight++; satTried = true;
-    t.im.crossOrigin = 'anonymous';
-    t.im.onload = function () { inflight--; t.ok = true; if (!satOK) { satOK = true; credits(); } };
-    t.im.onerror = function () { inflight--; t.err = true; satFails++; credits(); };
-    t.im.src = SAT.replace('{z}', z).replace('{y}', y).replace('{x}', x);
+  // B06 (R4 items 1-2, R5 item 2): one entry per requested tile { im, ok, loading, err, tries, retryAt, used, pre }.
+  // Requests go centre-out (tileWindow), a jump prefetches its arrival window while the cruise pauses loading, a missing
+  // tile is drawn from a coarser one already cached (lookup only), tiles the camera has left are abandoned, and a failed
+  // tile is asked again later (TILE_RETRY) instead of leaving a hole for the session.
+  var TILE_MAX = 12, preId = 0, pre = null, pend = [];
+  function tileWake() { try { if (PILOT.pace && typeof PILOT.pace.wake === 'function') PILOT.pace.wake(); } catch (e) { /* idle pacing is optional */ } }
+  function tileDone(t) { var i = pend.indexOf(t); if (i >= 0) pend.splice(i, 1); }
+  // tileImg(x, y, z, force) -> the cache entry (requested now if it may be), or null when it is not cached and may not be asked
+  // for yet. force: an arrival prefetch, allowed while imgPause holds the live window back (same in-flight cap).
+  function tileImg(x, y, z, force) {
+    var k = z + '/' + x + '/' + y, t = tiles[k];
+    if (t && (t.ok || t.loading || performance.now() < t.retryAt)) return t;
+    if (NO_NET || (imgPause && !force)) return t || null;
+    if (!srcOpen(satOK, satFails, 8, satFailAt, inflight)) return t || null;
+    if ((!satOK && satFails < 8 && inflight >= 3) || inflight >= TILE_MAX) return t || null;   // probe gently until one tile works
+    if (!t) { t = tiles[k] = { im: null, ok: false, loading: false, x: x, y: y, z: z, ov: -1, used: frameNo, tries: 0, retryAt: 0, pre: 0 }; nTiles++; }
+    var im = new Image(); t.im = im; t.loading = true; t.err = false; inflight++; satTried = true; pend.push(t);
+    im.crossOrigin = 'anonymous';
+    im.onload = function () { if (t.im !== im) return; inflight--; t.loading = false; t.ok = true; tileDone(t); if (!satOK) { satOK = true; credits(); } tileWake(); };
+    im.onerror = function () { if (t.im !== im) return; inflight--; t.loading = false; t.err = true; t.tries++; t.retryAt = retryAt(t.tries); tileDone(t);
+      satFails++; satFailAt = performance.now(); credits(); };
+    im.src = SAT.replace('{z}', z).replace('{y}', y).replace('{x}', x);
     return t;
   }
-  function tileGeo(t) { if (t.ov !== originVer) { var a = tileLL(t.x, t.y, t.z), b = tileLL(t.x + 1, t.y + 1, t.z); t.nw = toLocal(a[0], a[1]); t.se = toLocal(b[0], b[1]); t.ov = originVer; } return t; }
-  function pruneTiles() {
-    if (nTiles < 360) return;
-    Object.keys(tiles).map(function (k) { return [k, tiles[k].used]; }).sort(function (a, b) { return a[1] - b[1]; }).slice(0, 120)
-      .forEach(function (e) { delete tiles[e[0]]; nTiles--; });
+  function tileAbandon(t) {   // give the slot back: the camera has left this tile before it arrived
+    if (!t.loading) return;
+    var im = t.im; t.im = null; t.loading = false; inflight--; tileDone(t);
+    if (im) { im.onload = im.onerror = null; try { im.src = ''; } catch (e) { /* ignore */ } }
   }
+  function tileGeo(t) { if (t.ov !== originVer) { var a = tileLL(t.x, t.y, t.z), b = tileLL(t.x + 1, t.y + 1, t.z); t.nw = toLocal(a[0], a[1]); t.se = toLocal(b[0], b[1]); t.ov = originVer; } return t; }
+  var GEO = { x: 0, y: 0, z: 0, ov: -1 };   // reused geometry for a tile that has no entry (drawn from an ancestor)
+  function geoOf(x, y, z) { GEO.x = x; GEO.y = y; GEO.z = z; GEO.ov = -1; return tileGeo(GEO); }
+  // ancestor fallback (lookup only, never a request): the nearest cached coarser tile, z-1 .. z-3; sets ancK to the step
+  var ancK = 0;
+  function tileAncestor(x, y, z) {
+    for (var k = 1; k <= 3 && z - k >= 0; k++) {
+      var a = tiles[(z - k) + '/' + (x >> k) + '/' + (y >> k)];
+      if (a && a.ok) { a.used = frameNo; ancK = k; return a; }
+    }
+    return null;
+  }
+  // tileOrder(fx, fy, R) -> [[x, y], ...] the (2R+1)^2 window round tile coordinate (fx, fy), nearest the centre first.
+  // Cached on (tile, quadrant, R) for the few windows a frame uses, so the steady state allocates nothing.
+  var orderCache = {}, orderN = 0;
+  function tileOrder(fx, fy, R) {
+    var tx = Math.floor(fx), ty = Math.floor(fy), qx = fx - tx < 0.5 ? 0 : 1, qy = fy - ty < 0.5 ? 0 : 1, key = tx + ',' + ty + ',' + qx + qy + ',' + R;
+    if (orderCache[key]) return orderCache[key];
+    var cx0 = tx + 0.25 + qx * 0.5, cy0 = ty + 0.25 + qy * 0.5, out = [];
+    for (var y = ty - R; y <= ty + R; y++) for (var x = tx - R; x <= tx + R; x++) out.push([x, y, (x + 0.5 - cx0) * (x + 0.5 - cx0) + (y + 0.5 - cy0) * (y + 0.5 - cy0)]);
+    out.sort(function (p, q) { return p[2] - q[2] || p[1] - q[1] || p[0] - q[0]; });
+    if (++orderN > 48) { orderCache = {}; orderN = 1; }
+    orderCache[key] = out; return out;
+  }
+  // Survey window (owner addendum 20, RELAY-1806/1900): the imagery sharpens where the pilot is and covers the window round
+  // him. zFine: the zoom under the view, now up to z18 low down (before B06 it stopped at z15 below 450 m: blurred at 92 m).
+  // Phone, 390 px: 50 m -> z18, 100 m -> z17, 300 m -> z16, 320-636 m -> z15 (before: z15 at every height under 636 m).
+  var ZFINE = 18, ZCOVER = 13;
+  function zFine(agl) { agl = Math.max(1, agl); return clamp(15 - Math.round(Math.log(agl / 450) / Math.LN2), agl > 20000 ? 5 : 10, ZFINE); }   // ZOOMOUT: z5 at the top
+  // tileWindow(lat, lon, agl, yaw, pitch[, z, cover]) -> { z, R, fx, fy, list }: the imagery window a camera at that pose
+  // draws, nearest the window centre first. Default: the fine window round the point ahead (the z / ahead / R rule drawSat
+  // always used, with zFine). cover: a 5x5 window at z centred on the camera itself (z13: about 15 km square in GB).
+  function tileWindow(lat, lon, agl, yaw, pitch, zz, cover) {
+    agl = Math.max(1, agl);
+    var z = zz == null ? zFine(agl) : zz, la = lat, lo = lon;
+    if (!cover) {
+      var ahead = clamp(agl / Math.tan(Math.max(0.12, -pitch)), 300, Math.max(30000, agl * 1.5)) * 0.6;
+      la = lat + Math.cos(yaw) * ahead / 111320; lo = lon + Math.sin(yaw) * ahead / (111320 * Math.cos(lat * RAD));
+    }
+    var t = tileXY(la, lo, z), R = cover ? 2 : Wd < 600 ? (z < 15 ? 2 : 1) : 2;
+    return { z: z, R: R, fx: t[0], fy: t[1], list: tileOrder(t[0], t[1], R) };
+  }
+  // the levels drawn under a fine window: a camera-centred cover (z13) below 3 km whenever the fine zoom is 15 or more, and
+  // a middle ring (z15 ahead) when the fine zoom is 17 or more; drawn coarse first, so the near ground is the sharpest
+  function tileLevels(lat, lon, agl, yaw, pitch) {
+    var f = tileWindow(lat, lon, agl, yaw, pitch), out = [f];
+    if (f.z >= 17) out.push(tileWindow(lat, lon, agl, yaw, pitch, 15));
+    if (f.z >= 15 && agl < 3000) out.push(tileWindow(lat, lon, agl, yaw, pitch, ZCOVER, true));
+    return out;   // fine first (request order), drawn in reverse
+  }
+  // arrival prefetch (R4 item 1, K08 "coarse first"): nothing before the user commits to a flight; at its start the 1 to 4
+  // coarser tiles (z-2 for a 3x3 window, z-3 for 5x5) that cover the arrival window, then its 9 or 25 tiles, centre-out,
+  // ahead of the live window's requests.
+  // The coarse ones are drawn by the ancestor fallback at arrival while the fine ones finish. A cancel drops them.
+  function prefetchArrival(e) {
+    if (NO_NET || mode !== 'sat' || !Wd) { pre = null; return; }
+    var w = tileWindow(e.lat, e.lon, e.agl, e.yaw, e.pitch), k = Math.min(w.z, w.R > 1 ? 3 : 2), seen = {}, list = [];
+    w.list.forEach(function (q) { var key = (q[0] >> k) + '/' + (q[1] >> k); if (!seen[key] && list.length < 4) { seen[key] = 1; list.push([q[0] >> k, q[1] >> k, w.z - k]); } });
+    w.list.forEach(function (q) { list.push([q[0], q[1], w.z]); });
+    preId++; pre = { id: preId, z: w.z, coarse: list.length - w.list.length, list: list, i: 0 };
+  }
+  function preDrop() {   // a cancelled flight: give back the slots of arrival tiles still loading
+    if (!pre) return;
+    for (var i = pend.length - 1; i >= 0; i--) if (pend[i].pre === pre.id) tileAbandon(pend[i]);
+    pre = null;
+  }
+  function pumpPrefetch() {
+    if (!pre) return;
+    var L = pre.list, now = performance.now();
+    for (var n = 0; n < L.length; n++) { var t = tiles[L[n][2] + '/' + L[n][0] + '/' + L[n][1]]; if (t) { t.used = frameNo; t.pre = pre.id; } }   // never pruned or abandoned mid-flight
+    while (pre.i < L.length) {
+      var q = tileImg(L[pre.i][0], L[pre.i][1], L[pre.i][2], true);
+      if (!q || !(q.ok || q.loading || now < q.retryAt)) break;   // no free slot: try again next frame
+      q.used = frameNo; q.pre = pre.id; pre.i++;
+    }
+  }
+  function prefetchStats() {
+    if (!pre) return null;
+    var ok = 0, cok = 0; pre.list.forEach(function (q, i) { var t = tiles[q[2] + '/' + q[0] + '/' + q[1]]; if (t && t.ok) { if (i < pre.coarse) cok++; else ok++; } });
+    return { z: pre.z, coarse: pre.coarse, coarseOk: cok, n: pre.list.length - pre.coarse, asked: pre.i, ok: ok };
+  }
+  // abandon (R4 item 1.5): tiles still loading that no level of the view wants any more: finer than every level, or more
+  // than one window from each level they could serve
+  function tileSweep(lv) {
+    for (var i = pend.length - 1; i >= 0; i--) {
+      var t = pend[i], keep = pre && t.pre === pre.id;
+      for (var q = 0; q < lv.length && !keep; q++) {
+        var w = lv[q]; if (t.z > w.z + 1) continue;
+        var sc = Math.pow(2, w.z - t.z), dx = (t.x + 0.5) * sc - w.fx, dy = (t.y + 0.5) * sc - w.fy, lim = 3 * w.R + 1.5 + sc / 2;
+        keep = Math.abs(dx) <= lim && Math.abs(dy) <= lim;
+      }
+      if (!keep) tileAbandon(t);
+    }
+  }
+  function pruneTiles() {   // phone (Wd < 600): at most 140 tiles cached (decoded imagery is ~260 KB a tile), drop 50
+    var cap = Wd < 600 ? 140 : 360, drop = Wd < 600 ? 50 : 120;
+    if (nTiles < cap) return;
+    // survey windows (addendum 20): the cover tiles (z13 and coarser, 25 a window) count as 600 frames younger, so a window
+    // visited again shows at once from memory while its finer tiles come back (from the browser's cache when it kept them)
+    Object.keys(tiles).map(function (k) { return [k, tiles[k].used + (tiles[k].z <= ZCOVER ? 600 : 0)]; }).sort(function (a, b) { return a[1] - b[1]; }).slice(0, drop)
+      .forEach(function (e) { var t = tiles[e[0]]; if (t.used === frameNo) return; tileAbandon(t); delete tiles[e[0]]; nTiles--; });
+  }
+  // the signal came back (online) or the tab is visible again: forget every wait and pause, ask again now
+  function healTiles() {
+    satFails = 0; demFails = 0; satFailAt = 0; demFailAt = 0;
+    Object.keys(tiles).forEach(function (k) { var t = tiles[k]; if (t.err) { t.tries = 0; t.retryAt = 0; } });
+    Object.keys(dems).forEach(function (k) { var d = dems[k]; if (d.err && d.retryAt !== Infinity) { d.tries = 0; d.retryAt = 0; } });
+    credits(); tileWake();
+  }
+  W.addEventListener('online', healTiles);
+  D.addEventListener('visibilitychange', function () { if (D.visibilityState === 'visible') healTiles(); });
 
   // ---- camera projection
   var Wd = 0, Ht = 0, F = 0, Fbase = 0, basis = null;
@@ -265,7 +414,7 @@
   }
 
   // ---- flights (W01-S04, S06): flyTo(lat, lon, opts) -> Promise; long hops use the FAST arc
-  function cancelFlight(why) { if (!flight) return; var f = flight; flight = null; imgPause = false; f.reject(why || 'cancelled'); }
+  function cancelFlight(why) { if (!flight) return; var f = flight; flight = null; imgPause = false; preDrop(); f.reject(why || 'cancelled'); }
   function placeCam(lat, lon, z, yaw, pitch) { var q = toLocal(lat, lon); cam.x = q[0]; cam.y = q[1]; cam.z = z; cam.yaw = yaw; cam.pitch = pitch; }
   function arrive(info) {
     if (info.source === 'place') setHash({ place: idx, at: null });
@@ -326,6 +475,7 @@
   }
   function flyStep(rdt) {
     var f = flight, a = f.from, e = f.end, px = cam.x, py = cam.y;
+    if (!f.pre) { f.pre = 1; prefetchArrival(e); }   // committed: the arrival tiles (coarse first) fill the slots the live window leaves free and load alone in the cruise
     f.el += rdt; var u = Math.min(1, f.el / f.s), k = ease(u);
     if (!demPause) e.z = Math.max(e.z, groundLL(e.tlat, e.tlon) + e.agl);
     var la = a.lat + (e.lat - a.lat) * k, lo = a.lon + (e.lon - a.lon) * k, z = a.z + (e.z - a.z) * k, yaw, pitch;
@@ -345,7 +495,7 @@
     }
     placeCam(la, lo, z, yaw, pitch);
     cam.speed = rdt > 0 ? Math.hypot(cam.x - px, cam.y - py) / rdt : 0;
-    if (u >= 1) { flight = null; imgPause = false; cam.speed = 0; arrive(f.info); f.resolve(f.info); }
+    if (u >= 1) { flight = null; imgPause = false; pre = null; cam.speed = 0; arrive(f.info); f.resolve(f.info); }
   }
   function flyToPlace(i, instant, first) {
     if (!DATA || !DATA.places.length) { var r = Promise.reject(new Error('no places')); r.catch(noop); return r; }
@@ -418,7 +568,7 @@
   function hud() {
     var c = view.cam, deg = c.hdg, n = nearest();
     $('h-hdg').textContent = String(Math.round(deg) % 360).padStart(3, '0') + '° ' + HDG[Math.round(deg / 45) % 8];
-    var gk = demOK || !!gsrc;   // same test ground() uses: without terrain the ground is unknown, never zero
+    var gk = (demOK || !!gsrc) && groundKnownLL(c.lat, c.lon);   // without terrain here the ground is unknown, never zero (R5: a failed or loading tile too)
     $('h-alt-t').textContent = gk ? 'AGL' : 'ALT';
     $('h-alt').textContent = gk ? fmtH(c.agl) : '~' + fmtH(cam.z);
     $('h-alt').title = gk ? 'Height above ground' : 'Terrain not loaded: height above sea level, ground unknown';
@@ -834,17 +984,6 @@
     Fbase = Math.max(Wd, Ht) * 0.62; F = Fbase * fovK;
     layoutSlots(); PILOT.emit('resize', { w: Wd, h: Ht });
   }
-  function drawTri(im, s0, s1, s2, u0, u1, u2) {   // affine-map image triangle (u) onto screen triangle (s)
-    var den = u0[0] * (u1[1] - u2[1]) + u1[0] * (u2[1] - u0[1]) + u2[0] * (u0[1] - u1[1]); if (!den) return;
-    var a = (s0[0] * (u1[1] - u2[1]) + s1[0] * (u2[1] - u0[1]) + s2[0] * (u0[1] - u1[1])) / den,
-        b = (s0[1] * (u1[1] - u2[1]) + s1[1] * (u2[1] - u0[1]) + s2[1] * (u0[1] - u1[1])) / den,
-        c = (s0[0] * (u2[0] - u1[0]) + s1[0] * (u0[0] - u2[0]) + s2[0] * (u1[0] - u0[0])) / den,
-        d = (s0[1] * (u2[0] - u1[0]) + s1[1] * (u0[0] - u2[0]) + s2[1] * (u1[0] - u0[0])) / den,
-        e = (s0[0] * (u1[0] * u2[1] - u2[0] * u1[1]) + s1[0] * (u2[0] * u0[1] - u0[0] * u2[1]) + s2[0] * (u0[0] * u1[1] - u1[0] * u0[1])) / den,
-        f = (s0[1] * (u1[0] * u2[1] - u2[0] * u1[1]) + s1[1] * (u2[0] * u0[1] - u0[0] * u2[1]) + s2[1] * (u0[0] * u1[1] - u1[0] * u0[1])) / den;
-    cx.save(); cx.beginPath(); cx.moveTo(s0[0], s0[1]); cx.lineTo(s1[0], s1[1]); cx.lineTo(s2[0], s2[1]); cx.closePath(); cx.clip();
-    var dpr = cv.width / Wd; cx.setTransform(a * dpr, b * dpr, c * dpr, d * dpr, e * dpr, f * dpr); cx.drawImage(im, 0, 0); cx.restore();
-  }
   function drawSky() {
     var hy = Ht / 2 + Math.tan(cam.pitch) * F;   // flat horizon: looking down (pitch < 0) puts it above the centre, as cam3/scr project it
     var sky = cx.createLinearGradient(0, 0, 0, Math.max(1, hy)); sky.addColorStop(0, '#000'); sky.addColorStop(1, '#06202a');
@@ -867,32 +1006,87 @@
   var lastMissing = 1, lit = null;   // lit: extent of the imagery drawn this frame (local metres), for PILOT.litExtent
   // PILOT.litExtent() -> { x0, y0, x1, y1, rects: [[x0, y0, x1, y1], ...] } of this frame's drawn imagery tiles, or null
   PILOT.litExtent = function () { return lit && lit.f === frameNo ? { x0: lit.x0, y0: lit.y0, x1: lit.x1, y1: lit.y1, rects: lit.rects.map(function (r) { return r.slice(); }) } : null; };
+  // drawSat (B06, R4 item 2): per tile the (N+1)^2 vertex grid is projected once into reused typed arrays; tiles and quads
+  // whose screen box is off the canvas are skipped (their rects still go to PILOT.litExtent); far tiles that are small on
+  // screen and not foreshortened use a coarser mesh (N 1 or 2). gstat counts the last frame for PILOT.debug().ground.
+  var VX = new Float32Array(64), VY = new Float32Array(64), VZ = new Float32Array(64);
+  var gstat = { tiles: 0, drawn: 0, anc: 0, culled: 0, quads: 0, tris: 0, missing: 0, z: 0 };
+  function projV(X, Y, Z, o) {
+    var dx = X - cam.x, dy = Y - cam.y, dz = Z - cam.z, b = basis;
+    var x = dx * b.r[0] + dy * b.r[1], y = dx * b.up[0] + dy * b.up[1] + dz * b.up[2], d = dx * b.fw[0] + dy * b.fw[1] + dz * b.fw[2];
+    VZ[o] = d; if (d > 0) { VX[o] = Wd / 2 + x * F / d; VY[o] = Ht / 2 - y * F / d; }
+  }
+  function drawTriV(im, dpr, i0, i1, i2, u0, v0, u1, v1, u2, v2) {   // drawTri on vertex indices, no arrays
+    var den = u0 * (v1 - v2) + u1 * (v2 - v0) + u2 * (v0 - v1); if (!den) return;
+    var x0 = VX[i0], y0 = VY[i0], x1 = VX[i1], y1 = VY[i1], x2 = VX[i2], y2 = VY[i2];
+    var a = (x0 * (v1 - v2) + x1 * (v2 - v0) + x2 * (v0 - v1)) / den, b = (y0 * (v1 - v2) + y1 * (v2 - v0) + y2 * (v0 - v1)) / den,
+        c = (x0 * (u2 - u1) + x1 * (u0 - u2) + x2 * (u1 - u0)) / den, d = (y0 * (u2 - u1) + y1 * (u0 - u2) + y2 * (u1 - u0)) / den,
+        e = (x0 * (u1 * v2 - u2 * v1) + x1 * (u2 * v0 - u0 * v2) + x2 * (u0 * v1 - u1 * v0)) / den,
+        f = (y0 * (u1 * v2 - u2 * v1) + y1 * (u2 * v0 - u0 * v2) + y2 * (u0 * v1 - u1 * v0)) / den;
+    cx.save(); cx.beginPath(); cx.moveTo(x0, y0); cx.lineTo(x1, y1); cx.lineTo(x2, y2); cx.closePath(); cx.clip();   // a clip is undone only by restore
+    cx.setTransform(a * dpr, b * dpr, c * dpr, d * dpr, e * dpr, f * dpr); cx.drawImage(im, 0, 0); cx.restore(); gstat.tris++;
+  }
+  function drawLevel(w, got, fine, L, flat, NM, dpr) {   // one zoom level's tiles (requested already), returns how many were missing
+    var list = w.list, z = w.z, st = gstat, missing = 0, near = NEAR * 4, mg = 2;
+    for (var n = 0; n < list.length; n++) {
+      var x = list[n][0], y = list[n][1], tl = got[n], im, k = 0, G;
+      if (tl && tl.ok) { im = tl.im; G = tileGeo(tl); }
+      else { missing++; var an = tileAncestor(x, y, z); if (!an) continue; im = an.im; k = ancK; G = geoOf(x, y, z); st.anc++; }   // R4: never bare wire where a coarser tile is cached
+      var nx = G.nw[0], ny = G.nw[1], w0 = G.se[0] - nx, h0 = G.se[1] - ny;
+      var rx0 = Math.min(nx, G.se[0]), ry0 = Math.min(ny, G.se[1]), rx1 = Math.max(nx, G.se[0]), ry1 = Math.max(ny, G.se[1]);
+      L.rects.push([rx0, ry0, rx1, ry1]); L.x0 = Math.min(L.x0, rx0); L.y0 = Math.min(L.y0, ry0); L.x1 = Math.max(L.x1, rx1); L.y1 = Math.max(L.y1, ry1);   // before the cull (WP18 reads it)
+      // corners first: cull the whole tile when its screen box is off the canvas, and pick the mesh from its size on screen
+      var N = NM, behind = false, bx0 = 1e9, by0 = 1e9, bx1 = -1e9, by1 = -1e9, dmin = 1e12, dmax = 0;
+      for (var c = 0; c < 4; c++) {
+        var qx = c & 1, qy = c >> 1, X = nx + w0 * qx, Y = ny + h0 * qy;
+        projV(X, Y, flat ? 0 : ground(X, Y), c);
+        if (VZ[c] < near) { behind = true; break; }
+        bx0 = Math.min(bx0, VX[c]); bx1 = Math.max(bx1, VX[c]); by0 = Math.min(by0, VY[c]); by1 = Math.max(by1, VY[c]); dmin = Math.min(dmin, VZ[c]); dmax = Math.max(dmax, VZ[c]);
+      }
+      if (!behind) {
+        var mgy = flat ? mg : mg + (by1 - by0) * 0.25;   // relief inside the tile can rise into view above its corners
+        if (bx1 < -mg || bx0 > Wd + mg || by1 < -mg || by0 > Ht + mgy) { if (fine) st.culled++; continue; }
+        var span = Math.max(bx1 - bx0, by1 - by0), even = dmax / dmin < 1.3;
+        if (even && span < 96) N = 1; else if (even && span < 220) N = Math.min(2, NM);
+      }
+      var M = N + 1, s = 256 / (1 << k), ox = (x - ((x >> k) << k)) * s, oy = (y - ((y >> k) << k)) * s;
+      for (var j = 0; j <= N; j++) for (var i = 0; i <= N; i++) { var X2 = nx + w0 * i / N, Y2 = ny + h0 * j / N; projV(X2, Y2, flat ? 0 : ground(X2, Y2), j * M + i); }
+      var drew = false;
+      for (j = 0; j < N; j++) for (i = 0; i < N; i++) {
+        var o0 = j * M + i, o1 = o0 + 1, o3 = o0 + M, o2 = o3 + 1;
+        if (VZ[o0] < near || VZ[o1] < near || VZ[o2] < near || VZ[o3] < near) continue;
+        if (Math.max(VX[o0], VX[o1], VX[o2], VX[o3]) < -mg || Math.min(VX[o0], VX[o1], VX[o2], VX[o3]) > Wd + mg ||
+            Math.max(VY[o0], VY[o1], VY[o2], VY[o3]) < -mg || Math.min(VY[o0], VY[o1], VY[o2], VY[o3]) > Ht + mg) continue;
+        var ua = ox + s * i / N, ub = ox + s * (i + 1) / N, va = oy + s * j / N, vb = oy + s * (j + 1) / N;
+        drawTriV(im, dpr, o0, o1, o2, ua, va, ub, va, ub, vb); drawTriV(im, dpr, o0, o2, o3, ua, va, ub, vb, ua, vb);
+        st.quads++; drew = true;
+      }
+      if (fine) { if (drew) st.drawn++; else st.culled++; }
+    }
+    return missing;
+  }
+  var levelGot = [[], [], []];
   function drawSat(g, v) {
     lit = null;
     if (NO_NET || lastMissing || !satOK) drawGrid(g, v);
     if (NO_NET) return;
-    var agl = Math.max(1, v.cam.agl), missing = 0, L = { f: frameNo, x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity, rects: [] };
-    var z = clamp(15 - Math.round(Math.log(Math.max(1, agl / 450)) / Math.LN2), agl > 20000 ? 5 : 10, 15);   // ZOOMOUT: z5 at the top
-    var ahead = clamp(agl / Math.tan(Math.max(0.12, -cam.pitch)), 300, Math.max(30000, agl * 1.5)) * 0.6;
-    var ll = toLL(cam.x + Math.sin(cam.yaw) * ahead, cam.y + Math.cos(cam.yaw) * ahead), t = tileXY(ll[0], ll[1], z), tx = Math.floor(t[0]), ty = Math.floor(t[1]);
-    var flat = agl > 3000, R = Wd < 600 ? (z < 15 ? 2 : 1) : 2, N = flat ? 3 : Wd < 600 ? 4 : 6;
-    var hz = function (X, Y) { return flat ? 0 : ground(X, Y); };
-    for (var y = ty - R; y <= ty + R; y++) for (var x = tx - R; x <= tx + R; x++) {
-      var tl = tileImg(x, y, z); if (!tl.ok) { missing++; continue; }
-      tileGeo(tl); tl.used = frameNo;
-      var w = tl.se[0] - tl.nw[0], h = tl.se[1] - tl.nw[1], rx0 = Math.min(tl.nw[0], tl.se[0]), ry0 = Math.min(tl.nw[1], tl.se[1]), rx1 = Math.max(tl.nw[0], tl.se[0]), ry1 = Math.max(tl.nw[1], tl.se[1]);
-      L.rects.push([rx0, ry0, rx1, ry1]); L.x0 = Math.min(L.x0, rx0); L.y0 = Math.min(L.y0, ry0); L.x1 = Math.max(L.x1, rx1); L.y1 = Math.max(L.y1, ry1);
-      for (var j = 0; j < N; j++) for (var i = 0; i < N; i++) {
-        var c = [], u = [], ok = true;
-        for (var m = 0; m < 4; m++) {
-          var qx = i + (m === 1 || m === 2 ? 1 : 0), qy = j + (m >= 2 ? 1 : 0), X = tl.nw[0] + w * qx / N, Y = tl.nw[1] + h * qy / N, cc = cam3(X, Y, hz(X, Y));
-          if (cc[2] < NEAR * 4) { ok = false; break; } c.push(scr(cc)); u.push([256 * qx / N, 256 * qy / N]);
-        }
-        if (!ok) continue;
-        drawTri(tl.im, c[0], c[1], c[2], u[0], u[1], u[2]); drawTri(tl.im, c[0], c[2], c[3], u[0], u[2], u[3]);
-      }
+    var agl = Math.max(1, v.cam.agl), L = { f: frameNo, x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity, rects: [] };
+    var cl = toLL(cam.x, cam.y), lv = tileLevels(cl[0], cl[1], agl, cam.yaw, cam.pitch), w = lv[0];
+    var flat = agl > 3000, NM = flat ? 3 : Wd < 600 ? 4 : 6, dpr = cv.width / Wd, missing = 0;
+    var st = gstat; st.tiles = w.list.length; st.drawn = st.anc = st.culled = st.quads = st.tris = 0; st.z = w.z; st.levels = lv.length;
+    // request where the pilot is first (fine, then middle, then cover), then paint coarse to fine. In a committed flight the
+    // arrival tiles go first (K08) and the passing ring and cover are drawn only from what is cached.
+    if (flight) pumpPrefetch();
+    for (var q = 0; q < lv.length; q++) {
+      var got = levelGot[q], li = lv[q].list, zq = lv[q].z, ask = q === 0 || !flight; got.length = li.length;
+      for (var n = 0; n < li.length; n++) { var tl = got[n] = ask ? tileImg(li[n][0], li[n][1], zq) : tiles[zq + '/' + li[n][0] + '/' + li[n][1]] || null; if (tl) tl.used = frameNo; }
     }
-    lastMissing = missing; lit = L.rects.length ? L : null; pruneTiles();
+    for (q = lv.length - 1; q >= 0; q--) { var m = drawLevel(lv[q], levelGot[q], q === 0, L, flat, NM, dpr); if (q === 0) missing = m; }
+    st.missing = missing;
+    lastMissing = missing; lit = L.rects.length ? L : null;
+    if (!flight) pumpPrefetch();
+    if (frameNo % 15 === 0) tileSweep(lv);
+    pruneTiles();
   }
   modes.sat = { title: 'Satellite', ground: drawSat };
   modes.grid = { title: 'Grid', credit: CREDIT.off.replace('Imagery offline: ', 'Ground: '), ground: drawGrid };
@@ -1102,6 +1296,7 @@
     if (raw > 0) fps = fps * 0.95 + (1 / raw) * 0.05;
     var dt = Math.min(0.05, raw) * timeScale, agl0 = cam.z - ground(cam.x, cam.y);
     demPause = agl0 > 3000 || imgPause;
+    if (!demOK && frameNo % 30 === 0) { var dl = toLL(cam.x, cam.y); demAt(dl[0], dl[1]); }   // R5: no terrain yet: keep asking under the camera (retry times and pause apply)
     if (flight) flyStep(raw * timeScale);
     else {
       if (steerFn) steerStep(dt);
@@ -1378,7 +1573,23 @@
     return { fps: Math.round(fps), layers: layers.map(function (l) { return { id: l.id, ms: Math.round((l._ms || 0) * 1000) / 1000, visible: l.visible !== false }; }),
              origin: [lat0, lon0], fast: fast, mode: mode, streaks: streaks, tiles: nTiles, imgPause: imgPause, demPause: demPause,
              flight: flight ? { arc: flight.arc, u: Math.min(1, flight.el / flight.s), s: flight.s } : null, ready: isReady,
-             lod: view ? view.lod : null, zoomT: zoomT, hiK: hiK };
+             lod: view ? view.lod : null, zoomT: zoomT, hiK: hiK, ground: groundDebug() };
+  };
+  // B06: the satellite ground's last frame and cache, for tests and the budget (counts, never timings)
+  function groundDebug() {
+    var ok = 0, loading = 0, failed = 0;
+    Object.keys(tiles).forEach(function (k) { var t = tiles[k]; if (t.ok) ok++; else if (t.loading) loading++; else if (t.err) failed++; });
+    return { tiles: gstat.tiles, drawn: gstat.drawn, ancestor: gstat.anc, culled: gstat.culled, quads: gstat.quads, drawImage: gstat.tris, missing: gstat.missing, z: gstat.z, levels: gstat.levels || 1,
+             cache: { n: nTiles, ok: ok, loading: loading, failed: failed, cap: Wd < 600 ? 140 : 360 }, inflight: inflight,
+             sat: { ok: satOK, fails: satFails, paused: !satOK && satFails >= 8 }, dem: { ok: demOK, fails: demFails, paused: !demOK && demFails >= 3 },
+             arrival: prefetchStats() };
+  }
+  PILOT.tiles = {   // read-only helpers (tests, budget): the window a pose draws, the state of one tile, heal now
+    window: function (lat, lon, agl, yaw, pitch) { var w = tileWindow(+lat, +lon, +agl, +yaw || 0, pitch == null ? cam.pitch : +pitch); return { z: w.z, R: w.R, list: w.list.map(function (q) { return [q[0], q[1]]; }) }; },
+    state: function (z, x, y) { var t = tiles[z + '/' + x + '/' + y]; return !t ? 'none' : t.ok ? 'ok' : t.loading ? 'loading' : t.err ? 'failed' : 'none'; },
+    zoom: function (agl) { return zFine(+agl); },   // the fine imagery zoom at a height above ground
+    arrival: function () { return pre ? pre.list.map(function (q) { return q[2] + '/' + q[0] + '/' + q[1]; }) : []; },   // this flight's prefetch, coarse first
+    heal: function () { healTiles(); }
   };
 
   // ---- start: #at=lat,lon[,alt] or the place for ?file=ID, #sec=N&block=B, #place=I
