@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import importlib.util
 import json
 import os
 import re
@@ -40,7 +41,7 @@ PILOT_FILES = (('pilot.css', 'pilot/pilot.css'), ('pilot.js', 'pilot/pilot.js'),
 PILOT_PAGE = ('pilot.html', 'pilot/index.html')
 # Pilot-200 modules (W10 CAPSTAN-41): every theme/pilot-<name>.js / .css is copied to pilot/ and tagged into the page
 # at the markers below, in contract order (CONTRACT.md section 1: plain tags, no defer). Absent modules get no tag.
-PILOT_MODULE_ORDER = ('budget', 'sheet', 'estate', 'goto', 'modes', 'ukpn', 'grid', 'graph', 'lines3d', 'repd', 'vicinity', 'lightning', 'nav', 'lidar', 'horizon', 'dark', 'darkfx', 'highway', 'view', 'ticker', 'subfind', 'stick', 'opening', 'zoomout', 'inspect', 'hyperjump', 'legible')   # legible last: the token/type/focus layer (UI2 LEGIBILITY)
+PILOT_MODULE_ORDER = ('budget', 'need', 'sheet', 'estate', 'goto', 'modes', 'ukpn', 'grid', 'graph', 'lines3d', 'repd', 'vicinity', 'lightning', 'nav', 'lidar', 'horizon', 'dark', 'darkfx', 'highway', 'view', 'ticker', 'subfind', 'stick', 'opening', 'zoomout', 'inspect', 'hyperjump', 'legible')   # legible last: the token/type/focus layer (UI2 LEGIBILITY)
 PILOT_MODULE_RE = re.compile(r'^pilot-([a-z0-9]+)\.(js|css)$')
 PILOT_CSS_MARK, PILOT_JS_MARK = '<!--pilot-module-css-->', '<!--pilot-module-js-->'
 DRONE_ALIAS = ('drone/index.html', '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Drone View</title>'
@@ -48,8 +49,28 @@ DRONE_ALIAS = ('drone/index.html', '<!DOCTYPE html><html lang="en"><head><meta c
                '<body><p><a href="../pilot/index.html">Open Drone View</a></p><script>location.replace("../pilot/index.html"+location.search+location.hash)</script></body></html>')
 
 
+# What a phone downloads (B14, INDEX 52): Drone View's scripts, style sheets and page are written without their comments
+# (pilot_strip.py: a tokenizer; licence notices and files with code vendored verbatim are kept byte for byte). The
+# repository keeps every file as written. Without pilot_strip.py beside this file the copies are byte for byte, as before.
+def _strip():
+    if not hasattr(_strip, 'mod'):
+        f = HERE / 'pilot_strip.py'
+        _strip.mod = None
+        if f.is_file():
+            spec = importlib.util.spec_from_file_location('pilot_strip', f)
+            m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+            _strip.mod = m
+    return _strip.mod
+
+
+def served_bytes(path: Path) -> bytes:
+    """The bytes written to the site for this theme file."""
+    m = _strip()
+    return m.served(path, path.parent) if m and path.name.startswith('pilot') and path.suffix in ('.js', '.css', '.html') else path.read_bytes()
+
+
 def _ver(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()[:10]
+    return hashlib.sha256(served_bytes(path)).hexdigest()[:10]
 
 
 def copy_assets(site: Path, ide: bool = True) -> dict[str, str]:
@@ -79,12 +100,31 @@ def pilot_modules(here: Path = HERE) -> list[tuple[str, str]]:
     return [(n, e) for n in names for e in ('css', 'js') if e in found[n]]
 
 
+LAZY_TAG_RE = re.compile(r'<meta name="pilot-lazy" content="pilot-[a-z0-9]+\.js[^"]*"[^>]*>')
+LAZY_RE = re.compile(r'<meta name="pilot-lazy" content="pilot-([a-z0-9]+)\.js')
+
+
+def lazy_modules(page: str) -> set[str]:
+    """Modules the page loads when first needed (pilot-need.js), not at first paint."""
+    return set(LAZY_RE.findall(page))
+
+
 def pilot_module_html(page: str, here: Path = HERE) -> str:
     """Cache-bust the module tags written literally in pilot.html (so Explore Code's build sees the edges), drop a
     tag whose file is missing, and add after the markers only modules found on disk but not tagged. Also versions
-    pilot.css / pilot.js."""
+    pilot.css / pilot.js. A module named in a <meta name="pilot-lazy"> (B14) gets no tag: pilot-need.js fetches it when
+    it is first needed; its meta gets data-js / data-css with the same ?v= keys (a meta whose file is missing is dropped)."""
     mods = pilot_modules(here)
-    have = {(n, e) for n, e in mods}
+    lazy = lazy_modules(page)
+    have = {(n, e) for n, e in mods if n not in lazy}
+
+    def lazy_meta(m):
+        n = LAZY_RE.match(m.group(0)).group(1)
+        if not (here / f'pilot-{n}.js').is_file():
+            return ''
+        css = f' data-css="pilot-{n}.css?v={_ver(here / f"pilot-{n}.css")}"' if (here / f'pilot-{n}.css').is_file() else ''
+        return m.group(0)[:-1].rstrip('/').rstrip() + f' data-js="pilot-{n}.js?v={_ver(here / f"pilot-{n}.js")}"{css}>'
+    page = LAZY_TAG_RE.sub(lazy_meta, page)
     tag_re = re.compile(r'<link rel="stylesheet" href="pilot-([a-z0-9]+)\.css">|<script src="pilot-([a-z0-9]+)\.js"></script>\n?')
     tagged = set()
 
@@ -97,8 +137,8 @@ def pilot_module_html(page: str, here: Path = HERE) -> str:
         return (f'<link rel="stylesheet" href="pilot-{n}.css?v={v}">' if e == 'css'
                 else f'<script src="pilot-{n}.js?v={v}"></script>' + ('\n' if m.group(0).endswith('\n') else ''))
     page = tag_re.sub(bust, page)
-    css = ''.join(f'<link rel="stylesheet" href="pilot-{n}.css?v={_ver(here / f"pilot-{n}.css")}">' for n, e in mods if e == 'css' and (n, e) not in tagged)
-    js = ''.join(f'<script src="pilot-{n}.js?v={_ver(here / f"pilot-{n}.js")}"></script>' for n, e in mods if e == 'js' and (n, e) not in tagged)
+    css = ''.join(f'<link rel="stylesheet" href="pilot-{n}.css?v={_ver(here / f"pilot-{n}.css")}">' for n, e in mods if e == 'css' and (n, e) in have and (n, e) not in tagged)
+    js = ''.join(f'<script src="pilot-{n}.js?v={_ver(here / f"pilot-{n}.js")}"></script>' for n, e in mods if e == 'js' and (n, e) in have and (n, e) not in tagged)
     if css:
         page = page.replace(PILOT_CSS_MARK, PILOT_CSS_MARK + css, 1)
     if js:
@@ -147,12 +187,16 @@ def sync_pilot(site: Path, vers: dict[str, str]) -> None:
         if src.is_file():
             dst = site / dst_rel
             dst.parent.mkdir(parents=True, exist_ok=True)
-            if not dst.exists() or dst.read_bytes() != src.read_bytes():
-                shutil.copyfile(src, dst)
+            body = served_bytes(src)
+            if not dst.exists() or dst.read_bytes() != body:
+                dst.write_bytes(body)
     dst = site / PILOT_PAGE[1]
     dst.parent.mkdir(parents=True, exist_ok=True)
     build = pilot_build()
-    new = stamp_build(inject_html(pilot_module_html(src_page.read_text(encoding='utf-8'), HERE), page_tags(PILOT_PAGE[1], '../', vers)), build)
+    page = src_page.read_text(encoding='utf-8')
+    if _strip():
+        page = _strip().strip_html(page)
+    new = stamp_build(inject_html(pilot_module_html(page, HERE), page_tags(PILOT_PAGE[1], '../', vers)), build)
     if not dst.exists() or dst.read_text(encoding='utf-8') != new:
         dst.write_text(new, encoding='utf-8')
     bj = dst.parent / 'build.json'

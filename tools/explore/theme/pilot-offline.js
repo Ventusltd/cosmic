@@ -90,6 +90,7 @@
     Array.prototype.forEach.call(D.querySelectorAll('script[src], link[rel~="stylesheet"][href], link[rel="manifest"][href], link[rel~="icon"][href], link[rel="apple-touch-icon"][href]'), function (el) {
       var u = abs(el.getAttribute('src') || el.getAttribute('href')); if (u && sameOrigin(u)) out.push(u);
     });
+    if (P.need && P.need.urls) P.need.urls().forEach(function (u) { out.push(abs(u)); });   // B14: modules fetched when first needed
     out.push(abs('sw.js'));
     return out.filter(function (u) { if (!u || seen[u]) return false; seen[u] = 1; return true; });
   }

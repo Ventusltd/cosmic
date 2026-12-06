@@ -55,6 +55,10 @@ def _inject():
     return mod
 
 
+def _lazy(html: str) -> set[str]:
+    return set(re.findall(r'<meta name="pilot-lazy" content="pilot-([a-z0-9]+)\.js', html))
+
+
 def _strip_comments(js: str) -> str:
     return re.sub(r'/\*.*?\*/', '', js, flags=re.S)
 
@@ -74,7 +78,11 @@ def test_source_page_tags_each_module_literally_once_in_order():
     """Literal tags give Explore Code's build the pilot.html -> module edges (SPLICE-73 M1)."""
     inj = _inject()
     html = PILOT_HTML.read_text()
+    lazy = _lazy(html)
     for p in MODULES:
+        if p.stem[6:] in lazy:   # loaded when first needed (B14): named once in a pilot-lazy meta, never tagged
+            assert html.count(f'<meta name="pilot-lazy" content="{p.stem}.js') == 1 and f'"{p.name}"' not in html, p.name
+            continue
         pat = rf'<script src="{p.name}"></script>' if p.suffix == '.js' else rf'<link rel="stylesheet" href="{p.name}">'
         assert html.count(pat) == 1, f'{p.name} must be tagged exactly once in pilot.html'
     for ext in ('css', 'js'):
@@ -90,13 +98,18 @@ def test_inject_tags_every_shipped_module_in_order_and_is_idempotent():
     rank = {n: i for i, n in enumerate(inj.PILOT_MODULE_ORDER)}
     assert names == sorted(names, key=lambda n: (rank.get(n, 99), n))
     assert {p.stem[6:] for p in MOD_JS} == set(names)
+    lazy = _lazy(PILOT_HTML.read_text())
     page = inj.pilot_module_html(PILOT_HTML.read_text(), HERE)
+    for n in lazy:   # B14: no tag; the meta carries the versioned file pilot-need.js fetches
+        assert f'src="pilot-{n}.js' not in page and re.search(rf'<meta name="pilot-lazy" content="pilot-{n}\.js[^"]*" data-js="pilot-{n}\.js\?v=[0-9a-f]{{10}}"', page), n
+    names = [n for n in names if n not in lazy]
     for n in names:
         assert re.search(rf'<script src="pilot-{n}\.js\?v=[0-9a-f]{{10}}"></script>', page), n
     pos = [page.index(f'src="pilot-{n}.js') for n in names]
     assert pos == sorted(pos) and all(p > page.index('src="pilot.js') for p in pos)
     for p in MOD_CSS:
-        assert f'href="{p.name}?v=' in page
+        if p.stem[6:] not in lazy:
+            assert f'href="{p.name}?v=' in page
     assert 'src="pilot.js?v=' in page and 'href="pilot.css?v=' in page
 
 
@@ -115,8 +128,8 @@ def test_sync_pilot_copies_modules(tmp_path):
     site = tmp_path / 'site'; site.mkdir()
     vers = inj.copy_assets(site)
     inj.sync_pilot(site, vers)
-    for p in MODULES:
-        assert (site / 'pilot' / p.name).read_bytes() == p.read_bytes()
+    for p in MODULES:   # B14: the served copy is the source without its comments (pilot_strip.py), never another program
+        assert (site / 'pilot' / p.name).read_bytes() == inj.served_bytes(p)
     first = (site / 'pilot' / 'index.html').read_text()
     inj.sync_pilot(site, vers)
     assert (site / 'pilot' / 'index.html').read_text() == first
@@ -186,15 +199,46 @@ def test_imagery_and_data_hosts_carry_attribution():
             assert re.search(r'credit\s*:', js), f'{p.name}: data layers must set credit (as GridAtlas gives it)'
 
 
+def first_load(theme: Path = HERE) -> dict:
+    """What a phone downloads before the first picture (B14, INDEX 52), measured on the site inject.py writes: the page
+    pilot/index.html, then every style sheet and script it names, in the bytes served (pilot.css, pilot.js,
+    gridnav-core.js, each tagged pilot-*.css / .js, and any other tag inject.py puts in the page). Not counted: modules named in a pilot-lazy meta (pilot-need.js fetches them when first needed; listed under
+    'lazy'), data files (places.json and the GridAtlas files), the manifest and the icons.
+    Before B14 the test summed the source files theme/pilot*.js, .css, .html as they are in the repository, every one
+    of them, whether the page loaded it or not, and left out gridnav-core.js (and, until 62cdb35, play.css / play.js)."""
+    spec = importlib.util.spec_from_file_location('inject_first_load', theme / 'inject.py')
+    inj = importlib.util.module_from_spec(spec); spec.loader.exec_module(inj)
+    tmp = Path(tempfile.mkdtemp(prefix='pilot-first-load-'))
+    try:
+        vers = inj.copy_assets(tmp); inj.sync_pilot(tmp, vers)
+        page = tmp / 'pilot' / 'index.html'
+        html = page.read_text(encoding='utf-8')
+        files = {'pilot/index.html': page.stat().st_size}
+        for u in re.findall(r'<script\b[^>]*\bsrc="([^"]+)"|<link rel="stylesheet" href="([^"]+)"', html):
+            rel = (u[0] or u[1]).split('?')[0]
+            f = (page.parent / rel).resolve()
+            files[f.relative_to(tmp.resolve()).as_posix()] = f.stat().st_size
+        lazy = {}
+        for js, css in re.findall(r'<meta name="pilot-lazy"[^>]*?data-js="([^"?]+)[^"]*"(?:\s+data-css="([^"?]+)[^"]*")?', html):
+            for rel in (js, css):
+                if rel:
+                    lazy['pilot/' + rel] = (page.parent / rel).stat().st_size
+        source = sum(p.stat().st_size for p in theme.iterdir() if p.name.startswith('pilot') and p.suffix in ('.js', '.css', '.html'))
+        return {'total': sum(files.values()), 'files': files, 'lazy': lazy, 'source_total': source}
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 def test_photon_rule_file_sizes():
     for p in HERE.iterdir():
         if p.name.startswith('pilot') and p.is_file():
             if p.name == 'pilot-places.json':   # code places index (pilot.py), pre-existing; capped separately
                 assert p.stat().st_size <= 600_000; continue
             assert p.stat().st_size <= MAX_FILE_BYTES, f'{p.name} is {p.stat().st_size} bytes; stream big data from GridAtlas'
-    total = sum(p.stat().st_size for p in HERE.iterdir() if p.name.startswith('pilot') and p.suffix in ('.js', '.css', '.html'))
-    # temporary, owner addendum 37 (132 kV now); B14 restores 1,200,000 in train 5
-    assert total <= 1_250_000, f'first-load code budget exceeded: {total}'
+    fl = first_load()
+    total = fl['total']
+    print(f"first load {total} bytes in {len(fl['files'])} files; loaded when needed {sum(fl['lazy'].values())}; sources {fl['source_total']}")
+    assert total <= 1_200_000, f'first-load code budget exceeded: {total} (the files: {sorted(fl["files"].items(), key=lambda x: -x[1])[:8]})'
 
 
 def test_no_religious_terms():
