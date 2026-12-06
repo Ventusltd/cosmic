@@ -70,7 +70,7 @@ def test_honesty_captions_present():
 def test_animation_is_guarded_by_reduced_motion():
     js = _code()
     assert 'var REDUCED = !!P.reduced' in js
-    assert 'if (!REDUCED && q >= 1) {' in js, 'flow dashes only without reduced motion'
+    assert re.search(r'if \(!REDUCED && q >= 1( && [^)]+)?\) \{', js), 'flow dashes only without reduced motion'
     assert 'if (REDUCED || !st.cand.length)' in js, 'no lightning flicker under reduced motion'
     assert 'var f = REDUCED ? 1 :' in js, 'pulse is static under reduced motion'
 
