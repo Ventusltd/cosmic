@@ -58,7 +58,8 @@
    Drives the core's input path, never a copy of its physics:
      - PILOT.stickInput({yaw, thr, lift}) (the core hook in INTEGRATE.md): values go straight into the core's stick and
        btnState channels, so acceleration, the height-scaled climb rate, the FAST height floor and userTook() stay the
-       core's. Ease in and out (momentum): the values sent glide to the stick's position (TAU_IN, TAU_OUT).
+       core's. Momentum: the values sent ease in to the stick's position (TAU_IN); turning eases out (TAU_OUT); the rail
+       stops at once on release (hold height), and the throttle's ease out is the settle.
      - the settle writes the speed through PILOT.setSpeed and PILOT.cam.speed; the feel nudges PILOT.cam.z by centimetres
        (removed again next frame) and bounds PILOT.cam.pitch. Nothing else of the core is touched.
      - fallback for a core without the hook: the keyboard channel. Analogue values become a per-frame duty cycle
@@ -233,7 +234,7 @@
   function ease(dt) {   // momentum: the sent values glide to the stick, quicker on the way back to centre
     ['yaw', 'thr', 'lift'].forEach(function (ax) {
       var t = axes[ax], o = out[ax], d = t - o;
-      if (Math.abs(d) < 0.004 || (ax === 'thr' && !t)) { out[ax] = t; return; }   // the settle is the throttle's ease out
+      if (Math.abs(d) < 0.004 || (ax !== 'yaw' && !t)) { out[ax] = t; return; }   // the settle is the throttle's ease out; the rail holds height at once (the climb rate grows with height)
       var tau = Math.abs(t) > Math.abs(o) || t * o < 0 ? TAU_IN[ax] : TAU_OUT;
       out[ax] = o + d * lp(dt, tau);
     });
