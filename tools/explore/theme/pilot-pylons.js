@@ -76,8 +76,11 @@
   var RISE_MS = 700, STRING_MS = 550, STRING_AT = 0.7, FENCE_MS = 1600;   // See Through's timeline (model.js:54)
   var WAVE_MPS = 360 / 0.24; // one 400 kV span every 0.24 s (See Through's step)
   var START_MS = 250, HIDE_MS = 300, CHECK_MS = 700;
-  var PX = { min: 2.5, bar: 6, frame: 16, lattice: 70, exact: 220 };   // on-screen tower height (px) at which each form begins
-  var OWN_SEG = { phone: 2600, desk: 6000 };   // this module's own ceiling inside the shared pool
+  // ART-1 (owner addendum 50, 6 December): the full lattice from 8 px (24 device px on a phone), as the simulator drew it at every size (it had no
+  // simpler form); N4's first cut (lattice from 70 px, frame from 16) left a phone at 294 m with masts and bars only.
+  var PX = { min: 1, bar: 2, frame: 4, lattice: 8, exact: 220 };   // on-screen tower height (px) at which each form begins
+  var OWN_SEG = { phone: 7000, desk: 12000 };  // this module's own ceiling (its reserve in pilot-budget.js, then the shared pool)
+  var THIN_WORDS = 'Pylons thinned to fit this phone: some are drawn in a simpler form';
   var FENCE_H = 2.4, POST_M = 8, FENCE_RANGE_M = 2500, FP_LOAD_M = 3000, FP_LOAD_AGL = 1500;
   var STEEL = '156,219,255'; // #9cdbff, the simulator's wire colour
   var KINDS = ['400', '275', '132', '66'];
@@ -402,13 +405,16 @@
   }
 
   // ---- drawing
-  function newStats(why) { return { why: why || '', towers: 0, exact: 0, lattice: 0, frame: 0, bars: 0, masts: 0, spans: 0, fences: 0, segs: 0, want: 0, granted: 0, skipped: 0, rising: 0, waiting: 0, standing: 0, clipped: 0 }; }
+  function newStats(why) { return { why: why || '', towers: 0, exact: 0, lattice: 0, frame: 0, bars: 0, masts: 0, spans: 0, fences: 0, segs: 0, want: 0, granted: 0, skipped: 0, thinned: 0, rising: 0, waiting: 0, standing: 0, clipped: 0 }; }
   function say(towers, fence, points) {   // the label, once, only while it describes something
     if (points !== creditedLp) { creditedLp = points; layer.credit = points ? LP_CREDIT : ''; if (P.credit) P.credit('pylons-points', ''); }   // the core reads a layer's credit when it rebuilds the line
     if (towers !== credited && P.credit) { credited = towers; P.credit('pylons', towers ? LABEL : ''); }
     if (fence !== creditedFp && P.credit) { creditedFp = fence; P.credit('pylons-outline', fence ? FP_CREDIT : ''); }
   }
-  function hide(why, now) { F = newStats(why); if (!hiddenAt) hiddenAt = now || 1; say(false, false, false); }
+  var creditedThin = false;
+  function thinWords(on) { if (on !== creditedThin && P.credit) { creditedThin = on; P.credit('pylons-thin', on ? THIN_WORDS : ''); } }   // said in words while thinned (ART-1)
+  function hide(why, now) { thinWords(false); hide0(why, now); }
+  function hide0(why, now) { F = newStats(why); if (!hiddenAt) hiddenAt = now || 1; say(false, false, false); }
   function cost(sh, lod) { return lod === 0 ? 1 : lod === 1 ? 1 + sh.bars.length : lod === 2 ? sh.F.length >> 1 : sh.S.length >> 1; }
   function lodOf(sh, hpx) { return hpx >= PX.exact ? 4 : hpx >= PX.lattice ? 3 : hpx >= PX.frame ? 2 : hpx >= PX.bar ? 1 : 0; }
 
@@ -538,7 +544,9 @@
       t = vis[i]; sh = shape(t.kind);
       var lod = lodOf(sh, t._h), keep = vis.length - i - 1;   // every tower still to come keeps one segment for its mast
       if (t._off && lod > 1) lod = 1;                          // off the side of the screen: only what its span needs
+      var lod0 = lod;
       while (lod > 0 && cost(sh, lod) > left - keep) lod = lod === 4 ? 2 : lod - 1;
+      if (lod < lod0 && !(lod0 === 4 && lod === 3)) st.thinned++;
       if (left < 1) { st.skipped++; continue; }
       var isNear = t._h >= PX.frame, c = drawTower(isNear ? near : farP, t, sh, lod, t._s, v);
       if (!c) continue;
@@ -584,6 +592,7 @@
       }
     }
     say(st.towers > 0, st.fences > 0, st.towers > 0 && !!win.points);
+    thinWords(st.thinned + st.skipped > 0 && st.towers > 0);
     if (st.segs) {
       g.save(); g.lineCap = 'round'; g.lineJoin = 'round';
       Object.keys(wires).forEach(function (kd) { g.strokeStyle = colour(kd); g.globalAlpha = 0.9; g.lineWidth = 1; g.stroke(wires[kd]); });

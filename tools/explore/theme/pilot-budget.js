@@ -8,7 +8,7 @@
 
    PILOT.budget = {
      caps(v)            the caps for this frame: {lod, jump, q, seg, labels, nodes, kinds, subsMin, snapM, ukpn, repdMinMW,
-                        repdMax, towers, glow, bloom, flow, dpr, thin, thinSeg, thinSnapM, thinPx, thinAlpha, aggregate};
+                        repdMax, towers, towerSeg (the pylons' own reserve, ART-1), glow, bloom, flow, dpr, thin, thinSeg, thinSnapM, thinPx, thinAlpha, aggregate};
                         same object for every call in one frame.
                         kinds = full-stroke voltages; thin = voltages drawn as one thin stroke (kinds + thin = all four
                         at every lod); nodes / subsMin = beacon, ring and label markers only;
@@ -97,17 +97,17 @@
   //   sec: 'dots' (2 px, close range) | 'points' (1-2 px cloud) | 'glow' (density glow cells of glowCellPx);
   //   secMax: points (or glow cells) drawn after binning, a DRAW cap, never a data count.
   var TIERS = [
-    { lod: 0, name: 'street',   seg: 4000, labels: [8, 22], nodes: 600, subsMin: 33,  kinds: ['400', '275', '132', '66'], thin: [],           thinSeg: 0,    snapM: 0,    thinSnapM: 0,     ukpn: 'points', repdMinMW: 0,   repdMax: 800, towers: true,
+    { lod: 0, name: 'street',   seg: 4000, towerSeg: 6000, labels: [8, 22], nodes: 600, subsMin: 33,  kinds: ['400', '275', '132', '66'], thin: [],           thinSeg: 0,    snapM: 0,    thinSnapM: 0,     ukpn: 'points', repdMinMW: 0,   repdMax: 800, towers: true,
       agg: { subsPx: 3,   subsBinPx: 0, sec: 'dots',   secPx: 2,   secBinPx: 0, secMax: 6000,  glowCellPx: 0 } },
-    { lod: 1, name: 'local',    seg: 4000, labels: [6, 16], nodes: 500, subsMin: 33,  kinds: ['400', '275', '132', '66'], thin: [],           thinSeg: 0,    snapM: 0,    thinSnapM: 0,     ukpn: 'points', repdMinMW: 0,   repdMax: 800, towers: true,
+    { lod: 1, name: 'local',    seg: 4000, towerSeg: 5000, labels: [6, 16], nodes: 500, subsMin: 33,  kinds: ['400', '275', '132', '66'], thin: [],           thinSeg: 0,    snapM: 0,    thinSnapM: 0,     ukpn: 'points', repdMinMW: 0,   repdMax: 800, towers: true,
       agg: { subsPx: 2.5, subsBinPx: 0, sec: 'dots',   secPx: 2,   secBinPx: 2, secMax: 8000,  glowCellPx: 0 } },
-    { lod: 2, name: 'district', seg: 3500, labels: [5, 12], nodes: 400, subsMin: 33,  kinds: ['400', '275', '132'],       thin: ['66'],       thinSeg: 1000, snapM: 0,    thinSnapM: 0,     ukpn: 'cells',  repdMinMW: 5,   repdMax: 600, towers: false,
+    { lod: 2, name: 'district', seg: 3500, towerSeg: 2500, labels: [5, 12], nodes: 400, subsMin: 33,  kinds: ['400', '275', '132'],       thin: ['66'],       thinSeg: 1000, snapM: 0,    thinSnapM: 0,     ukpn: 'cells',  repdMinMW: 5,   repdMax: 600, towers: true,
       agg: { subsPx: 2,   subsBinPx: 2, sec: 'points', secPx: 1.5, secBinPx: 2, secMax: 12000, glowCellPx: 0 } },
-    { lod: 3, name: 'county',   seg: 3000, labels: [4, 10], nodes: 300, subsMin: 33,  kinds: ['400', '275', '132'],       thin: ['66'],       thinSeg: 1000, snapM: 0,    thinSnapM: 0,     ukpn: false,    repdMinMW: 20,  repdMax: 400, towers: false,
+    { lod: 3, name: 'county',   seg: 3000, towerSeg: 0, labels: [4, 10], nodes: 300, subsMin: 33,  kinds: ['400', '275', '132'],       thin: ['66'],       thinSeg: 1000, snapM: 0,    thinSnapM: 0,     ukpn: false,    repdMinMW: 20,  repdMax: 400, towers: false,
       agg: { subsPx: 1.5, subsBinPx: 2, sec: 'points', secPx: 1,   secBinPx: 2, secMax: 16000, glowCellPx: 0 } },
-    { lod: 4, name: 'region',   seg: 2500, labels: [4, 10], nodes: 250, subsMin: 33,  kinds: ['400', '275'],              thin: ['132', '66'], thinSeg: 1500, snapM: 1000, thinSnapM: 5000,  ukpn: false,    repdMinMW: 50,  repdMax: 250, towers: false,
+    { lod: 4, name: 'region',   seg: 2500, towerSeg: 0, labels: [4, 10], nodes: 250, subsMin: 33,  kinds: ['400', '275'],              thin: ['132', '66'], thinSeg: 1500, snapM: 1000, thinSnapM: 5000,  ukpn: false,    repdMinMW: 50,  repdMax: 250, towers: false,
       agg: { subsPx: 1.5, subsBinPx: 2, sec: 'points', secPx: 1,   secBinPx: 2, secMax: 20000, glowCellPx: 0 } },
-    { lod: 5, name: 'national', seg: 2500, labels: [3, 8],  nodes: 150, subsMin: 33,  kinds: ['400', '275'],              thin: ['132', '66'], thinSeg: 1500, snapM: 2500, thinSnapM: 10000, ukpn: false,    repdMinMW: 100, repdMax: 120, towers: false,
+    { lod: 5, name: 'national', seg: 2500, towerSeg: 0, labels: [3, 8],  nodes: 150, subsMin: 33,  kinds: ['400', '275'],              thin: ['132', '66'], thinSeg: 1500, snapM: 2500, thinSnapM: 10000, ukpn: false,    repdMinMW: 100, repdMax: 120, towers: false,
       agg: { subsPx: 1,   subsBinPx: 2, sec: 'glow',   secPx: 1,   secBinPx: 2, secMax: 3000,  glowCellPx: 6 } }
   ];
   var THIN = { px: 1, alpha: 0.5, glow: false };          // one thin stroke, GridAtlas colours at low alpha, never a glow
@@ -142,7 +142,7 @@
 
   // ------------------------------------------------------------------ state
   var S = { jump: false, jumpAt: 0, arriveAt: 0, bootAt: Date.now(), ready: false, paintedAt: 0, lod: 0, thinPool: 0, thinGiven: 0, q: 0, qAt: 0, slowMs: 0, roomyMs: 0,
-            frameKey: -1, caps: null, pool: 0, want: 0, given: 0, fGiven: 0, fThin: 0, work: [], ema: 0, frames: 0, lastResize: 0,
+            frameKey: -1, caps: null, pool: 0, towerPool: 0, fTower: 0, want: 0, given: 0, fGiven: 0, fThin: 0, work: [], ema: 0, frames: 0, lastResize: 0,
             held: [], released: [], log: [], phone: true };
   function now() { return W.performance ? performance.now() : Date.now(); }
   function phone(v) { var w = (v && v.w) || W.innerWidth, h = (v && v.h) || W.innerHeight; return Math.min(w, h) < 600; }
@@ -364,7 +364,7 @@
       nodes: j ? Math.min(JUMP.nodes, t.nodes) : t.nodes,
       subsMin: j ? Math.max(JUMP.subsMin, t.subsMin) : t.subsMin,
       kinds: j ? JUMP.kinds.filter(function (k) { return t.kinds.indexOf(k) >= 0; }) : t.kinds.slice(),
-      snapM: snapFor(v), ukpn: j ? false : t.ukpn, repdMinMW: t.repdMinMW, repdMax: j ? 0 : t.repdMax, towers: !j && t.towers,
+      snapM: snapFor(v), ukpn: j ? false : t.ukpn, repdMinMW: t.repdMinMW, repdMax: j ? 0 : t.repdMax, towers: !j && t.towers, towerSeg: j || !t.towers ? 0 : Math.round(t.towerSeg * q.segK),
       glow: q.glow && (!j || JUMP.glow), bloom: q.bloom && !j, flow: q.flow && !j, dpr: q.dpr,
       thin: j ? ['400', '275', '132', '66'].filter(function (k) { return JUMP.kinds.indexOf(k) < 0 && (t.kinds.indexOf(k) >= 0 || t.thin.indexOf(k) >= 0); }) : t.thin.slice(),
       thinSeg: Math.round((j ? Math.min(JUMP.thinSeg, t.thinSeg || JUMP.thinSeg) : t.thinSeg) * q.segK),
@@ -372,11 +372,14 @@
       aggregate: aggregate(t, j, q)
     };
     // a second view in the same frame (another lod) gets its own caps; the pools are filled once per frame
-    S.caps = c; S.frameKey = key; if (fresh) { S.pool = c.seg; S.thinPool = c.thinSeg; } return c;
+    S.caps = c; S.frameKey = key; if (fresh) { S.pool = c.seg; S.thinPool = c.thinSeg; S.towerPool = c.towerSeg; } return c;
   }
   function take(id, want) {
     want = Math.max(0, +want || 0); if (!S.caps) caps(lastView);
-    var g = Math.min(want, S.pool); S.pool -= g; S.want += want; S.given += g; S.fGiven += g; return g;
+    // ART-1 (owner addendum 50): the pylons draw from a reserve of their own first, so the lattice is not starved by
+    // the line layers; booked apart (frameTower) so frameGiven() stays at or under caps.seg.
+    var r = id === 'pylons' ? Math.min(want, S.towerPool) : 0; S.towerPool -= r; S.fTower += r;
+    var g = Math.min(want - r, S.pool); S.pool -= g; S.want += want; S.given += g + r; S.fGiven += g; return g + r;
   }
   function takeThin(id, want) {
     want = Math.max(0, +want || 0); if (!S.caps) caps(lastView);
@@ -538,7 +541,9 @@
     q = Math.max(0, Math.min(QUALITY.length - 1, q)); if (q === S.q) return;
     S.q = q; S.qAt = now(); S.caps = null; S.slowMs = S.roomyMs = 0;
     var cap = Math.min(QUALITY[q].dpr, 2);
-    if (P.dprCap !== cap && now() - S.lastResize > RESIZE_GAP_MS) { P.dprCap = cap; S.lastResize = now(); try { W.dispatchEvent(new Event('resize')); } catch (e) { /* old browser */ } }
+    // ART-1: the resize (which clears the canvas) waits for the start of the next frame, before it draws. Sent from here,
+    // after the frame had drawn, it left the screen black until the next frame (a black picture at Thorpe Marsh, 1500 m).
+    if (P.dprCap !== cap && now() - S.lastResize > RESIZE_GAP_MS) { P.dprCap = cap; S.lastResize = now(); S.resizeDue = true; }
     if (P.emit) P.emit('budget:quality', { q: q, dpr: cap });
   }
   function endFrame(dt) {
@@ -551,7 +556,8 @@
   }
   if (P.on) {
     P.on('frame', function (d) {
-      t0 = now(); S.frames++; S.pool = 0; S.thinPool = 0; S.fGiven = 0; S.fThin = 0; S.caps = null;
+      if (S.resizeDue) { S.resizeDue = false; S.resizes = (S.resizes || 0) + 1; try { W.dispatchEvent(new Event('resize')); } catch (e) { /* old browser */ } }
+      t0 = now(); S.frames++; S.pool = 0; S.thinPool = 0; S.towerPool = 0; S.fGiven = 0; S.fThin = 0; S.fTower = 0; S.caps = null;
       var dt = d && d.dt;
       Promise.resolve().then(function () { endFrame(dt); });   // runs after the core frame callback returns
     });
@@ -578,7 +584,7 @@
   };
   function stats() {
     var o = { frames: S.frames, workP50: +pct(S.work, 0.5).toFixed(2), workP95: +pct(S.work, 0.95).toFixed(2), workMax: +Math.max.apply(null, S.work.concat([0])).toFixed(2),
-              ema: +S.ema.toFixed(2), q: S.q, dpr: P.dprCap || null, lod: S.lod, jump: S.jump, seg: { want: S.want, given: S.given, thin: S.thinGiven },
+              ema: +S.ema.toFixed(2), q: S.q, dpr: P.dprCap || null, resizes: S.resizes || 0, lod: S.lod, jump: S.jump, seg: { want: S.want, given: S.given, thin: S.thinGiven },
               held: S.held.length, released: S.released.slice(), log: S.log.slice(-40), even: {} };
     // the level-of-detail law: what each layer had on screen and drew, and the words when a cap bound ('' when not)
     Object.keys(EVEN).forEach(function (id) { o.even[id] = { on: EVEN[id].on, drawn: EVEN[id].drawn, text: evenText(id) }; });
@@ -605,7 +611,7 @@
     snapFor: function (v) { return snapFor(v || lastView); }, thinSnapFor: function (v) { return thinSnapFor(v || lastView); },
     painted: function () { return !!S.paintedAt; },
     allow: allow, held: function () { return S.held.map(function (h) { return { kind: h.kind, url: h.url }; }); },
-    jumping: function () { return S.jump; }, frameGiven: function () { return S.fGiven || 0; }, frameThin: function () { return S.fThin || 0; }, quality: function (q) { if (q != null) setQ(+q); return S.q; },
+    jumping: function () { return S.jump; }, frameGiven: function () { return S.fGiven || 0; }, frameThin: function () { return S.fThin || 0; }, frameTower: function () { return S.fTower || 0; }, quality: function (q) { if (q != null) setQ(+q); return S.q; },
     stats: stats, report: report,
     // extension point (review R4 / B07): statsExtra(name, fn) adds stats()[name] = fn() on every call; a throwing or
     // missing source reads 'not run', never 0
