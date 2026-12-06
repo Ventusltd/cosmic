@@ -315,9 +315,11 @@ def test_hyperjump_london_glasgow(served, browser):
     pg.evaluate(f"""() => {{
       const nav = window.gridatlas && gridatlas.navigate, t = {{ lat: {GLASGOW[0]}, lon: {GLASGOW[1]} }};
       __jt.api = nav ? 'gridatlas.navigate' : 'PILOT.flyTo';
+      // navigate resolves its target first, so the core 'depart' fires a tick later: read the budget on that event
+      PILOT.on('depart', () => {{ if (PILOT.budget.jumping()) __jt.jumping = true; }});
       const p = nav ? nav(t, {{ speed: 'hyper', via: 'arc' }}) : PILOT.flyTo(t.lat, t.lon, {{ fast: true, label: 'Glasgow', source: 'hyperjump' }});
       p.then(() => {{ __jt.done = performance.now(); }}, e => {{ __jt.err = String(e && e.message || e); }});
-      __jt.jumping = PILOT.budget.jumping();
+      if (PILOT.budget.jumping()) __jt.jumping = true;
     }}""")
     pg.wait_for_function('__jt.done || __jt.err', timeout=180000, polling=250)
     t1 = __import__('time').time()
