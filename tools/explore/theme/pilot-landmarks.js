@@ -12,7 +12,7 @@
    Sites: records within 50 m are one site (Cleve Hill: solar 6502 and battery 7856). Tour order: south to north by
    latitude, then west to east, then REPD ref; fixed and the same in the seed, the live list and the GO list.
 
-   Pure part (UMD, so node runs the same rule as the browser): select(records), sites(records), tourOrder(sites),
+   Pure part (node runs the same rule as the browser, through module.exports): select(records), sites(records), tourOrder(sites),
    footprint(record), isLandmark(r), capacity(r), THRESHOLDS. In node: module.exports. In the page: PILOT.landmarks.rule.
 
    Runtime (needs window.PILOT):
@@ -30,11 +30,16 @@
      ready, stats()}.
    Honesty: illustrative public data, not live; footprints are estimates from capacity, never a site boundary.
    Geodesy: R = 6378.137 km. No globals besides window.PILOT. Licence: as the theme (Apache-2.0). */
-(function (root, factory) {
+(function () {
   'use strict';
+  // House form (test_pilot_static.py, test_module_shell_follows_contract): one IIFE, no globals but window.PILOT, and
+  // nothing done when window.PILOT is missing. Wrapper by A1 for train 4; WP16's rule and runtime below are unchanged
+  // (the rule keeps its two-space indent so the change is the wrapper alone). Node gets the rule through module.exports.
+  var root = typeof window !== 'undefined' ? window : null;
   var rule = factory();
   if (typeof module === 'object' && module && module.exports) module.exports = rule;
-  if (root && root.PILOT && root.document) runtime(root, rule);
+  if (!root || !root.document || !root.PILOT) return;
+  runtime(root, rule);
 
   // ===================================================================== runtime (browser only)
   function runtime(W, R) {
@@ -295,7 +300,8 @@
       _resolve: resolveRepd
     };
   }
-})(typeof window !== 'undefined' ? window : this, function () {
+
+  function factory() {
   'use strict';
   // ===================================================================== pure part (no DOM)
   var THRESHOLDS = {
@@ -388,4 +394,5 @@
   }
   return { THRESHOLDS: THRESHOLDS, SITE_MERGE_M: SITE_MERGE_M, HA_PER_MW: HA_PER_MW, capacity: capacity, isLandmark: isLandmark,
            select: select, sites: sites, tourOrder: tourOrder, footprint: footprint, siteFootprint: siteFootprint, distM: distM };
-});
+  }
+})();
