@@ -20,11 +20,12 @@
        The core flies forward only, so "brake" never reverses.
      - FAST (#p-fast): a toggle, off <-> on (level 1): FAST on is the transit cruise (the speed holds while it is on). While
        FAST is on, holding full speed at the level's top speed for FAST_UP_S steps to the next level (2, 3); slowing below
-       the level under it steps back. FAST off settles into a hover like a release. Keys unchanged: F cycles, Shift+F off.
+       the level under it steps back. Releasing the stick hovers with FAST on too (no latched speed once you let go);
+       FAST off also settles into a hover. Tapping FAST on still starts the core's level cruise (N1's speed law). Keys unchanged: F cycles, Shift+F off.
    RELEASE = HOVER (addendum 9; flight tester F01: 77 m/s still held 2.5 s after release, FAST off left 216 km/h). Base
      rule from the owner's site world (globalgrid2050 solar-design-studio/202609262041-site-world views.mjs:21-26, study
      reports/GIFTS.md): the thumb is the velocity; let go and it stops and holds height. Momentum is only a short settle on
-     top, never a drift: when forward input ends (disc, buttons, or the W / S keys) with FAST off, the speed holds for
+     top, never a drift: when forward input ends (disc, buttons, or the W / S keys), FAST on or off, the speed holds for
      COAST_S, then eases to zero on a half-cosine (no jerk at either end) over settleSeconds(v) = clamp(SETTLE_BASE_S +
      v / SETTLE_MPS, SETTLE_MIN_S, SETTLE_MAX_S). Worst case at rest by COAST_S + SETTLE_MAX_S = 1.3 s; from 77 m/s 1.03 s,
      about 45 m of travel.
@@ -274,7 +275,7 @@
   function busy() { return steering || !!(P.debug && P.debug().flight); }
   function settleStart(why) {
     var v = +cam.speed || 0;
-    if ((P.fast && P.fast() > 0) || busy()) return false;   // FAST is the transit cruise; a flight or steer owns the speed
+    if (busy()) return false;   // a flight or steer owns the speed (FAST on or off: let go = hover; owner 17:56 "Can't stop")
     if (v < 0.05) { if (v) setSpeed(0); return false; }
     st.on = true; st.t = 0; st.v0 = v; st.coast = reduced() ? 0 : COAST_S; st.T = settleSeconds(v); st.why = why || 'release';
     st.last = null;

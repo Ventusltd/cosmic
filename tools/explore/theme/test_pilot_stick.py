@@ -540,6 +540,8 @@ def test_fast_levels_follow_the_stick(scratch, browser, variant):
         down = pg.evaluate('[PILOT.fast(), PILOT.camLL().speed]')
         pg.mouse.up(); pg.evaluate('PILOT._timeScale = 1')
         assert down[0] == 1, ('slowing never switches FAST off by itself', down)
+        pg.wait_for_timeout(1600)
+        assert pg.evaluate('PILOT.cam.speed') < 1, 'let go with FAST on: a hover too, no latched speed (owner 17:56)'
         assert not errs, errs
     finally:
         ctx.close()
