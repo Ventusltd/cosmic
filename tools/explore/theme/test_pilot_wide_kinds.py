@@ -282,6 +282,7 @@ def test_ink_in_the_voltage_colour_at_every_height(sites, browser):
     try:
         pg.wait_for_function("PILOT.layer('grid') && PILOT.layer('grid')._api.state['132'].state === 'ready' && PILOT.layer('grid')._api.state['66'].state === 'ready'", timeout=90000)
         pg.evaluate(SET, ['subs', False])   # substation squares share the class colours; lines only
+        pg.evaluate("() => PILOT.setLayerVisible && PILOT.setLayerVisible('repd', false)")   # REPD's violet sits in 66 kV's hue window (A2, relay 1917)
         for k, la, lo, agl, pitch in CASES:
             col = pg.evaluate(COL, k)
             pg.evaluate(SET, [k, True]); pg.evaluate(POSE, [la, lo, agl, pitch]); pg.wait_for_timeout(1500)
