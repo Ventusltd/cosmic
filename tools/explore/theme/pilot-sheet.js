@@ -266,9 +266,80 @@
     if (gq && gf && has('goto')) {
       gq.value = t; cameFromMenu = true; P.openPanel('goto');
       if (gf.requestSubmit) gf.requestSubmit(); else gf.dispatchEvent(new Event('submit', { cancelable: true }));
+      watchGoto(t);
     } else findSubs(t);
   });
+  // B03 (flight test F02): when the place search ends with nothing (postcodes.io and OpenStreetMap down, or no place of
+  // that name), GO does not dead-end: it tries substation names in the Grid Highway graph and lists them under the
+  // message in the same panel. One tap on a row flies there.
+  var gotoSeq = 0;
+  function watchGoto(t) {
+    var body = has('goto') ? P.panel('goto') : null, my = ++gotoSeq;
+    var st = body && body.querySelector('.p-goto-status'), list = body && body.querySelector('.p-goto-results');
+    if (!st || !list || !W.MutationObserver) return;
+    var mo = new MutationObserver(check), t0 = Date.now();
+    mo.observe(st, { childList: true, characterData: true, subtree: true });
+    setTimeout(check, 0);
+    function check() {
+      if (my !== gotoSeq || Date.now() - t0 > 60000) { mo.disconnect(); return; }
+      var m = st.textContent || '';
+      if (!m || /^Searching/.test(m)) return;
+      mo.disconnect();
+      if (/^Flying to/.test(m) || list.children.length) return;
+      graphNames(t, st, list, my);
+    }
+  }
+  function graphNames(t, st, list, my) {
+    var G = P.graph, base = st.textContent;
+    if (!G || !G.find) return;
+    st.textContent = base + ' Looking for a substation of that name…';
+    (G.ready ? Promise.resolve(G) : G.load({ all: false })).then(function () {
+      if (my !== gotoSeq) return;
+      var hits = G.find(t, 6), bare = t.replace(/\b(sub ?stations?|s\/s|grid supply point|gsp)\b/gi, ' ').replace(/\s+/g, ' ').trim();
+      if (!hits.length && bare && bare !== t) hits = G.find(bare, 6);
+      hits = hits.filter(function (n) { return n.name && n.kind !== 'junction'; });
+      if (!hits.length) { st.textContent = base + ' No substation of that name in the grid network either.'; return; }
+      st.textContent = base + ' Substations named “' + t + '”: ' + hits.length + '.';
+      var c = P.camLL && P.camLL();
+      hits.forEach(function (n) {
+        var li = D.createElement('li'), b = D.createElement('button'); b.type = 'button'; b.className = 'p-goto-res'; b.setAttribute('data-p-sheet-graph', n.nid || n.id);
+        var d = c && P.dist ? P.dist(c.lat, c.lon, n.lat, n.lon) : null;
+        b.innerHTML = '<b>' + esc(n.name) + '</b><span>' + esc(n.kv ? n.kv + ' kV' : 'kV unknown') + (d != null ? ' · ' + esc(d < 1000 ? Math.round(d) + ' m' : (d / 1000).toFixed(1) + ' km') + ' straight line' : '') + '</span>' +
+          '<small>Substation · Grid Highway network (OpenStreetMap via GridAtlas)</small>';
+        b.addEventListener('click', function () {
+          close();
+          P.card({ title: n.name, cap: 'SUBSTATION (OSM VIA GRIDATLAS)', lat: n.lat, lon: n.lon, html: '<p>' + esc(n.kv ? n.kv + ' kV' : 'kV unknown') + ' · found by name in the Grid Highway network</p>' });
+          var pr = P.flyTo(n.lat, n.lon, { label: n.name, source: 'goto', id: n.nid || n.id, dist: 600, alt: 220 }); if (pr && pr.catch) pr.catch(function () {});
+        });
+        li.appendChild(b); list.appendChild(li);
+      });
+    }, function () { if (my === gotoSeq) st.textContent = base + ' Substation names could not be loaded either.'; });
+  }
   home.querySelector('[data-p-sheet-subs]').addEventListener('click', function () { findSubs(q.value.trim()); });
+  // B03 (flight test F02): after an explicit search the first result's Fly there is scrolled clear of the sheet's lower
+  // edge (it sat under the category row), and on a touch screen the field lets go so the keyboard drops.
+  var revealNext = false;
+  sheet.addEventListener('submit', function (e) { if (e.target && e.target.closest && e.target.closest('.p-subfind, [class*=subfind]')) revealNext = true; }, true);
+  P.on('subfind:search', function () { revealNext = true; });
+  P.on('subfind:results', function (d) {
+    if (!revealNext || !d || !d.rows) return;
+    setTimeout(function () {
+      var fb = sheet.querySelector('.p-subfind-fly, .p-subfind-row'); if (!fb) return;
+      revealNext = false;
+      var a = D.activeElement;
+      if (a && sheet.contains(a) && /^(INPUT|TEXTAREA)$/.test(a.tagName) && W.matchMedia && W.matchMedia('(pointer: coarse)').matches) a.blur();
+      reveal(fb.closest('.p-subfind-row') || fb, fb);
+    }, 0);
+  });
+  function reveal(rowEl, btn) {
+    if (sheet.hidden) return;
+    var sr = sheet.getBoundingClientRect(), hh = head ? head.getBoundingClientRect().height : 0, rr = rowEl.getBoundingClientRect(), br = btn.getBoundingClientRect();
+    var top = sr.top + hh + 4, bot = sr.bottom - 6;
+    if (br.bottom <= bot && rr.top >= top) return;
+    var delta = rr.top - top;                         // the row's top just under the sticky header
+    if (br.bottom - delta > bot) delta = br.bottom - bot;   // a tall row: Fly there wins over the row's first line
+    sheet.scrollTop += delta;
+  }
   function findSubs(t) {
     if (!has('subfind')) { if (P.note) P.note('Find substations is not loaded here.', 4000); return; }
     if (!t) { var c = P.camLL && P.camLL(); if (c) t = c.lat.toFixed(5) + ', ' + c.lon.toFixed(5); }

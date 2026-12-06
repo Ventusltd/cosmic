@@ -629,7 +629,7 @@
       if (v == null || v === '') { if (i >= 0) ps.splice(i, 1); }
       else { var enc = encodeURIComponent(String(v)).replace(/%2C/gi, ','); if (i >= 0) ps[i][1] = enc; else ps.push([k, enc]); }
     });
-    try { history.replaceState(null, '', location.pathname + location.search + (ps.length ? '#' + ps.map(function (p) { return p[0] + '=' + p[1]; }).join('&') : '')); } catch (e) {}
+    try { history.replaceState(history.state, '', location.pathname + location.search + (ps.length ? '#' + ps.map(function (p) { return p[0] + '=' + p[1]; }).join('&') : '')); } catch (e) {}
   }
   PILOT.hash = function (key, val) {
     if (arguments.length < 2) { var ps = hashPairs(); for (var i = 0; i < ps.length; i++) if (ps[i][0] === key) { try { return decodeURIComponent(ps[i][1]); } catch (e) { return ps[i][1]; } } return null; }
@@ -1035,6 +1035,8 @@
     D.body.classList.add('p-card-off');   // UI v2: Esc only closes; it never leaves the page (the ‹ link does)
   }
   PILOT.key('escape', 'back', goBack, { owner: 'core' });
+  PILOT.goBack = function () { goBack(null); };   // B03 pilot-back.js: the phone's Back runs the same one-step chain as Esc
+  PILOT.cardMode = function () { return cardMode; };   // 'ext' while a module's card (substation, Go to) is up
   PILOT.keyHint('tap or click the ground to inspect');
 
   // tap (W01-S14): a short press without movement picks a layer item, else reports the ground point
@@ -1059,7 +1061,12 @@
   }
   PILOT._tap = tapAt;
   var down = null;
-  cv.addEventListener('pointerdown', function (e) { down = { x: e.clientX, y: e.clientY, lx: e.clientX, ly: e.clientY, t: performance.now(), id: e.pointerId, moved: false }; try { cv.setPointerCapture(e.pointerId); } catch (x) {} });
+  // B03 (R2 item 3): a tap that closes the sheet or the phone flight details only closes; it never also picks or raises
+  // Fly here. Read at pointerdown, so the answer does not depend on which pointerup listener runs first. The quick second
+  // tap of a double-tap dismiss is swallowed too (450 ms = pilot-goto's double-tap window), so it cannot start a flight.
+  var dismissT = -1e9;
+  function dismissing() { return !!openName || (W.innerWidth < 900 && D.body.classList.contains('p-hudx')); }
+  cv.addEventListener('pointerdown', function (e) { down = { x: e.clientX, y: e.clientY, lx: e.clientX, ly: e.clientY, t: performance.now(), id: e.pointerId, moved: false, dismiss: dismissing() || performance.now() - dismissT < 450 }; try { cv.setPointerCapture(e.pointerId); } catch (x) {} });
   cv.addEventListener('pointermove', function (e) {
     if (!down || e.pointerId !== down.id) return;
     if (!down.moved && Math.hypot(e.clientX - down.x, e.clientY - down.y) > 8) { down.moved = true; userTook(); }
@@ -1067,7 +1074,9 @@
     down.lx = e.clientX; down.ly = e.clientY;
   });
   cv.addEventListener('pointerup', function (e) {
-    if (down && e.pointerId === down.id && !down.moved && performance.now() - down.t < 600) { var r = cv.getBoundingClientRect(); tapAt(e.clientX - r.left, e.clientY - r.top); }
+    if (down && e.pointerId === down.id && !down.moved && performance.now() - down.t < 600) {
+      if (down.dismiss) dismissT = performance.now(); else { var r = cv.getBoundingClientRect(); tapAt(e.clientX - r.left, e.clientY - r.top); }
+    }
     down = null;
   });
   cv.addEventListener('pointercancel', function () { down = null; });
