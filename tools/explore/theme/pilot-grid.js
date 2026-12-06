@@ -77,7 +77,7 @@
     var vs = voltages(v).sort(function (a, b) { return b - a; }), seen = {};
     var t = vs.map(function (x) { var k = x >= 1000 ? +(x / 1000).toFixed(1) : x / 1000; return k; })
       .filter(function (k) { if (seen[k]) return false; seen[k] = 1; return true; });
-    return t.length ? t.join(' / ') + ' kV' : 'voltage not mapped';
+    return t.length ? t.join(' / ') + ' kV' : 'voltage not stated';
   }
   function approxM(la1, lo1, la2, lo2) { var x = (lo2 - lo1) * Math.cos((la1 + la2) * 0.5 * rad) * 111320, y = (la2 - la1) * 111320; return Math.sqrt(x * x + y * y); }
 
@@ -95,7 +95,8 @@
       parts.forEach(function (c) {
         if (!c || c.length < 2) return;
         var L = { name: pr.name || '', op: pr.operator || '', v: pr.voltage || '', kind: kind, s: at, n: c.length, cs: cll.length / 2, cn: 0,
-                  pl: P.lines3d ? P.lines3d.classify(kind, pr, fi, fs.length, release) : 0 };   // LINES3D: place | source << 2 | seen << 4 | nodes 64 (PILOT.seen)
+                  pl: P.lines3d ? P.lines3d.classify(kind, pr, fi, fs.length, release) : 0,   // LINES3D: place | source << 2 | seen << 4 | nodes 64 (PILOT.seen)
+                  ends: P.lines3d && P.lines3d.endsOf ? P.lines3d.endsOf(kind, fi, fs.length, release) : 0 };   // 1 / 2: the first / last point lands on a substation
         var li = lines.length; lines.push(L);
         for (var i = 0; i < c.length; i++) {
           ll[at * 2] = c[i][1]; ll[at * 2 + 1] = c[i][0];
@@ -121,7 +122,8 @@
     var owner = new Int32Array(at); lines.forEach(function (L, li) { for (var i = L.s; i < L.s + L.n; i++) owner[i] = li; });
     var cowner = new Int32Array(cll.length / 2); lines.forEach(function (L, li) { for (var i = L.cs; i < L.cs + L.cn; i++) cowner[i] = li; });
     var place = new Uint8Array(lines.length); lines.forEach(function (L, li) { place[li] = L.pl; });
-    LN[kind] = { lines: lines, ll: ll, ok: segOK, owner: owner, cowner: cowner, place: place, fine: fine,
+    var endv = new Uint8Array(at); lines.forEach(function (L) { if (L.ends & 1) endv[L.s] = 1; if (L.ends & 2) endv[L.s + L.n - 1] = 1; });   // landed ends: no tower marker
+    LN[kind] = { lines: lines, ll: ll, ok: segOK, owner: owner, cowner: cowner, place: place, endv: endv, fine: fine,
                  cll: new Float32Array(cll), cok: cOK, coarse: coarse, stamp: new Uint32Array(at), cstamp: new Uint32Array(cll.length / 2) };
     attachLines();
     return lines.length;
@@ -183,9 +185,32 @@
 
   // ---- S06 / S08 line layer
   var frame = 0;
-  function lodKinds(lod) {   // which line voltages draw at each v.lod (0 near/low ... 3 high/fast)
+  function lodKinds(lod) {   // fallback without the phone budget: which line voltages draw at each v.lod (0 near/low ... 3 high/fast)
     return lod >= 3 ? ['400', '275'] : lod === 2 ? ['400', '275', '132'] : ['400', '275', '132', '66'];
   }
+  // WIDE-132 (owner addendum 21): full and thin voltages from the phone budget (PILOT.budget.caps(v): kinds + thin is all
+  // four at every height), so a switched-on voltage is never dropped by height; today's table only without the budget
+  function kindsFor(v) {
+    var c = P.budget && P.budget.caps ? P.budget.caps(v) : null;
+    if (c && c.kinds) return { full: c.kinds.slice(), thin: (c.thin || []).slice(), px: c.thinPx || 1, alpha: c.thinAlpha || 0.5 };
+    return { full: lodKinds(v.lod || 0), thin: [], px: 1, alpha: 0.5 };
+  }
+  // Level of detail for lines (owner addenda 21 and 23; design K05; relays 1841 and 1935). With the law in
+  // PILOT.budget (lane A7: seenSegLL, takeEvenN, thinRuns) the pool is charged to what is on screen, every switched-on
+  // voltage shares one ratio, and a short grant goes to the 450 m copy and then to whole runs in fewer strokes before
+  // any gap. Without the law the pool is charged for the data box as before, 400 kV first, and the voltages the old
+  // table never asked for at this height take what is left: nothing that was drawn before is lost.
+  var EV_ID = { '400': 'grid-400', '275': 'grid-275', '132': 'grid-132', '66': 'grid-66' };
+  var EV_W = new Int32Array(8), EV_G = new Int32Array(8), CH = new Int32Array(4096);   // scratch, made once
+  function numUp(x, y) { return x - y; }
+  var gridNote = {}, noteT = 0, notePend = false;
+  function setGridNote(k, t) {   // the row says when a switched-on voltage is thinned here (re-rendered at most once a second)
+    if ((gridNote[k] || '') === t) return; gridNote[k] = t;
+    if (notePend) return; notePend = true;
+    setTimeout(function () { notePend = false; renderToggles(); }, Math.max(0, 1000 - (Date.now() - noteT))); noteT = Date.now();
+  }
+  // the classes train 3 marked at each height: with the law every substation on screen has a marker, and this table
+  // only says which of them carry a light column (ruling, relay 2040); without the law it is the marker rule as before
   function subMinCls(lod) { return lod >= 3 ? 275 : lod === 2 ? 132 : lod === 1 ? 66 : 33; }
   function clampBox(v) {
     var b = v.bbox, c = v.cam; if (!b || !c) return null;
@@ -199,44 +224,117 @@
       frame++; this._nseg = 0; this._segLine.length = 0; this._drawnSegs = 0;
       var b = clampBox(v); if (!b) return;
       var lod = v.lod || 0, cap = SEG_CAP[Math.min(3, lod)], useCoarse = lod >= 2, self = this, total = 0;
-      // PERF (WP14): one shared segment pool per frame, granted per voltage at the count actually drawn (400 kV
-      // first), so the rest of the pool stays for the layers after this one
-      var kinds = lodKinds(lod).filter(function (k) { return on[k] && LN[k]; });
+      var kf = kindsFor(v), isThin = {};
+      kf.thin.forEach(function (k) { isThin[k] = 1; });
+      var kinds = kf.full.concat(kf.thin).filter(function (k) { return on[k] && LN[k]; });
       g.save(); g.lineCap = 'round'; g.lineJoin = 'round';
-      kinds.forEach(function (k) {
-        if (total >= cap) return;
-        var Lk = LN[k], idx = useCoarse ? Lk.coarse : Lk.fine, ll = useCoarse ? Lk.cll : Lk.ll, ok = useCoarse ? Lk.cok : Lk.ok, stp = useCoarse ? Lk.cstamp : Lk.stamp;
-        var segs = [];
-        cellsOf(b, function (key) { var a = idx.get(key); if (!a) return; for (var i = 0; i < a.length; i++) { var s = a[i]; if (stp[s] !== frame && ok[s]) { stp[s] = frame; segs.push(s); } } });
-        if (total + segs.length > cap) segs.length = Math.max(0, cap - total);
-        if (P.budget) segs.length = P.budget.take('grid', segs.length);
-        total += segs.length;
+      var B = P.budget, law = !!(B && typeof B.seenSegLL === 'function' && typeof B.takeEvenN === 'function' && typeof B.thinRuns === 'function' && B.screen(v));
+      // every segment of the data box once; with the law only those that can touch the screen (the budget's flat-ground
+      // test: no projection and no ground lookup; it keeps a span that crosses the screen with both ends off it)
+      var gather = function (k, coarse) {
+        var Lk = LN[k], idx = coarse ? Lk.coarse : Lk.fine, ok = coarse ? Lk.cok : Lk.ok, stp = coarse ? Lk.cstamp : Lk.stamp, ll = coarse ? Lk.cll : Lk.ll, segs = [];
+        cellsOf(b, function (key) {
+          var a = idx.get(key); if (!a) return;
+          for (var i = 0; i < a.length; i++) {
+            var s = a[i]; if (stp[s] === frame || !ok[s]) continue; stp[s] = frame;
+            if (law && !B.seenSegLL(ll, s, 50)) continue;
+            segs.push(s);
+          }
+        });
+        return segs;
+      };
+      var jobs = [], wants = {}, grants = {}, drawn = {}, step = useCoarse ? '450 m' : 'mapped';
+      if (law) {
+        var all = function (coarse) {
+          var t = 0; jobs = kinds.map(function (k) { var sg = gather(k, coarse); t += sg.length; return { k: k, segs: sg, coarse: coarse, thin: !!isThin[k], ends: null }; });
+          return t;
+        };
+        var tot = all(useCoarse);
+        if (!useCoarse) {
+          // mapped vertices do not fit: every voltage goes to the 450 m copy together, and comes back only when the
+          // mapped vertices have fitted with a tenth to spare for 30 frames, so the picture does not flicker
+          var calm = B.steady ? B.steady('grid-mapped', tot <= B.left() * 0.9) : 30;
+          if (tot > B.left() || (self._coarse && calm < 30)) { self._coarse = true; step = '450 m'; tot = all(true); } else self._coarse = false;
+        } else self._coarse = false;
+        for (var q = 0; q < jobs.length; q++) EV_W[q] = jobs[q].segs.length;
+        B.takeEvenN('grid', EV_W, jobs.length, EV_G);   // one ratio for every voltage; a voltage that wants never gets 0 while any is left
+        jobs.forEach(function (jb, q) {
+          var want = jb.segs.length, gk = EV_G[q], n = want, note = '';
+          wants[jb.k] = want; grants[jb.k] = gk;
+          if (gk < want) {
+            // still short on the 450 m copy: whole runs in fewer strokes, never single segments with gaps between them
+            var own = LN[jb.k].cowner, runs = 0, ps = -2, po = -1, i, s;
+            if (!jb.coarse) { jb.coarse = true; jb.segs = gather(jb.k, true); want = jb.segs.length; }
+            jb.segs.sort(numUp);
+            for (i = 0; i < want; i++) { s = jb.segs[i]; if (s !== ps + 1 || own[s] !== po) runs++; ps = s; po = own[s]; }
+            if (CH.length < gk * 2) CH = new Int32Array(gk * 4);
+            n = gk >= want ? want : B.thinRuns(jb.segs, want, gk, own, CH);
+            if (gk < want) {
+              var st = new Array(n), en = new Array(n);
+              for (i = 0; i < n; i++) { st[i] = CH[i * 2]; en[i] = CH[i * 2 + 1]; }
+              jb.segs = st; jb.ends = en;
+              note = !gk ? B.words(want, 0) + '; the lines are there' : gk >= runs ? 'drawn with fewer points here, to keep the picture smooth' : B.words(runs, n, 'stretches of line');
+            }
+          }
+          drawn[jb.k] = n; if (B.even) B.even(EV_ID[jb.k] || 'grid-' + jb.k, want, n);
+          setGridNote(jb.k, note);
+        });
+      } else {
+        // as before the law: charged for the data box, 400 kV first, each list cut where the pool ends; then the
+        // voltages the old table did not draw at this height take what is left (thin ones from the thin reserve)
+        var old = lodKinds(lod);
+        kinds.filter(function (k) { return old.indexOf(k) >= 0; }).concat(kinds.filter(function (k) { return old.indexOf(k) < 0; })).forEach(function (k) {
+          var sg = gather(k, useCoarse), want = sg.length;
+          if (old.indexOf(k) >= 0) {
+            if (total >= cap) sg.length = 0;
+            else { if (total + sg.length > cap) sg.length = Math.max(0, cap - total); if (B) sg.length = B.take('grid', sg.length); }
+            total += sg.length;
+          } else sg.length = !B ? 0 : isThin[k] && B.takeThin ? B.takeThin('grid-thin-' + k, sg.length) : B.take('grid', sg.length);
+          jobs.push({ k: k, segs: sg, coarse: useCoarse, thin: !!isThin[k], ends: null });
+          wants[k] = want; grants[k] = sg.length; drawn[k] = sg.length;
+          // the box is charged, so a short grant may or may not show: say only what is certain
+          setGridNote(k, sg.length >= want ? '' : sg.length ? 'some may be left out here to keep the picture smooth' : 'not drawn here to keep the picture smooth; the lines are there');
+        });
+      }
+      self._even = { wants: wants, grants: grants, drawn: drawn, law: law, step: step };   // on screen (with the law; else in the box), granted, stroked
+      jobs.sort(function (a, c) { return (c.thin ? 1 : 0) - (a.thin ? 1 : 0); });   // thin strokes first, under the full ones
+      jobs.forEach(function (jb) {
+        var k = jb.k, segs = jb.segs, Lk = LN[k], ll = jb.coarse ? Lk.cll : Lk.ll;
+        if (!segs.length) return;
         var pts = [];
         // LINES3D: clean ground routes with widths by depth and tower markers only on own-tagged overhead sections;
         // chords come back for taps. Without the module the lines are drawn flat below.
-        var L3 = P.lines3d && P.lines3d.active() ? P.lines3d : null;
+        var L3 = !jb.thin && P.lines3d && P.lines3d.active() ? P.lines3d : null;
         if (L3) {
-          var own = useCoarse ? Lk.cowner : Lk.owner, plc = Lk.place;
-          L3.strokeKind(g, v, k, segs, ll, useCoarse ? function (s) { return plc[own[s]] & ~64; } : function (s) { return plc[own[s]]; }, K[k].col, function (x1, y1, x2, y2, s) { pts.push(x1, y1, x2, y2, s); }, now);   // coarse points are not source nodes: no tower markers
+          // WP15B: the points of the 450 m copy are not the source way's own nodes, so no tower marker is ever asked
+          // for on it (bit 64 cleared), however this voltage came to that copy: by height, or by the law when the
+          // mapped vertices do not fit. Lk.endv (N4): landed ends of the mapped copy, no marker there. jb.ends: the far end
+          // of each stroke when the law drew a run in fewer strokes.
+          var own = jb.coarse ? Lk.cowner : Lk.owner, plc = Lk.place;
+          L3.strokeKind(g, v, k, segs, ll, jb.coarse ? function (s) { return plc[own[s]] & ~64; } : function (s) { return plc[own[s]]; }, K[k].col, function (x1, y1, x2, y2, s) { pts.push(x1, y1, x2, y2, s); }, now, jb.coarse ? null : Lk.endv, jb.ends);   // coarse points are not source nodes: no tower markers
         } else {
         // dark casing for contrast on imagery, then the voltage colour
         g.beginPath();
         for (var i = 0; i < segs.length; i++) {
-          var s = segs[i], a = v.project(ll[s * 2], ll[s * 2 + 1], null), c = v.project(ll[s * 2 + 2], ll[s * 2 + 3], null);
+          var s = segs[i], e = jb.ends ? jb.ends[i] : s + 1, a = v.project(ll[s * 2], ll[s * 2 + 1], null), c = v.project(ll[e * 2], ll[e * 2 + 1], null);
           if (a && c) {
             if ((a.x < -50 && c.x < -50) || (a.y < -50 && c.y < -50) || (a.x > v.w + 50 && c.x > v.w + 50) || (a.y > v.h + 50 && c.y > v.h + 50)) continue;
             g.moveTo(a.x, a.y); g.lineTo(c.x, c.y); pts.push(a.x, a.y, c.x, c.y, s);
-          } else if (v.line) v.line([ll[s * 2], ll[s * 2 + 1], null], [ll[s * 2 + 2], ll[s * 2 + 3], null]);
+          } else if (v.line) v.line([ll[s * 2], ll[s * 2 + 1], null], [ll[e * 2], ll[e * 2 + 1], null]);
         }
+        if (jb.thin) {   // one thin stroke, the voltage colour at low alpha, no casing (PILOT.budget thinPx / thinAlpha)
+          g.globalAlpha = kf.alpha; g.strokeStyle = K[k].col; g.lineWidth = kf.px; g.stroke(); g.globalAlpha = 1;
+        } else {
         var wd = k === '400' ? 2.6 : k === '275' ? 2.3 : k === '132' ? 1.8 : 1.5;
         g.strokeStyle = 'rgba(0,0,0,0.55)'; g.lineWidth = wd + 2.2; g.stroke();
         g.strokeStyle = K[k].col; g.lineWidth = wd; g.stroke();
+        }
         }
         self._drawnSegs += pts.length / 5;
         for (var j = 0; j < pts.length; j += 5) {
           if (self._nseg >= self._segs.length / 4) break;
           var n = self._nseg++; self._segs[n * 4] = pts[j]; self._segs[n * 4 + 1] = pts[j + 1]; self._segs[n * 4 + 2] = pts[j + 2]; self._segs[n * 4 + 3] = pts[j + 3];
-          self._segLine[n] = useCoarse ? Lk.cowner[pts[j + 4]] : Lk.owner[pts[j + 4]];
+          self._segLine[n] = jb.coarse ? Lk.cowner[pts[j + 4]] : Lk.owner[pts[j + 4]];
           self._segKind = self._segKind || []; self._segKind[n] = k;
         }
       });
@@ -256,31 +354,76 @@
   };
 
   // ---- S07 substation layer
+  // Level of detail (owner addenda 21 and 23; design K05, built by A7; ruling of relay 2040). With the law in
+  // PILOT.budget every substation on screen has a marker, whatever its voltage class, as on GridAtlas's map.
+  //   - The markers train 3 drew at this height (the class-by-height table, subMinCls) are found and kept exactly as
+  //     before, and they alone carry a light column (o.col, read by pilot-lines3d.js): the columns in any view are
+  //     today's, while the markers grow.
+  //   - The other substations on screen take what is left of the marker cap. Only when they outnumber it are they
+  //     thinned, by the estate's rank with one kept for each class (PILOT.budget.pickFloor), never by class and
+  //     distance, and the row says so in words.
+  // Without the law the table applies to every marker, as before.
+  var MK = { key: new Int32Array(1024), cls: new Uint8Array(1024), out: new Int32Array(1024) };   // scratch, made once
+  function clsIx(c) { return c >= 400 ? 0 : c >= 275 ? 1 : c >= 132 ? 2 : c >= 66 ? 3 : 4; }
+  function byClassThenNear(a, c) { return c.c - a.c || a.d - c.d; }   // train 3's order over the cap: highest class, then nearest
   var subLayer = {
     id: 'grid-subs', title: 'Substations 33 kV and above (OSM via GridAtlas)', order: 50, visible: true, credit: CREDIT,
-    _drawn: [],
+    _drawn: [], _even: { on: 0, drawn: 0, old: 0, law: false },
     draw: function (g, v) {
-      this._drawn = [];
+      var ev = this._even; this._drawn = []; ev.on = ev.drawn = ev.old = 0;
       if (!on.subs || !SB) return;
       var b = clampBox(v); if (!b) return;
-      var lod = v.lod || 0, minC = subMinCls(lod), dr = this._drawn, S = SB, occ = [];
+      var lod = v.lod || 0, B = P.budget && typeof P.budget.pickFloor === 'function' && typeof P.budget.seenAt === 'function' && typeof P.budget.screen === 'function' ? P.budget : null;
+      var minOld = subMinCls(lod), minC = B ? 0 : minOld, far = !!(B && lod >= 1 && B.screen(v)), dr = this._drawn, S = SB, occ = [], nOld = 0;
+      ev.law = !!B;
       g.save();
       cellsOf(b, function (key) {
         var a = S.idx.get(key); if (!a) return;
         for (var i = 0; i < a.length; i++) {
-          var s = a[i]; if (S.cls[s] < minC) continue;
+          var s = a[i], was = S.cls[s] >= minOld; if (S.cls[s] < minC) continue;
+          // a marker train 3 did not draw here, well off screen by the view alone: not projected (no ground lookup).
+          // Train 3's own are projected as before, so that set is exactly what it was.
+          if (far && !was && !B.seenAt(S.lat, S.lon, s, 80)) continue;
           var p = v.project(S.lat[s], S.lon[s], null); if (!p || p.x < -20 || p.y < -20 || p.x > v.w + 20 || p.y > v.h + 20) continue;
-          dr.push({ i: s, x: p.x, y: p.y, d: p.d, c: S.cls[s], u: S.unk[s], seen: S.seen[s], la: S.lat[s], lo: S.lon[s] });   // c/u/la/lo: LINES3D beacons (u = voltage unknown)
+          dr.push({ i: s, x: p.x, y: p.y, d: p.d, c: S.cls[s], u: S.unk[s], seen: S.seen[s], la: S.lat[s], lo: S.lon[s], col: was ? 1 : 0 });   // c/u/la/lo: LINES3D beacons (u = voltage unknown); col: carries a light column
+          if (was) nOld++;
         }
       });
-      var nMax = P.budget ? P.budget.caps(v).nodes : 3000;   // PERF: node markers by level of detail
-      if (dr.length > nMax) { dr.sort(function (a, c) { return S.cls[c.i] - S.cls[a.i] || a.d - c.d; }); dr.length = nMax; }
-      dr.forEach(function (o) {
-        var c = S.cls[o.i], u = S.unk[o.i], r = u ? 3 : c >= 400 ? 6 : c >= 275 ? 5.5 : c >= 132 ? 4.5 : c >= 66 ? 3.8 : 3;
-        if (o.d > 20000) r *= 0.7;
-        g.beginPath(); g.rect(o.x - r, o.y - r, r * 2, r * 2);
-        g.fillStyle = u ? UNK_COL : CLS_COL[c]; g.fill(); g.lineWidth = 1.5; g.strokeStyle = 'rgba(0,0,0,0.8)'; g.stroke();
-      });
+      var nMax = P.budget ? P.budget.caps(v).nodes : 3000, nOn = dr.length, note = '';   // PERF: node markers by level of detail
+      if (nOn > nMax) {
+        if (!B) { dr.sort(byClassThenNear); dr.length = nMax; }
+        else {
+          var keep = [], rest = [], j, m;
+          for (j = 0; j < nOn; j++) (dr[j].col ? keep : rest).push(dr[j]);
+          if (keep.length > nMax) { keep.sort(byClassThenNear); keep.length = nMax; }   // train 3's own cut
+          var room = nMax - keep.length, nRest = rest.length;
+          if (room > 0) {
+            if (MK.key.length < nRest) { MK.key = new Int32Array(nRest * 2); MK.cls = new Uint8Array(nRest * 2); MK.out = new Int32Array(nRest * 2); }
+            for (j = 0; j < nRest; j++) { MK.key[j] = rest[j].i; MK.cls[j] = rest[j].u ? 5 : clsIx(rest[j].c); }   // the rank is of the row in the pinned file; voltage unknown is a class of its own
+            m = B.pickFloor(MK.key, MK.cls, nRest, room, MK.out);
+            for (j = 0; j < m; j++) keep.push(rest[MK.out[j]]);
+          }
+          // a drop is said in words: thinned by rank, or (as on train 3) the highest voltages and the nearest when those alone pass the cap
+          note = room > 0 ? B.words(nOn, keep.length) : keep.length + ' of ' + nOn + ' shown: the highest voltages, nearest first';
+          dr = this._drawn = keep;
+        }
+      }
+      ev.on = nOn; ev.drawn = dr.length; ev.old = Math.min(nOld, nMax);
+      if (B) { if (B.even) B.even('grid-subs', nOn, dr.length); setGridNote('subs', note); }
+      // one path a class (voltage unknown first, 400 kV last and on top): two paints a class, not two a marker, now
+      // that every class on screen is marked
+      g.lineWidth = 1.5; g.strokeStyle = 'rgba(0,0,0,0.8)';
+      for (var gi = 5; gi >= 0; gi--) {
+        var any = false;
+        for (var di = 0; di < dr.length; di++) {
+          var o = dr[di], c = S.cls[o.i], u = S.unk[o.i]; if ((u ? 5 : clsIx(c)) !== gi) continue;
+          var r = u ? 3 : c >= 400 ? 6 : c >= 275 ? 5.5 : c >= 132 ? 4.5 : c >= 66 ? 3.8 : 3;
+          if (o.d > 20000) r *= 0.7;
+          if (!any) { g.beginPath(); any = true; }
+          g.rect(o.x - r, o.y - r, r * 2, r * 2);
+        }
+        if (any) { g.fillStyle = gi === 5 ? UNK_COL : CLS_COL[CLS[gi]]; g.fill(); g.stroke(); }
+      }
       // labels: named, near, no overlap (nearest first)
       var near = dr.filter(function (o) { return S.named[o.i] && o.d < (S.cls[o.i] >= 275 ? 6000 : 3000); }).sort(function (a, c) { return a.d - c.d; });
       g.font = '600 12px system-ui, sans-serif'; g.textBaseline = 'middle';
@@ -379,7 +522,7 @@
       ['layers:Layers', 'find:Find'].map(function (t) { var p = t.split(':'); return '<button type="button" role="tab" class="p-grid-tab" data-p-grid-tab="' + p[0] + '" aria-selected="' + (p[0] === tab) + '">' + p[1] + '</button>'; }).join('') +
       '</div>' +
       '<div class="p-grid-pane" data-p-grid-pane="layers"><ul class="p-grid-tog"></ul>' +
-      '<p class="p-grid-src">Lines and substations: GridAtlas atlas-v9 release, Data © ' + OSM_LINK + ' (ODbL). Each layer loads only when switched on. Lines are drawn along mapped vertices; far away only the higher voltages draw.</p></div>' +
+      '<p class="p-grid-src">Lines and substations: GridAtlas atlas-v9 release, Data © ' + OSM_LINK + ' (ODbL). Each layer loads only when switched on. Lines are drawn along mapped vertices. A voltage you switch on is drawn at every height: from high up 132 and 66 kV are thin and simplified, and if some are left out to keep the picture smooth, their row says so.</p></div>' +
       '<div class="p-grid-pane" data-p-grid-pane="find" hidden>' +
       '<div class="p-grid-kind" role="radiogroup" aria-label="Find what"><button type="button" class="p-grid-chip" data-p-grid-what="subs" aria-pressed="true">Substations</button><button type="button" class="p-grid-chip" data-p-grid-what="lines" aria-pressed="false">Lines</button></div>' +
       '<label class="p-grid-lbl" for="p-grid-q">Name or operator</label><input id="p-grid-q" class="p-grid-q" type="search" autocomplete="off" placeholder="e.g. Enderby, Drax, UK Power Networks">' +
@@ -391,11 +534,12 @@
   function renderToggles() {
     var ul = q('.p-grid-tog'); if (!ul) return;
     ul.innerHTML = ORDER.map(function (k) {
-      var s = st[k], m = K[k], txt = s.state === 'ready' ? s.count.toLocaleString() + (k === 'subs' ? ' sites' : ' sections') :
+      var s = st[k], m = K[k], nn = rowNote[k] || gridNote[k] || '', nt = on[k] && nn ? '<small data-p-wide-note="' + k + '" class="p-wide-note">' + esc(nn) + '</small>' : '';
+      var txt = s.state === 'ready' ? s.count.toLocaleString() + (k === 'subs' ? ' sites' : ' sections') :
         s.state === 'loading' ? 'loading ' + m.mb.toFixed(1) + ' MB…' : s.state === 'failed' ? 'could not load' : s.state === 'offline' ? 'offline: not loaded' :
         m.n.toLocaleString() + ' · ' + m.mb.toFixed(1) + ' MB';
       return '<li><button type="button" class="p-grid-row" role="switch" aria-checked="' + !!on[k] + '" data-p-grid-on="' + k + '">' +
-        '<i class="p-grid-sw' + (k === 'subs' ? ' p-grid-sq' : '') + '" style="background:' + m.col + '"></i><span>' + esc(m.title) + '</span><small>' + esc(txt) + '</small></button>' +
+        '<i class="p-grid-sw' + (k === 'subs' ? ' p-grid-sq' : '') + '" style="background:' + m.col + '"></i><span>' + esc(m.title) + '</span><small>' + esc(txt) + '</small>' + nt + '</button>' +
         (s.state === 'failed' ? '<button type="button" class="p-grid-btn p-grid-retry" data-p-grid-retry="' + k + '">Retry</button>' : '') + '</li>';
     }).join('');
   }
@@ -406,6 +550,9 @@
     if (P.setLayerVisible) { P.setLayerVisible('grid', anyLine); P.setLayerVisible('grid-subs', !!on.subs); }
     renderToggles(); legend();
   }
+  // WIDE-132: what the wide layer (pilot-zoomout.js) does with a switched-on voltage from high up, in its row
+  var rowNote = {};
+  if (P.on) P.on('zoomout:thin', function (d) { if (!d || !K[d.kind]) return; var t = d.text || ''; if ((rowNote[d.kind] || '') === t) return; rowNote[d.kind] = t; gridNote[d.kind] = ''; renderToggles(); });
   var what = 'subs', clsOn = {};
   function bindPanel() {
     body.addEventListener('click', function (e) {
@@ -534,9 +681,8 @@
     var Lk = LN[kind], out = []; if (!Lk || !P.lines3d) return out;
     Lk.lines.forEach(function (L, li) {
       if (!P.lines3d.towerOK(L.pl)) return;
-      var pts = Lk.ll.subarray(L.s * 2, (L.s + L.n) * 2);
-      if (box) { var hit = false; for (var i = 0; i < pts.length && !hit; i += 2) hit = pts[i] >= box.s && pts[i] <= box.n && pts[i + 1] >= box.w && pts[i + 1] <= box.e; if (!hit) return; }
-      out.push({ id: 'grid-' + kind + '-' + li, kind: kind, kv: +kind, name: L.name, seen: 'seen', pts: pts });
+      if (box) { var hit = false, ll = Lk.ll; for (var i = L.s * 2, e = (L.s + L.n) * 2; i < e && !hit; i += 2) hit = ll[i] >= box.s && ll[i] <= box.n && ll[i + 1] >= box.w && ll[i + 1] <= box.e; if (!hit) return; }
+      out.push({ id: 'grid-' + kind + '-' + li, kind: kind, kv: +kind, name: L.name, seen: 'seen', ends: L.ends | 0, pts: Lk.ll.subarray(L.s * 2, (L.s + L.n) * 2) });   // the view is made only for a section in the box
     });
     return out;
   }
@@ -561,5 +707,5 @@
   W.addEventListener('online', retryFailed);   // the network came back: ask once, at once
   // test hooks (on the layer objects, not globals)
   lineLayer._api = { src: src, load: load, nearest: nearest, findSubs: findSubs, findLines: findLines, jumpLine: jumpLine, setOn: setOn, state: st, on: on,
-                     subs: function () { return SB; }, lines: function (k) { return LN[k]; }, endSub: endSub, lineCard: lineCard, subCard: subCard, kvText: kvText };
+                     subs: function () { return SB; }, lines: function (k) { return LN[k]; }, col: function (k) { return K[k] ? K[k].col : null; }, rowNote: true, endSub: endSub, lineCard: lineCard, subCard: subCard, kvText: kvText };
 })();

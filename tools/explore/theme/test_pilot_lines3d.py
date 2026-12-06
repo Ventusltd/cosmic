@@ -46,7 +46,7 @@ def test_module_shell_and_no_data_fetch():
 def test_honesty_wording():
     s = JS.read_text(encoding='utf-8')
     for t in ('Overhead or underground: not recorded.', 'not capacity or load', 'Overhead line (as tagged in OpenStreetMap). ',
-              "Tower markers at the line\\'s mapped points.", 'Drawn as its route; nothing is animated.', '© OpenStreetMap contributors (ODbL)',
+              "Pylons stand at the line\\'s mapped points.", 'Drawn as its route; nothing is animated.', '© OpenStreetMap contributors (ODbL)',
               "repo: 'Ventusltd/globalgrid2050', sha: 'bec6cdd6af5aa0fa7a8c7abaf3a1f57dfbe851bc'", "path: 'repd_grid_atlasv7/data/grid_{kv}kv.geojson'",
               'power=cable (cable) / power=line (overhead), as queried by repd_grid_atlasv7/scripts/fetch_grid_datav6.py'):
         assert t in s, t
@@ -190,8 +190,15 @@ def _open(browser, url, w=390, h=844, release=False, serve=('new', 'raw', 'old')
     pg.add_init_script("try { localStorage.setItem('p-grid-on', JSON.stringify({'400': true, '275': true, '132': true, '66': true, subs: true})); } catch (e) {}")
     pg.goto(url + ('' if release else '?ga=/fx/'), wait_until='load')
     pg.wait_for_function('window.PILOT && PILOT.lines3d && PILOT.layer("grid") && PILOT.layer("grid")._api', timeout=15000)
+    _plain_markers(pg)
     pg.evaluate("Promise.all(['400','275','132','66','subs'].map(k => PILOT.layer('grid')._api.load(k)))")
     return ctx, pg, errs
+
+
+def _plain_markers(pg):
+    """The plain markers this file tests are the stand-in for the pylon layer (pilot-pylons.js, N4), which stands them
+    down while it draws. With that layer switched off they are drawn again, so they are tested with it off."""
+    pg.evaluate("!!(PILOT.layer('pylons') && PILOT.setLayerVisible('pylons', false))")
 
 
 def _frames(pg, n=6):
@@ -274,7 +281,7 @@ def test_placement_tags_and_card_wording(served, browser):
         # fixture via ?ga=: never the release, so PLACE-INDEX is not applied; own tags only (place | source << 2)
         assert notes['400'][0] == 0 and notes['400'][1] == 'Overhead or underground: not recorded.'
         assert notes['275'][0] == CABLE_TAGGED and notes['275'][1].startswith('Underground or subsea cable (as tagged in OpenStreetMap). Drawn as its route; nothing is animated.')
-        assert notes['132'][0] == LINE_TAGGED and html.unescape(notes['132'][1]).startswith("Overhead line (as tagged in OpenStreetMap). Tower markers at the line's mapped points.")
+        assert notes['132'][0] == LINE_TAGGED and html.unescape(notes['132'][1]).startswith("Overhead line (as tagged in OpenStreetMap). Pylons stand at the line's mapped points.")
         assert notes['66'][0] == CABLE_TAGGED and 'tagged in this file' in notes['66'][1]
         assert not errs, errs
     finally:
@@ -382,7 +389,7 @@ def test_release_files_get_cables_from_index(served, browser):
               A.lines(k).lines.forEach(l => { const s = PILOT.seen(l.pl); c[s === 'seen' ? 'seen' : s === 'hidden' ? 'hidden' : 'nr']++; if (L3.towerOK(l.pl)) c.towers++; }); o[k] = c; }
             const S = A.subs(), sc = [0, 0, 0]; for (let i = 0; i < S.n; i++) sc[S.seen[i]]++; o.subs = sc; o.idx = L3.seenCounts(); return o; })()""")
         assert cnt['subs'] == [3356, 1591, 853], cnt['subs']          # not recorded, seen, hidden of the 5,800
-        for k, (seen, hidden, mk) in {'66': (755, 416, 206), '132': (4772, 1455, 1412), '275': (2571, 364, 646), '400': (3749, 357, 1312)}.items():
+        for k, (seen, hidden, mk) in {'66': (755, 416, 508), '132': (4772, 1455, 3419), '275': (2571, 364, 966), '400': (3749, 357, 1102)}.items():   # mk: seen lines that are not plant (no line=* tag), points on their nodes bar landed ends
             assert (cnt[k]['seen'], cnt[k]['hidden'], cnt[k]['nr'], cnt[k]['towers']) == (seen, hidden, 0, mk), (k, cnt[k])
         sv = pg.evaluate("""[PILOT.seen({type: 'substation', index: 2425}), PILOT.seen({type: 'substation', lat: 51.5304051, lon: -0.0958493}),
             PILOT.seen({type: 'substation', index: 2445})]""")
@@ -404,7 +411,9 @@ def test_release_files_get_cables_from_index(served, browser):
         s = pg.evaluate("PILOT.lines3d.stats()")
         assert s['towers'] >= 2 and s['rising'] == 0, (at, s)        # reduced motion: no rise animation
         sp = pg.evaluate("(() => { const a = PILOT.lines3d.seenPoints('400'); return [a.length, a[0].kv, a[0].seen, a[0].pts.length % 2, PILOT.seen({type: 'section', code: PILOT.layer('grid')._api.lines('400').lines[+a[0].id.split('-')[2]].pl})]; })()")
-        assert sp == [1312, 400, 'seen', 0, 'seen'], sp              # the data the pylon module (N4) reads
+        assert sp == [1102, 400, 'seen', 0, 'seen'], sp              # the data the pylon module (N4) reads
+        en = pg.evaluate("(() => { const c = [0, 0, 0, 0]; PILOT.lines3d.seenPoints('400').forEach(s => c[s.ends]++); return c; })()")
+        assert sum(en) == 1102 and en[1] + en[2] + en[3] == 585, en   # 585 of the 1,102 land on a substation at one end or both
         pg.screenshot(path=str(SHOTS / 'lines3d-release-390x844.png'))
         errs = [e for e in errs if 'gridatlas.globalgrid2050.com' not in e]   # the new host was failed on purpose
         assert not errs, errs
@@ -426,7 +435,7 @@ def test_unknown_voltage_is_neutral_not_33kv(served, browser):
         assert any(o['u'] == 1 for o in d), d
         card = pg.evaluate("""(() => { const l = PILOT.layer('grid-subs'), o = l._drawn.find(x => x.u === 1); return l.pick(o.x, o.y); })()""")
         assert card['title'] == 'Fixture voltage-unknown Sub', card
-        assert card['cap'] == 'SUBSTATION · VOLTAGE UNKNOWN' and '33' not in card['cap'] and 'voltage not mapped' in card['html']
+        assert card['cap'] == 'SUBSTATION · VOLTAGE UNKNOWN' and '33' not in card['cap'] and 'voltage not stated' in card['html']
         rep = pg.evaluate(f"""new Promise(r => PILOT.emit('grid:query', {{ lat: {LA - 0.001}, lon: {LO + 0.002}, n: 1, reply: (l) => r(l) }}))""")
         assert rep[0]['name'] == 'Fixture voltage-unknown Sub' and rep[0]['kv'] is None, rep
         g = _code(GRID)
@@ -547,6 +556,7 @@ def test_tower_rise_only_with_motion_and_only_when_seen(served, browser):
     try:
         pg.goto(served + '?ga=/fx/', wait_until='load')
         pg.wait_for_function('window.PILOT && PILOT.lines3d && PILOT.layer("grid") && PILOT.layer("grid")._api', timeout=15000)
+        _plain_markers(pg)
         pg.evaluate("Promise.all(['400','275','132','66','subs'].map(k => PILOT.layer('grid')._api.load(k)))")
         pg.evaluate(f"PILOT.flyTo({LA}, {LO}, {{alt: 260, dist: 1400, hdg: 0, pitch: -0.25, instant: true, beacon: false}}).catch(() => 0)")
         _frames(pg, 3)
