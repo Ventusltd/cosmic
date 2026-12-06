@@ -497,7 +497,10 @@
   function boot() {
     renderPanel();
     var d = null;
-    try { var p = parseDestination(location.search); if (p) d = { lat: p.coordinates[1], lon: p.coordinates[0], name: p.name, source: p.asset && p.asset.source, id: p.asset && p.asset.id }; }
+    // a GridAtlas hand-off or a hyperjump arrival (pilot-hyperjump.js writeUrl) shares latitude/longitude with this contract:
+    // not a SatNav link, so a reload after a jump opens the place, not a route (B04 / R7 item 1, PILOTFUSE guard)
+    var handoff = /[?&](zoom|alt|node|layers|source_app)=|[?&]mode=highway(&|$)/.test(location.search);
+    try { var p = handoff ? null : parseDestination(location.search); if (p) d = { lat: p.coordinates[1], lon: p.coordinates[0], name: p.name, source: p.asset && p.asset.source, id: p.asset && p.asset.id }; }
     catch (e) { note('SatNav link not used: ' + e.message); }
     if (!d && PILOT.hash) { var h = PILOT.hash('nav'); if (h) { var a = String(h).split(','); if (a.length >= 2) d = { lat: +a[0], lon: +a[1], name: a.slice(2).join(',') || '' }; } }
     if (d) to(d);   // a SatNav link opens the panel with its route

@@ -269,7 +269,7 @@
   function placeCam(lat, lon, z, yaw, pitch) { var q = toLocal(lat, lon); cam.x = q[0]; cam.y = q[1]; cam.z = z; cam.yaw = yaw; cam.pitch = pitch; }
   function arrive(info) {
     if (info.source === 'place') setHash({ place: idx, at: null });
-    else setHash({ at: info.lat.toFixed(5) + ',' + info.lon.toFixed(5), place: null });
+    else { setHash({ place: null }); writePose(true); }   // B04: the address holds where the camera is (place, height, heading)
     PILOT.emit('arrive', info);
   }
   function flyTo(lat, lon, o) {
@@ -383,12 +383,16 @@
     return best ? { n: best.n, kind: best.kind, d: bd } : null;
   }
   function fmtD(m) { return m < 1000 ? Math.round(m) + ' m' : (m / 1000).toFixed(1) + ' km'; }
+  // B04 (review R3 item 4): one height formatter. Below 10 km whole metres; 10 to 100 km one decimal km; above that whole km.
+  function fmtH(m) { m = +m; if (!isFinite(m)) return 'unknown'; var a = Math.abs(m);
+    return a < 10000 ? Math.round(m) + ' m' : a < 100000 ? (m / 1000).toFixed(1) + ' km' : Math.round(m / 1000) + ' km'; }
+  PILOT.fmtHeight = fmtH;
   function hud() {
     var c = view.cam, deg = c.hdg, n = nearest();
     $('h-hdg').textContent = String(Math.round(deg) % 360).padStart(3, '0') + '° ' + HDG[Math.round(deg / 45) % 8];
     var gk = demOK || !!gsrc;   // same test ground() uses: without terrain the ground is unknown, never zero
     $('h-alt-t').textContent = gk ? 'AGL' : 'ALT';
-    $('h-alt').textContent = gk ? Math.round(c.agl) + ' m' : '~' + Math.round(cam.z) + ' m';
+    $('h-alt').textContent = gk ? fmtH(c.agl) : '~' + fmtH(cam.z);
     $('h-alt').title = gk ? 'Height above ground' : 'Terrain not loaded: height above sea level, ground unknown';
     $('h-gnd').textContent = gk ? Math.round(cam.z - c.agl) + ' m AMSL · you ' + Math.round(cam.z) + ' m AMSL' : 'unknown (terrain not loaded)';
     $('h-spd').textContent = Math.round(cam.speed * 3.6) + ' km/h';
@@ -719,6 +723,34 @@
     if (arguments.length < 2) { var ps = hashPairs(); for (var i = 0; i < ps.length; i++) if (ps[i][0] === key) { try { return decodeURIComponent(ps[i][1]); } catch (e) { return ps[i][1]; } } return null; }
     var o = {}; o[key] = val; setHash(o); return val;
   };
+  // ---- pose in the address (B04, reviews R3 item 3 and R7 item 1): #at=lat,lon,height,heading (5 decimals, whole metres
+  // above ground, whole degrees), written with replaceState once the camera has been still for 1 s, when the page is hidden
+  // and on pagehide; at most once a second. Above 400 km #view=network instead (pilot-zoomout.js reads it).
+  // A reload or a shared link then opens where the camera was, hovering, not at the last flight target.
+  var POSE_HIGH = 400000, poseT = 0, poseStill = 0, poseLast = null, poseOn = false;
+  function poseStr() {
+    var c = camLL(); if (!isFinite(c.lat) || !isFinite(c.lon)) return null;
+    if (c.agl > POSE_HIGH) return { view: 'network', at: null };
+    return { view: null, at: c.lat.toFixed(5) + ',' + c.lon.toFixed(5) + ',' + Math.round(clamp(c.agl, 40, MAXALT)) + ',' + (Math.round(c.hdg) % 360) };
+  }
+  function writePose(force) {
+    if (!poseOn) return false;
+    var now = Date.now(); if (!force && now - poseT < 1000) return false;
+    var s = poseStr(); if (!s) return false;
+    if (s.view === null && PILOT.hash('view') !== 'network') s.view = undefined;   // leave other view keys alone (pilot-zoomout.js reads a #view=network link from PILOT.startURL)
+    var o = { at: s.at }; if (s.view !== undefined) o.view = s.view;
+    if (PILOT.hash('at') === s.at && (s.view === undefined || PILOT.hash('view') === s.view)) { poseT = now; return false; }
+    setHash(o); poseT = now; return true;
+  }
+  function poseFrame(raw) {   // called from the frame loop: 1 s without movement writes the pose
+    if (!poseOn || flight) { poseStill = 0; return; }
+    var k = Math.round(cam.x) + ',' + Math.round(cam.y) + ',' + Math.round(cam.z) + ',' + Math.round(cam.yaw / RAD);
+    if (k !== poseLast) { poseLast = k; poseStill = 0; return; }
+    poseStill += raw; if (poseStill >= 1 && poseStill - raw < 1) writePose(false);
+  }
+  D.addEventListener('visibilitychange', function () { if (D.hidden) writePose(true); });
+  W.addEventListener('pagehide', function () { writePose(true); });
+  PILOT.pose = { write: function () { return writePose(true); }, format: function () { var s = poseStr(); return s ? s.at : null; } };
 
   // ---- layers (W01-S12) and modes (W01-S15)
   PILOT.addLayer = function (l) {
@@ -997,7 +1029,7 @@
     drawSky();
     var m = modes[mode] || modes.sat;
     cx.save(); try { m.ground(cx, view, now); } catch (e) { warnOnce('mode ' + mode, e); cx.restore(); cx.save(); drawGrid(cx, view); } cx.restore();
-    drawLayers(now); drawStreaks(); hud();
+    drawLayers(now); drawStreaks(); hud(); poseFrame(raw);
     if (frameNo % 30 === 0) layoutSlots();
   }
   function step(now) {
@@ -1238,13 +1270,31 @@
 
   // ---- start: #at=lat,lon[,alt] or the place for ?file=ID, #sec=N&block=B, #place=I
   function params() { var o = {}; (location.search.slice(1) + '&' + location.hash.slice(1)).split('&').forEach(function (kv) { var p = kv.split('='); if (p[0]) { try { o[p[0]] = decodeURIComponent(p[1] || ''); } catch (e) { o[p[0]] = p[1] || ''; } } }); return o; }
+  // #at=lat,lon[,height[,heading]]: height (metres above ground) clamped to 40 m .. maxAlt; a missing or non-finite height or
+  // heading falls back to the default (never 0). With a heading it is a pose: the camera is put back there, hovering.
   function atParam(o) {
-    if (o.at == null) return null; var a = o.at.split(',').map(Number);
-    return a.length >= 2 && isFinite(a[0]) && isFinite(a[1]) && Math.abs(a[0]) <= 85 && Math.abs(a[1]) <= 180 ? a : null;
+    if (o.at == null) return null; var a = String(o.at).split(','), la = Number(a[0]), lo = Number(a[1]);
+    if (a.length < 2 || !isFinite(la) || !isFinite(lo) || a[0] === '' || a[1] === '' || Math.abs(la) > 85 || Math.abs(lo) > 180) return null;
+    var r = [la, lo], h = a.length > 2 && a[2] !== '' ? Number(a[2]) : NaN, d = a.length > 3 && a[3] !== '' ? Number(a[3]) : NaN;
+    if (isFinite(h)) { r[2] = clamp(h, 40, MAXALT); if (isFinite(d)) r[3] = ((d % 360) + 360) % 360; }
+    return r;
+  }
+  // GridAtlas hand-off (PILOTFUSE reader, R7 item 1): ?latitude=&longitude= with zoom/alt/node/layers/source_app or mode=highway is
+  // a view centre, not a SatNav destination (pilot-nav.js skips it). A bare ?latitude=&longitude= stays a SatNav link.
+  function handoffParam(o) {
+    if (o.latitude == null || o.longitude == null || o.latitude === '' || o.longitude === '') return null;
+    if (!['zoom', 'alt', 'node', 'layers', 'source_app'].some(function (k) { return o[k] != null; }) && o.mode !== 'highway') return null;
+    var la = +o.latitude, lo = +o.longitude;
+    return isFinite(la) && isFinite(lo) && Math.abs(la) <= 85 && Math.abs(lo) <= 180 ? [la, lo] : null;
+  }
+  function startAt(o) {   // #at wins (where the camera went since), unless it is still the hand-off place
+    var at = atParam(o), ho = handoffParam(o);
+    if (ho && (!at || (at[0].toFixed(5) === ho[0].toFixed(5) && at[1].toFixed(5) === ho[1].toFixed(5) && at.length < 4))) return { at: ho, handoff: true };
+    return at ? { at: at } : null;
   }
   function pick() {
     var o = params(), pl = DATA.places, match = function (fn) { for (var i = 0; i < pl.length; i++) if (pl[i].files.some(fn)) return i; return -1; };
-    var at = atParam(o); if (at) return { at: at };
+    var st = startAt(o); if (st) return st;
     if (o.place != null && +o.place >= 0 && +o.place < pl.length) return { i: +o.place };
     if (o.file != null) { var i = match(function (f) { return f.id === +o.file; }); if (i >= 0) return { i: i }; i = -1; }
     if (o.sec != null) {
@@ -1257,8 +1307,17 @@
     return { i: 0 };
   }
   function begin(s) {
+    if (s.handoff && !PILOT.fuse && D.readyState === 'loading') { D.addEventListener('DOMContentLoaded', function () { begin(s); }, { once: true }); return; }
     if (s.note) PILOT.note(s.note, 7000);
-    if (s.at) { setOrigin(s.at[0], s.at[1]); flyTo(s.at[0], s.at[1], { alt: s.at[2], source: 'url', _swoop: true }); }
+    poseOn = true;
+    if (s.at && s.at.length >= 4) {   // a pose: back where the camera was, hovering (no swoop, no beacon)
+      setOrigin(s.at[0], s.at[1]);
+      flyTo(s.at[0], s.at[1], { alt: s.at[2], hdg: s.at[3], dist: 0, pitch: s.at[2] > 30000 ? -1.2 : cam.pitch, instant: true, beacon: false, source: 'url' });
+    } else if (s.at) {
+      var fo = { alt: s.at[2], source: 'url', _swoop: true };
+      if (s.handoff && PILOT.fuse && PILOT.fuse.flyOpts) { try { fo = PILOT.fuse.flyOpts(fo); } catch (e) { warnOnce('fuse', e); } }
+      setOrigin(s.at[0], s.at[1]); flyTo(s.at[0], s.at[1], fo);
+    }
     else flyToPlace(s.i, false, true);
     D.body.classList.add('ready');
     W.__pilot = { cam: cam, flyTo: function (i, instant) { return flyToPlace(i, instant); }, idx: function () { return idx; }, place: function () { return P; }, sat: function () { return satOK; }, towers: function () { return towers.length; } };
@@ -1281,8 +1340,8 @@
     if (!d.places || !d.places.length) throw new Error('no places');
     DATA = d; begin(pick());
   }).catch(function (e) {
-    var at = atParam(params());
-    PILOT.note('Pilot could not load its places (' + e.message + ').' + (at ? '' : ''), 9000);
-    if (at && !isReady) begin({ at: at });
+    var st = startAt(params());
+    PILOT.note('Pilot could not load its places (' + e.message + ').', 9000);
+    if (st && !isReady) begin(st);
   });
 })();
