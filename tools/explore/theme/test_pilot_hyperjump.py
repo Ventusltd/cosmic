@@ -10,6 +10,12 @@ or $PILOT_THEME) is copied to scratch, the module dropped in, published with inj
 Every external host is aborted and the page runs with ?offline=1. The real GRAPH lane module (pilot-graph.js +
 pilot-graph.json, served locally) and the CONTRACT core (gridnav-core.js) come from the base tree.
 Conformance: NAVIGATE-CONTRACT.md section 9 items 1, 3-8 (item 9's other-app half and item 10 belong to other lanes).
+WP12 (NAV-1) additions: highway:focus (one per arrival, same id as here().id; null on abort and on flying off), one
+gridatlas:ready, no #p-hj pill (the jump module owns the step control; keys stay), step at a substation with unknown
+connections rejects "unknown" and does not move (nearest-by-distance only as the labelled {by:'distance'} option),
+gridatlas.resolver(prefix, fn), and the offline name rule (UNAVAILABLE, not UNKNOWN_TARGET). The full substation join
+is served from a local GridAtlas checkout ($GRIDATLAS, default /home/claude/gridatlas) through the page's ?ga= override
+for 127.0.0.1, else from a one-feature fixture.
 Run: python3 -m pytest -q test_pilot_hyperjump.py   (skips without Playwright/Chromium)
 """
 from __future__ import annotations
@@ -21,6 +27,8 @@ import pytest
 
 HERE = Path(__file__).resolve().parent
 SRC = HERE if (HERE / 'pilot.js').is_file() else Path(os.environ.get('PILOT_THEME', '/tmp/vk/hwy/wt/tools/explore/theme'))
+GRIDATLAS = Path(os.environ.get('GRIDATLAS', '/home/claude/gridatlas'))
+GA_REL = 'atlas/releases/202608300453-atlas-v9/data/grid_substations.geojson'
 LANE = Path(os.environ.get('HYPERJUMP_LANE', '/tmp/vk/hwy/HYPERJUMP'))
 MOD = HERE if (HERE / 'pilot-hyperjump.js').is_file() else LANE
 PATCH = (MOD / 'integrate.diff') if (MOD / 'integrate.diff').is_file() else LANE / 'integrate.diff'   # core-patch.diff + the pilot.html tag
@@ -62,6 +70,15 @@ def _publish(theme: Path) -> Path:
     (site / 'index.html').write_text('<!doctype html><title>Explore Code</title><p>hub</p>')
     (site / 'favicon.ico').write_bytes(b'')
     (site / 'theme' / 'play-index.json').write_text('{}')
+    ga = site / 'ga'; ga.mkdir(exist_ok=True)
+    real = GRIDATLAS / GA_REL
+    if real.is_file():
+        shutil.copyfile(real, ga / 'grid_substations.geojson')
+    else:   # one substation with no inferred link, away from the graph's nodes
+        import json
+        (ga / 'grid_substations.geojson').write_text(json.dumps({'type': 'FeatureCollection', 'features': [
+            {'type': 'Feature', 'id': 'node/999999991', 'geometry': {'type': 'Point', 'coordinates': [-3.95, 52.35]},
+             'properties': {'name': 'Fixture Unlinked', 'voltage': '33000'}}]}))
     return site
 
 
@@ -96,20 +113,20 @@ def browser():
         b.close()
 
 
-def _open(browser, url, reduced=False, graph=True, w=390, h=844):
+def _open(browser, url, reduced=False, graph=True, w=390, h=844, query='', init=''):
     ctx = browser.new_context(viewport={'width': w, 'height': h}, has_touch=w < 900, is_mobile=w < 900,
                               reduced_motion='reduce' if reduced else 'no-preference')
-    ctx.add_init_script("try { localStorage.setItem('p-stick-hint', '1'); } catch (e) {}")
+    ctx.add_init_script("try { localStorage.setItem('p-stick-hint', '1'); } catch (e) {}" + init)
     pg = ctx.new_page(); errs = []
     pg.on('console', lambda m: errs.append(m.text) if m.type == 'error' and 'Failed to load resource' not in m.text else None)
     pg.on('pageerror', lambda e: errs.append(str(e)))
     pg.route('**/*', lambda r: r.continue_() if r.request.url.startswith('http://127.0.0.1') else r.abort())
-    pg.goto(url + '?offline=1', wait_until='load')
+    pg.goto(url + '?offline=1' + query, wait_until='load')
     pg.wait_for_function('window.PILOT && PILOT.debug && PILOT.debug().ready && PILOT.hyperjump && window.GRIDNAV', timeout=20000)
     pg.wait_for_timeout(300)
     pg.evaluate('PILOT.stop()')
     if graph:
-        pg.evaluate('PILOT.graph.load()')
+        pg.evaluate('PILOT.graph.load().then(() => 0)')
     else:
         pg.evaluate('PILOT.graph = null')
     pg.evaluate(f'PILOT.flyTo({LONDON[0]}, {LONDON[1]}, {{ instant: true, dist: 600, hdg: 330 }})')
@@ -216,6 +233,7 @@ def test_network_hops_and_step(scratch, browser):
     assert r['code'] is None, r['code']
     res = r['res']
     assert res['id'] == harker and res['kv'] == 400 and res['arrival']['via'] == 'network'
+    assert res['arrival']['profile'] in ('low', 'supersonic')
     assert list(res.keys())[:8] == ['id', 'name', 'kind', 'kv', 'lat', 'lon', 'neighbours', 'source']
     hops = pg.evaluate('window._hops')
     assert 1 <= len(hops) <= 15 and all(h['kind'] == 'substation' for h in hops)
@@ -224,9 +242,11 @@ def test_network_hops_and_step(scratch, browser):
     assert r['ms'] < 25000
     # no reader of the shared address ships yet (PILOT.fuse absent): the default writes nothing (R7 item 1)
     assert pg.evaluate("location.search").find('node=') < 0 or pg.evaluate("!!PILOT.fuse")
+    pg.evaluate(f"gridatlas.navigate('{harker}', {{ instant: true, updateUrl: true }})")   # asked for: written
+    assert pg.evaluate("location.search").find('node=' + harker.replace(':', '%3A')) >= 0
     assert pg.evaluate("gridatlas.here().id") == harker
-    # on a node: the see-through buttons show; '.' steps to the neighbour ahead, ',' to the one behind
-    assert pg.evaluate("!document.getElementById('p-hj').hidden")
+    # on a node: no pill of this module's own (the jump module draws the step control); '.' steps ahead, ',' back
+    assert pg.evaluate("document.querySelector('#p-hj') === null")
     nb = pg.evaluate("gridatlas.here().neighbours")
     pg.keyboard.press('.')
     pg.wait_for_function(f"!PILOT.hyperjump.busy() && gridatlas.here() && gridatlas.here().id !== '{harker}'", timeout=15000)
@@ -236,7 +256,7 @@ def test_network_hops_and_step(scratch, browser):
     assert pg.evaluate("gridatlas.here().id") == harker      # back the way we came
     keys = pg.evaluate("PILOT.keys().filter(k => k.owner === 'hyperjump').map(k => k.keys.join(''))")
     assert keys == ['.>', ',<'] and pg.evaluate('PILOT.keys.conflicts().length') == 0
-    b = pg.locator('#p-hj .p-hj-next').bounding_box(); assert b['width'] >= 44 and b['height'] >= 44
+    assert pg.evaluate("PILOT.hyperjump.controls()") is None
     url = pg.evaluate('gridatlas.handoff()')
     d = pg.evaluate('(u) => GRIDNAV.decodeParams(new URL(u).search)', url)
     assert url.startswith('https://gridatlas.globalgrid2050.com/') and d['node'] == harker and d['failures'] == [] and d['mode'] == 'highway'
@@ -271,7 +291,179 @@ def test_contract_conformance(scratch, browser):
     r = pg.evaluate("gridatlas.navigate('NS 590 650', { speed: 'hyper', via: 'network' }).then(r => r.arrival)")
     assert r['via'] == 'arc' and r['note'] == 'network path unknown'
     assert pg.evaluate("gridatlas.step(1).then(() => 'ok', e => e.code)") == 'NOT_READY'
-    assert pg.evaluate("document.getElementById('p-hj').hidden")
+    assert pg.evaluate("document.querySelector('#p-hj') === null")
+    assert not errs, errs
+    ctx.close()
+
+
+READY_COUNT = ";window._ready = 0; addEventListener('gridatlas:ready', function () { window._ready++; });"
+FOCUS = "window._f = []; PILOT.on('highway:focus', r => window._f.push(r ? r.id : null)); 0"
+GA_Q = '&ga=/ga/'
+DIST_NOTE = 'nearest by distance, not a known connection'
+
+
+def test_ready_focus_and_no_pill(scratch, browser):
+    ctx, pg, errs = _open(browser, scratch['integrated'], init=READY_COUNT)
+    pg.wait_for_function('PILOT.graph.ready', timeout=20000)
+    assert pg.evaluate('window._ready') == 1 and pg.evaluate('gridatlas.ready') is True
+    late = pg.evaluate("new Promise(r => { let n = 0; gridatlas.on('ready', d => { n++; setTimeout(() => r([n, d.app, d.version]), 50); }); })")
+    assert late == [1, 'pilot', '1'] and pg.evaluate('window._ready') == 1
+    assert pg.evaluate("document.querySelector('#p-hj') === null && document.querySelector('.p-hj-next, .p-hj-prev') === null")
+    keys = pg.evaluate("PILOT.keys().filter(k => k.owner === 'hyperjump').map(k => k.keys.join(''))")
+    assert keys == ['.>', ',<']
+    elstree, harker = _nid(pg, 'Elstree', 400), _nid(pg, 'Harker', 400)
+    pg.evaluate(FOCUS)
+    rec = pg.evaluate(f"gridatlas.navigate('{elstree}', {{ instant: true }}).then(r => ({{ id: r.id }}))")
+    assert pg.evaluate('window._f') == [elstree] == [rec['id']] and pg.evaluate('gridatlas.here().id') == elstree
+    f = pg.evaluate('PILOT.hyperjump.focus()')
+    assert f['id'] == elstree and list(f.keys()) == ['id', 'name', 'kind', 'kv', 'lat', 'lon', 'neighbours', 'source']
+    # a network trip: one focus per hop, then exactly one for the arrival, the same id as here()
+    pg.evaluate("window._f = []; window._hops = 0; gridatlas.on('navigate:hop', () => window._hops++); 0")
+    r = pg.evaluate(f"gridatlas.navigate('{harker}', {{ speed: 'hyper', via: 'network', instant: true }}).then(r => r.id, e => e.code)")
+    fs, hops = pg.evaluate('window._f'), pg.evaluate('window._hops')
+    assert r == harker and fs[-1] == harker == pg.evaluate('gridatlas.here().id'), (r, fs)
+    assert fs.count(harker) == 1 and len(fs) == hops + 1 and None not in fs, (fs, hops)
+    # abort: focus null
+    pg.evaluate("window._f = []; window._a = gridatlas.navigate({ lat: 55.86, lon: -4.25 }, { speed: 'normal' }).then(() => 'ok', e => e.code); 0")
+    pg.wait_for_timeout(400)
+    pg.evaluate('gridatlas.abort()')
+    assert pg.evaluate('window._a') == 'ABORTED' and pg.evaluate('window._f') == [None]
+    # flying off by hand after an arrival: focus null once
+    pg.evaluate(f"gridatlas.navigate('{elstree}', {{ instant: true }})")
+    pg.evaluate("window._f = []; PILOT.flyTo(51.0, -1.0, { instant: true, dist: 600 }); 0")
+    pg.wait_for_timeout(200)
+    assert pg.evaluate('window._f') == [None]
+    assert not errs, errs
+    ctx.close()
+
+
+def test_step_unknown_at_unconnected_substation(scratch, browser):
+    ctx, pg, errs = _open(browser, scratch['integrated'], query=GA_Q)
+    pg.wait_for_function("PILOT.graph.ready && PILOT.graph.status.all === 'ready'", timeout=30000)
+    nid = pg.evaluate("""(() => { const g = PILOT.graph;
+      const n = g.nodes.filter(x => x.conn === 'unknown' && x.kind === 'substation' && x.name && x.kv === 33)
+        .find(x => { const r = g.record(x.id); return r && r.neighbours === null && g.nearest(x.lat, x.lon, { graph: true }).km > 3; })
+        || g.nodes.find(x => x.conn === 'unknown' && x.name);
+      return n ? g.record(n.id).id : null; })()""")
+    assert nid and nid.startswith('sub:'), nid
+    pg.evaluate(FOCUS)
+    assert pg.evaluate(f"gridatlas.navigate('{nid}', {{ instant: true }}).then(r => r.id)") == nid
+    h = pg.evaluate('gridatlas.here()'); assert h['id'] == nid and h['neighbours'] is None
+    assert pg.evaluate('window._f') == [nid]
+    c0 = pg.evaluate('PILOT.camLL()')
+    e = pg.evaluate("gridatlas.step(1).then(r => ['ok', r.id], e => [e.code, e.message])")
+    assert e[0] == 'UNKNOWN_TARGET' and 'unknown' in e[1].lower(), e
+    e2 = pg.evaluate("gridatlas.step(-1).then(r => ['ok', r.id], e => [e.code, e.message])")
+    assert e2[0] == 'UNKNOWN_TARGET', e2
+    pg.keyboard.press('.'); pg.wait_for_timeout(700)
+    c1 = pg.evaluate('PILOT.camLL()')
+    assert abs(c0['lat'] - c1['lat']) < 1e-9 and abs(c0['lon'] - c1['lon']) < 1e-9 and not pg.evaluate('PILOT.hyperjump.busy()')
+    assert pg.evaluate('gridatlas.here().id') == nid and pg.evaluate('window._f') == [nid]
+    # the explicit option: nearest by distance, and it says so
+    r = pg.evaluate("gridatlas.step(1, { by: 'distance', instant: true }).then(r => r, e => ({ code: e.code }))")
+    assert 'code' not in r, r
+    assert r['id'] != nid and r['kind'] == 'substation' and r['arrival']['note'] == DIST_NOTE and r['arrival']['via'] == 'arc'
+    # names: with the full list joined an unknown name is UNKNOWN_TARGET (looked, not there)
+    assert pg.evaluate("gridatlas.navigate('Zzqx Nowhere Substation').then(() => 'ok', e => e.code)") == 'UNKNOWN_TARGET'
+    # WP11 nidFor (stubbed here when it has not landed): a substation given by place arrives as its sub: record
+    row = pg.evaluate(f"(() => {{ const r = PILOT.graph.record('{nid}'); return {{ lat: r.lat, lon: r.lon, name: r.name }}; }})()")
+    if not pg.evaluate("typeof PILOT.graph.nidFor === 'function'"):
+        pg.evaluate(f"PILOT.graph.nidFor = t => (t && Math.abs(t.lat - {row['lat']}) < 1e-7 && Math.abs(t.lon - {row['lon']}) < 1e-7) ? '{nid}' : null")
+    pg.evaluate("PILOT.flyTo(51.0, -1.0, { instant: true, dist: 600 })")
+    got = pg.evaluate("(row) => gridatlas.navigate(row, { instant: true }).then(r => r.id, e => e.code)", row)
+    assert got == nid, got
+    assert not errs, errs
+    ctx.close()
+
+
+def test_resolver_registry_and_offline_names(scratch, browser):
+    ctx, pg, errs = _open(browser, scratch['integrated'])
+    pg.wait_for_function("PILOT.graph.ready && String(PILOT.graph.status.all).indexOf('failed') === 0", timeout=30000)
+    pg.evaluate("""window._calls = []; window._un = gridatlas.resolver('repd:', id => { window._calls.push(id);
+      return id === 'repd:6502' ? { lat: 51.33, lon: 0.95, name: 'Cleve Hill (fixture)', kv: null } : null; }); 0""")
+    r = pg.evaluate("gridatlas.navigate('repd:6502', { instant: true }).then(r => r, e => ({ code: e.code }))")
+    assert r.get('id') == 'repd:6502' and r['kind'] == 'repd' and r['kv'] is None, r
+    assert pg.evaluate('window._calls') == ['repd:6502'] and pg.evaluate('gridatlas.here().id') == 'repd:6502'
+    assert pg.evaluate("gridatlas.navigate('repd:1').then(() => 'ok', e => e.code)") == 'UNKNOWN_TARGET'   # looked, not there
+    assert pg.evaluate("gridatlas.navigate('ukpn:123').then(() => 'ok', e => e.code)") == 'UNKNOWN_TARGET'  # no resolver
+    pg.evaluate("gridatlas.resolver('ukpn', () => Promise.reject(new Error('source down'))); 0")   # ; 0: Playwright calls a returned function
+    assert pg.evaluate("gridatlas.navigate('ukpn:123').then(() => 'ok', e => e.code)") == 'UNAVAILABLE'      # could not look
+    pg.evaluate('window._un()')
+    assert pg.evaluate("gridatlas.navigate('repd:6502').then(() => 'ok', e => e.code)") == 'UNKNOWN_TARGET'
+    assert pg.evaluate("(() => { try { gridatlas.resolver('pt', () => null); return 'ok'; } catch (e) { return e.name; } })()") == 'TypeError'
+    assert pg.evaluate('PILOT.gridatlas.resolver === PILOT.hyperjump.resolver')
+    # offline without the full substation list: a name missing from the connected graph is unknown, not absent
+    e = pg.evaluate("gridatlas.navigate('Zzqx Nowhere Substation').then(() => ['ok'], e => [e.code, e.message])")
+    assert e[0] == 'UNAVAILABLE' and 'unknown' in e[1].lower(), e
+    assert pg.evaluate("gridatlas.navigate('Harker').then(r => r.kind, e => e.code)") in ('substation', 'AMBIGUOUS')
+    # away from every node: step does not snap to the nearest node
+    pg.evaluate("PILOT.flyTo(50.2, -6.9, { instant: true, dist: 600 })"); pg.wait_for_timeout(150)
+    c0 = pg.evaluate('PILOT.camLL()')
+    e = pg.evaluate("gridatlas.step(1).then(r => ['ok', r.id], e => [e.code, e.message])")
+    assert e[0] == 'UNKNOWN_TARGET' and 'unknown' in e[1].lower(), e
+    c1 = pg.evaluate('PILOT.camLL()'); assert abs(c0['lat'] - c1['lat']) < 1e-9
+    assert not errs, errs
+    ctx.close()
+
+
+MILE_KM = 1.609344
+DEG_KM = 6378.137 * 3.141592653589793 / 180
+
+
+def _north(km):
+    return (LONDON[0] + km / DEG_KM, LONDON[1])
+
+
+def _speeds(tr):
+    return [_km(tr[i][1:3], tr[i + 1][1:3]) * 1000 / max(1e-3, (tr[i + 1][0] - tr[i][0]) / 1000) for i in range(len(tr) - 1)]
+
+
+def test_49_miles_is_a_low_transit(scratch, browser):
+    ctx, pg, errs = _open(browser, scratch['integrated'], graph=False)
+    q0 = pg.evaluate('location.search')
+    a0 = pg.evaluate('PILOT.camLL().alt')
+    t = _north(49 * MILE_KM)
+    r = pg.evaluate(TRACE, [{'lat': t[0], 'lon': t[1], 'name': '49 miles north'}, {'speed': 'hyper'}])
+    assert r['code'] is None, r['code']
+    assert r['res']['arrival']['profile'] == 'low' and 77 < r['res']['arrival']['distanceKm'] < 81
+    alts = [p[3] for p in r['tr']]
+    assert max(alts) <= max(alts[0], alts[-1]) + 50 and max(alts) < a0 + 400, (max(alts), alts[0], alts[-1])   # no climb
+    assert pg.evaluate('location.search') == q0                      # R7: no URL write by default (no PILOT.fuse)
+    hud = pg.evaluate("(() => { const e = document.querySelector('[data-key=hyperjump]'); return e && !e.hidden ? e.textContent : null; })()")
+    assert hud and hud.startswith(r['res']['name']) and hud.endswith(' away') and 'km/h' not in hud, hud   # arrival: name and distance (a point is named by its coordinates)
+    pg.evaluate("PILOT.flyTo(51.0, -1.0, { instant: true, dist: 600 })"); pg.wait_for_timeout(150)
+    assert pg.evaluate("(document.querySelector('[data-key=hyperjump]') || {}).hidden !== false")   # flying off clears it
+    assert not errs, errs
+    ctx.close()
+
+
+def test_51_miles_climbs_goes_supersonic_and_hovers(scratch, browser):
+    ctx, pg, errs = _open(browser, scratch['integrated'], graph=False)
+    t = _north(51 * MILE_KM)
+    pg.evaluate("window._hud = []; window._hudT = setInterval(() => { const e = document.querySelector('[data-key=hyperjump]'); if (e && !e.hidden) window._hud.push(e.textContent); }, 100); 0")
+    r = pg.evaluate(TRACE, [{'lat': t[0], 'lon': t[1], 'name': '51 miles north'}, {'speed': 'fast'}])
+    pg.evaluate('clearInterval(window._hudT)')
+    assert r['code'] is None, r['code']
+    res, tr = r['res'], r['tr']
+    assert res['arrival']['profile'] == 'supersonic' and 80.5 < res['arrival']['distanceKm'] < 84
+    alts = [p[3] for p in tr]
+    top = max(alts)
+    assert top > alts[0] + 1000 and top > alts[-1] + 1000, (alts[0], top, alts[-1])   # climb, cruise high, drop
+    n = len(tr)
+    assert alts[n // 2] > 0.9 * top and alts[n // 10] < 0.9 * top and alts[-n // 10] < 0.9 * top   # cruise mid-flight, climb and drop at the ends
+    sp = _speeds(tr)
+    med = lambda xs: sorted(xs)[len(xs) // 2]
+    mid = sp[int(n * 0.3):int(n * 0.7)]
+    assert med(mid) > 1235 / 3.6, med(mid)                            # supersonic cruise (1,235 km/h)
+    assert med(sp[-3:]) < 0.25 * med(mid)                              # slows into the arrival
+    c1 = pg.evaluate('PILOT.camLL()')
+    assert c1['speed'] == 0 and _km((c1['lat'], c1['lon']), t) < 1.5
+    pg.wait_for_timeout(400)
+    c2 = pg.evaluate('PILOT.camLL()')                                  # hovering: holds position and height
+    assert abs(c2['lat'] - c1['lat']) < 1e-6 and abs(c2['alt'] - c1['alt']) < 1
+    hud = pg.evaluate('window._hud')
+    assert hud and any('km/h' in h and 'HEIGHT' in h and 'km to go' in h for h in hud), hud[:3]
+    assert any(h.startswith('MACH') for h in hud), hud
     assert not errs, errs
     ctx.close()
 
@@ -287,3 +479,6 @@ def test_module_shell_contract():
     assert 'eval(' not in body and 'document.write' not in body and 'fetch(' not in body
     assert '6371' not in js                                  # one earth model: PILOT.dist (R = 6378.137 km)
     assert not re.search(r'\b(god|holy|bless|pray|heaven|divine|sacred|miracle)\w*', js, re.I)
+    assert "id = 'p-hj'" not in body and '.p-hj-next' not in body   # one step control: the jump module's
+    assert 'gridatlas:ready' in body and "'highway:focus'" in body
+    assert len(re.findall(r'80\.467', body)) == 1 and 'LONG_LEG_KM' in body   # one named 50 mile threshold
