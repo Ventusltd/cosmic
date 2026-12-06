@@ -133,7 +133,7 @@
   // drawn, never during a jump and never offline. A file that is absent, unreadable or made for another line file is
   // left alone: that voltage keeps the grid module's own points and the page says nothing about it.
   var LP_RELEASE = '202612061900';
-  var LP_PIN = '';
+  var LP_PIN = 'e8a8017981609e0ef990207596a90a1194ad032a';
   var LP_SCHEMA = 'gridatlas.line-points.v1', LP_SCALE = 10000000, LP_RETRY_MS = 60000, LP_TRIES = 3;
   var RAD = Math.PI / 180, REDUCED = !!(P.reduced || (W.matchMedia && W.matchMedia('(prefers-reduced-motion: reduce)').matches));
 
