@@ -38,6 +38,7 @@ ALLOWED_HOSTS = {
     'www.esri.com': 'Esri credit link',
     'github.com': 'source links',
     'globalgrid2050.com': 'Pipeline News site link (estate homepage domain)',
+    'code.globalgrid2050.com': 'Explore Code itself (section links), cosmic custom domain',
     'carto.com': 'CARTO attributions link',
     'www.arcgis.com': 'Esri World Imagery item page (credit link)',
     'registry.opendata.aws': 'AWS Terrain Tiles registry page (credit link)',
