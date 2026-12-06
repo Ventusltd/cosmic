@@ -439,7 +439,8 @@ def test_unknown_voltage_is_neutral_not_33kv(served, browser):
         rep = pg.evaluate(f"""new Promise(r => PILOT.emit('grid:query', {{ lat: {LA - 0.001}, lon: {LO + 0.002}, n: 1, reply: (l) => r(l) }}))""")
         assert rep[0]['name'] == 'Fixture voltage-unknown Sub' and rep[0]['kv'] is None, rep
         g = _code(GRID)
-        assert "g.fillStyle = u ? UNK_COL : CLS_COL[c]" in g and "var UNK_COL = '#6f7782'" in g
+        # A7's law batches markers by class: the unknown group (5) is filled with UNK_COL, never a voltage class colour (train 4b)
+        assert "g.fillStyle = gi === 5 ? UNK_COL : CLS_COL[CLS[gi]]" in g and "(u ? 5 : clsIx(c))" in g and "var UNK_COL = '#6f7782'" in g
         assert not errs, errs
     finally:
         ctx.close()
