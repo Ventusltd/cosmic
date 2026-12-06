@@ -756,7 +756,8 @@ def test_arrival_at_294_m_towers_stand_up_nearest_first(served, browser):
             DIAG['rise_shots'] = rise
         except Exception as e:
             DIAG['rise_shots'] = f'not taken: {type(e).__name__}: {str(e)[:200]}'
-        seen_rising, s = False, None
+        # the pictures take seconds: what was rising while they were taken counts as seen
+        seen_rising, s = isinstance(DIAG['rise_shots'], list) and any(r['before']['rising'] > 0 for r in DIAG['rise_shots']), None
         try:
             pg.wait_for_function("['ready', 'failed'].includes(PILOT.pylons.stats().footprints.state)", timeout=8000)
         except Exception:
