@@ -7,8 +7,14 @@
      v.lod 4 (25-150 km): 400 and 275 kV lines simplified to ~1.5 km vertex spacing, substations of the 275 kV class
                           and above, labels for named 400 kV substations through the core label placer;
      v.lod 5 (150 km+):   400 and 275 kV lines at ~6 km spacing, short spans dropped, 400/275 kV nodes as small dots.
-   Lower down the grid module draws as before: 132 kV joins below 6 km, 66 kV and every substation below 2.5 km, and
-   UKPN secondaries only close to the ground (pilot-ukpn.js). With the dark grid on, the ground stays a dark wireframe
+   WIDE-132 (B11, owner addendum 21): a voltage the visitor has switched on is drawn at every height. From 25 km up,
+   132 and 66 kV (when switched on) are one thin stroke each in the grid module's own colour, under 275 and 400 kV,
+   simplified along their mapped route (Douglas-Peucker, 0.5 / 1 / 2 km; never a grid staircase), from the lines the
+   grid module has already parsed (no second download, no second parse). Segments come from PILOT.budget: 400 and
+   275 kV are counted first with take() and never cut; 132 then 66 kV ask takeThin(), so a spent pool thins 66 kV
+   first, then 132 kV, evenly over the map (segments sit in a golden-ratio hash order, so any cut is a spread, not a
+   hole). When a switched-on voltage is thinned or cannot be drawn at all, its row in the Grid panel says so.
+   Lower down the grid module draws (with its own caps by height), and UKPN secondaries only close to the ground. With the dark grid on, the ground stays a dark wireframe
    graticule to the horizon at every height.
 
    PILOT.overview()  flies up to frame the whole GB network (north up, pitched down) and resolves on arrival;
@@ -92,6 +98,179 @@
     });
   }
 
+  // ---- WIDE-132: 132 and 66 kV from height (thin strokes, takeThin), only when the visitor has switched them on
+  var THIN_KINDS = ['132', '66'];                          // take order: 132 before 66, so a spent pool drops 66 first
+  var THIN_PACK = [{ tol: 500, min: 1000 }, { tol: 1000, min: 2000 }, { tol: 2000, min: 3000 }];   // metres
+  var THIN_FROM = { 4: 0, 5: 1 };                          // finest pack tried at each level; coarser ones if the pool is short
+  var TH = {};                                             // kind -> { from: source object, packs: [], busy }
+  var thinState = {}, thinNoteT = 0;
+  function gridApi() { var gl = P.layer && P.layer('grid'); return gl && gl._api ? gl._api : null; }
+  function thinOn(k) {
+    var gl = P.layer && P.layer('grid'); if (gl && gl.visible === false) return false;
+    var api = gridApi(); if (api && api.on) return !!api.on[k];
+    kindOn(k); return !!(onV && onV[k] === true);          // off unless switched on (the grid module's default)
+  }
+  // colour from the modules' own tables (pilot-grid.js K, else pilot-lines3d.js), never a literal here
+  function thinCol(k) {
+    var api = gridApi(); if (api && typeof api.col === 'function' && api.col(k)) return api.col(k);
+    return P.lines3d && typeof P.lines3d.colour === 'function' ? P.lines3d.colour(k) : null;
+  }
+  // polylines as flat [lat, lon, ...] views: the grid module's packed arrays when it has them (shared, not copied)
+  function polylines(src) {
+    var out = [];
+    if (src && src.ll && src.lines) { src.lines.forEach(function (L) { if (L.n >= 2) out.push(src.ll.subarray(L.s * 2, (L.s + L.n) * 2)); }); return out; }
+    ((src && src.features) || []).forEach(function (f) {
+      var g = f && f.geometry; if (!g) return;
+      (g.type === 'LineString' ? [g.coordinates] : g.type === 'MultiLineString' ? g.coordinates : []).forEach(function (c) {
+        if (!c || c.length < 2) return; var a = new Float32Array(c.length * 2);
+        for (var i = 0; i < c.length; i++) { a[i * 2] = c[i][1]; a[i * 2 + 1] = c[i][0]; } out.push(a);
+      });
+    });
+    return out;
+  }
+  // Douglas-Peucker on one line in local metres: keeps the mapped bends, drops vertices within tol of the chord
+  function simplify(a, tol, keep) {
+    var n = a.length / 2, kx = 111320 * Math.cos(a[0] * rad), ky = 111320, t2 = tol * tol, stack = [0, n - 1];
+    keep[0] = 1; keep[n - 1] = 1;
+    while (stack.length) {
+      var j = stack.pop(), i = stack.pop(), x0 = a[i * 2 + 1] * kx, y0 = a[i * 2] * ky, dx = a[j * 2 + 1] * kx - x0, dy = a[j * 2] * ky - y0, l2 = dx * dx + dy * dy, md = -1, mi = -1;
+      for (var m = i + 1; m < j; m++) {
+        var px = a[m * 2 + 1] * kx - x0, py = a[m * 2] * ky - y0, t = l2 ? Math.max(0, Math.min(1, (px * dx + py * dy) / l2)) : 0, ex = t * dx - px, ey = t * dy - py, d = ex * ex + ey * ey;
+        if (d > md) { md = d; mi = m; }
+      }
+      if (md > t2) { keep[mi] = 1; stack.push(i, mi, mi, j); }
+    }
+  }
+  // one pack: unique segments [la1, lo1, la2, lo2] with a bbox each, in golden-ratio hash order (the estate's mod
+  // method: key x 2654435769 mod 2^32), so drawing the first n of those in view is an even spread over the map
+  function packThin(lines, P_) {
+    var seg = [], keep;
+    lines.forEach(function (a) {
+      var n = a.length / 2, len = 0;
+      for (var i = 1; i < n; i++) len += approxM(a[i * 2 - 2], a[i * 2 - 1], a[i * 2], a[i * 2 + 1]);
+      if (len < P_.min) return;                          // shorter than a few pixels from this height
+      keep = new Uint8Array(n); simplify(a, P_.tol, keep);
+      var p = 0; for (i = 1; i < n; i++) if (keep[i]) { seg.push(a[p * 2], a[p * 2 + 1], a[i * 2], a[i * 2 + 1]); p = i; }
+    });
+    var ns = seg.length / 4, ord = new Array(ns);
+    for (var k = 0; k < ns; k++) ord[k] = k;
+    ord.sort(function (x, y) { return (Math.imul(x + 1, 2654435769) >>> 0) - (Math.imul(y + 1, 2654435769) >>> 0); });
+    var out = new Float32Array(ns * 4);
+    ord.forEach(function (o, k) { for (var c = 0; c < 4; c++) out[k * 4 + c] = seg[o * 4 + c]; });
+    return { s: out, n: ns };
+  }
+  // source for one kind: the grid module's parsed lines (it loads them when switched on, its row says "loading");
+  // without the grid module's test hook, the same memoised fetch (same URL: no second download)
+  function thinSource(k) {
+    var api = gridApi();
+    if (api && api.lines) {
+      var Lk = api.lines(k); if (Lk) return Lk;
+      var s = api.state && api.state[k];
+      if (s && s.state === 'off' && api.load) api.load(k).catch(function () { /* the row says so */ });
+      return null;
+    }
+    var t = TH[k] || (TH[k] = { packs: [] });
+    if (!t.gj && !t.asked && P.data && P.data.fetchJSON && src(k) && !P.offline) {
+      t.asked = true; P.data.fetchJSON(src(k), { cache: true, timeout: 30000 }).then(function (gj) { t.gj = gj; }, function () { t.asked = false; });
+    }
+    return t.gj || null;
+  }
+  // pack off the frame: one pack per idle slice (a few ms each for 132 kV), never more than once per source
+  function thinPacks(k) {
+    var from = thinSource(k); if (!from) return null;
+    var t = TH[k] || (TH[k] = { packs: [] });
+    if (t.from !== from) { t.from = from; t.packs = []; t.lines = null; t.busy = false; }
+    if (t.packs.length < THIN_PACK.length && !t.busy) {
+      t.busy = true;
+      var run = function () {
+        if (t.from !== from) return;
+        if (!t.lines) t.lines = polylines(from);
+        t.packs.push(packThin(t.lines, THIN_PACK[t.packs.length]));
+        if (t.packs.length === THIN_PACK.length) t.lines = null;   // views or small arrays: let them go
+        t.busy = false;
+      };
+      if (W.requestIdleCallback) W.requestIdleCallback(run, { timeout: 500 }); else setTimeout(run, 0);
+    }
+    return t.packs;
+  }
+  function inView(pk, b) {
+    var s = pk.s, n = 0;
+    for (var i = 0; i < pk.n; i++) {
+      var o = i * 4, a1 = s[o], b1 = s[o + 1], a2 = s[o + 2], b2 = s[o + 3];
+      if (!((a1 < b.s && a2 < b.s) || (a1 > b.n && a2 > b.n) || (b1 < b.w && b2 < b.w) || (b1 > b.e && b2 > b.e))) n++;
+    }
+    return n;
+  }
+  // the row in the Grid panel says what happens to a switched-on voltage at this height (plain words; never "none")
+  var THIN_WORDS = {
+    thin: 'thin lines from this height',
+    thinned: 'thinned from this height to keep the picture smooth: some sections left out',
+    none: 'not drawn at this height to keep the picture smooth; the lines are there, go lower to see them',
+    wait: 'preparing the view from height…'
+  };
+  function setThinState(k, st) {
+    if (thinState[k] === st) return;
+    thinState[k] = st;
+    if (P.emit) P.emit('zoomout:thin', { kind: k, state: st || null, text: st ? THIN_WORDS[st] : '' });
+    rowNotes();
+  }
+  // until the grid module renders these notes itself (hunk: api.rowNote), write them into its row
+  function rowNotes() {
+    var api = gridApi(); if (api && api.rowNote) return;
+    THIN_KINDS.forEach(function (k) {
+      var row = D.querySelector('[data-p-grid-on="' + k + '"]'); if (!row) return;
+      var el = row.querySelector('[data-p-wide-note]'), txt = thinState[k] ? THIN_WORDS[thinState[k]] : '';
+      if (!txt) { if (el) el.remove(); return; }
+      if (!el) { el = D.createElement('small'); el.setAttribute('data-p-wide-note', k); el.className = 'p-wide-note'; row.appendChild(el); }
+      if (el.textContent !== txt) el.textContent = txt;
+    });
+  }
+  function drawThin(g, v, b, L, c) {
+    var avail = c ? Math.max(0, c.seg + c.thinSeg - P.budget.frameGiven() - P.budget.frameThin()) : Infinity;
+    var job = [];
+    THIN_KINDS.forEach(function (k) {
+      if (!thinOn(k)) { setThinState(k, null); delete stats.thin[k]; return; }
+      var packs = thinPacks(k);
+      if (!packs) { setThinState(k, null); return; }        // still loading: the grid row says "loading …"
+      if (!packs.length) { setThinState(k, 'wait'); return; }
+      job.push({ k: k, packs: packs });
+    });
+    if (!job.length) return;
+    // the finest pack that fits what is left of the pool, coarser ones before cutting
+    var p0 = THIN_FROM[L] || 0, p = p0, want;
+    for (;;) {
+      want = job.map(function (j) { var q = Math.min(p, j.packs.length - 1); return { q: q, n: inView(j.packs[q], b) }; });
+      var tot = want.reduce(function (a, w) { return a + w.n; }, 0);
+      if (tot <= avail || p >= THIN_PACK.length - 1) break;
+      p++;
+    }
+    var px = c ? c.thinPx : 1, alpha = c ? c.thinAlpha : 0.5;
+    // pool: 132 first then 66; stroke: 66 first, 132 over it, both under 275 / 400 (drawn after this)
+    var grant = job.map(function (j, i) { return P.budget ? P.budget.takeThin('zoom-thin-' + j.k, want[i].n) : want[i].n; });
+    for (var ji = job.length - 1; ji >= 0; ji--) {
+      var j = job[ji], pk = j.packs[want[ji].q], s = pk.s, n = grant[ji], col = thinCol(j.k), drawn = 0;
+      stats.thin[j.k] = { want: want[ji].n, given: n, drawn: 0, pack: want[ji].q };
+      setThinState(j.k, want[ji].n > 0 && n === 0 ? 'none' : n < want[ji].n || want[ji].q > p0 ? 'thinned' : 'thin');
+      if (!n || !col) continue;
+      g.beginPath();
+      for (var i = 0; i < pk.n && drawn < n; i++) {
+        var o = i * 4, a1 = s[o], b1 = s[o + 1], a2 = s[o + 2], b2 = s[o + 3];
+        if ((a1 < b.s && a2 < b.s) || (a1 > b.n && a2 > b.n) || (b1 < b.w && b2 < b.w) || (b1 > b.e && b2 > b.e)) continue;
+        drawn++;
+        var pa = proj(v, a1, b1), pb = proj(v, a2, b2); if (!pa || !pb) continue;
+        g.moveTo(pa.x, pa.y); g.lineTo(pb.x, pb.y);
+      }
+      stats.thin[j.k].drawn = drawn;
+      g.save(); g.globalAlpha = alpha; g.strokeStyle = col; g.lineWidth = px; g.stroke(); g.restore();
+    }
+  }
+  function thinIdle() { THIN_KINDS.forEach(function (k) { setThinState(k, null); }); stats.thin = {}; }
+  var thinFr = 0;   // below 25 km the grid module draws (its own caps): clear the notes; keep them on a re-rendered row
+  if (P.onFrame) P.onFrame(function () {
+    if (++thinFr % 20) return;
+    if ((stats.lod || 0) < 4) { if (THIN_KINDS.some(function (k) { return thinState[k]; })) thinIdle(); } else rowNotes();
+  });
+
   // ---- what the visitor has switched on (pilot-grid.js keeps its voltage toggles in localStorage 'p-grid-on')
   var onT = 0, onV = null;
   function kindOn(k) {
@@ -125,7 +304,7 @@
   function inBox(b, s, n, w, e) { return !(n < b.s || s > b.n || e < b.w || w > b.e); }
 
   // ---- the wide layer
-  var stats = { segs: 0, nodes: 0, labels: 0, lod: 0, ms: 0 };
+  var stats = { segs: 0, nodes: 0, labels: 0, lod: 0, ms: 0, thin: {} };
   var layer = {
     id: 'zoom-wide', title: 'Whole network: 400/275 kV lines and major substations (OSM via GridAtlas)', order: 29, visible: true, wide: true,
     _drawn: [],
@@ -138,6 +317,14 @@
       if (darkOn() && !wireLayer()) { g.fillStyle = '#020507'; g.fillRect(0, 0, v.w, v.h); graticule(g, v); }
       var b = v.wide || GB, L = v.lod >= 5 ? 5 : 4, far = v.lod >= 5 ? 0.8 : 1;
       g.lineCap = 'round'; g.lineJoin = 'round';
+      // phone budget: 400 and 275 kV counted from the shared pool first (never cut), then thin 132 and 66 kV
+      var cb = P.budget && P.budget.caps ? P.budget.caps(v) : null, wantW = 0;
+      for (var wk = 0; wk < KINDS.length; wk++) {
+        var NW = NET[KINDS[wk]] && NET[KINDS[wk]][L]; if (!NW || !kindOn(KINDS[wk])) continue;
+        for (var wi = 0; wi < NW.n; wi++) if (inBox(b, NW.bb[wi * 4], NW.bb[wi * 4 + 1], NW.bb[wi * 4 + 2], NW.bb[wi * 4 + 3])) wantW += NW.st[wi * 2 + 1] - 1;
+      }
+      if (cb) P.budget.take('zoom-wide', wantW);
+      drawThin(g, v, b, L, cb);
       for (var ki = KINDS.length - 1; ki >= 0; ki--) {   // 275 first, 400 on top
         var k = KINDS[ki], N = NET[k] && NET[k][L]; if (!N || !kindOn(k)) continue;
         g.beginPath();
@@ -168,7 +355,7 @@
         g.fillStyle = '#f2f2f2'; g.fill(); g.lineWidth = 1; g.strokeStyle = 'rgba(0,0,0,0.75)'; g.stroke();
         if (P.label && lab.length) {   // the core placer declutters, avoids the chrome and caps phones
           lab.sort(function (a, c) { return a.d - c.d; });
-          for (var z = 0; z < lab.length && z < 60; z++) if (P.label(S.name[lab[z].i], lab[z].x, lab[z].y, { pri: 30, d: lab[z].d, r: 4, group: 'zoom-wide', key: 'zw:' + lab[z].i })) stats.labels++;
+          for (var z = 0, zc = Math.min(60, cb ? P.budget.caps(v).nodes : 60); z < lab.length && z < zc; z++) if (P.label(S.name[lab[z].i], lab[z].x, lab[z].y, { pri: 30, d: lab[z].d, r: 4, group: 'zoom-wide', key: 'zw:' + lab[z].i })) stats.labels++;
         }
       }
       stats.ms = stats.ms * 0.9 + (performance.now() - t0) * 0.1;
