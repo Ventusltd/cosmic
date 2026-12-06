@@ -259,6 +259,7 @@
       duration: o.duration || 5, instant: o.instant }).then(function (r) { sync(true); return r; });
   };
   overview.saved = function () { return backTo ? { lat: backTo.lat, lon: backTo.lon, agl: backTo.agl, hdg: backTo.hdg, pitch: backTo.pitch } : null; };
+  overview.ring = function () { return ringAt && backTo && high() ? { x: ringAt.x, y: ringAt.y, r: ringAt.r } : null; };   // tests
   overview.fitAlt = fitAlt;
   overview.box = GB;
   P.overview = overview;
