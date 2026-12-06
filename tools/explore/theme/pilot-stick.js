@@ -214,7 +214,7 @@
     if (D.documentElement.style.getPropertyValue('--p-stick-top') !== t) D.documentElement.style.setProperty('--p-stick-top', t);
   }
   W.addEventListener('resize', function () { base = {}; bl.style.bottom = right.style.bottom = ''; place(); });
-  P.on('sheet', function () { setTimeout(function () { base = {}; place(); }, 0); });
+  P.on('panel', function () { setTimeout(function () { base = {}; place(); }, 0); });   // the core emits 'panel' when a sheet opens or closes (nothing sends 'sheet')
 
   // ---- drive the core
   var hook = typeof P.stickInput === 'function' ? P.stickInput : typeof P.input === 'function' ? P.input : null;   // SPEC 13 name, then the v1 name
