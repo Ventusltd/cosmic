@@ -199,12 +199,17 @@
     var r = rise[kind]; if (!r || now - r.last > 1000) r = rise[kind] = { t0: now, last: now }; r.last = now;
     return Math.min(1, (now - r.t0) / RISE_MS);
   }
-  function strokeKind(g, v, kind, segs, ll, placeOf, col, onPick, now) {
+  // ends (optional): the end vertex of each stroke, ends[i] for segs[i]. Without it a stroke runs to the next vertex.
+  // The grid module passes it when the phone budget's level-of-detail law (PILOT.budget.thinRuns) has thinned a
+  // voltage along the line: each chord runs from one kept vertex of the 450 m copy to the next of the same line, so
+  // the line is drawn whole in fewer strokes instead of with gaps. A chord is a simplified route: no tower marker
+  // is drawn on one, whatever placeOf says.
+  function strokeKind(g, v, kind, segs, ll, placeOf, col, onPick, now, ends) {
     var F = frame(v, now), kv = cls(kind), G = GEO[kv], f = v.f || Math.max(v.w, v.h) * 0.62, share = -1;
     var paths = BANDS.map(function () { return new Path2D(); }), towers = null, seen = null;
     var clipped = [], used = [0, 0, 0, 0];
     for (var i = 0; i < segs.length; i++) {
-      var s = segs[i], la1 = ll[s * 2], lo1 = ll[s * 2 + 1], la2 = ll[s * 2 + 2], lo2 = ll[s * 2 + 3];
+      var s = segs[i], e = ends ? ends[i] : s + 1, la1 = ll[s * 2], lo1 = ll[s * 2 + 1], la2 = ll[e * 2], lo2 = ll[e * 2 + 1];
       var g1 = gnd(la1, lo1), g2 = gnd(la2, lo2);
       var A = v.project(la1, lo1, g1), B = v.project(la2, lo2, g2);
       if (!A || !B) { if (A || B) clipped.push([la1, lo1, g1, la2, lo2, g2]); continue; }
@@ -213,7 +218,7 @@
       F.segs++; used[bi]++;
       paths[bi].moveTo(A.x, A.y); paths[bi].lineTo(B.x, B.y);
       // tower markers: own explicit overhead tag only, at the two MAPPED points of this segment, never between them
-      if (placeOf && st.markers && F.towers < F.towerCap && G.top * f / Math.max(1, d) > 8 && towerOK(placeOf(s))) {
+      if (placeOf && !ends && st.markers && F.towers < F.towerCap && G.top * f / Math.max(1, d) > 8 && towerOK(placeOf(s))) {
         towers = towers || new Path2D(); seen = seen || {};
         if (share < 0) { share = riseShare(kind, now); if (share < 1) F.rising++; }
         [[s, la1, lo1, g1, A], [s + 1, la2, lo2, g2, B]].forEach(function (t) {
@@ -252,7 +257,11 @@
       if (!st.on) return;
       var sl = P.layer && P.layer('grid-subs'); if (!sl || !sl.visible || !sl._drawn || !sl._drawn.length) return;
       var F = frame(v, now), cap = F.beaconCap;   // PERF fix 3: min(class cap, PILOT.budget.caps(v).nodes)
-      var list = sl._drawn.filter(function (o) { return o.c && o.la != null; });
+      // Ruling for train 4 (relay 2040): the columns keep today's rule. With the level-of-detail law every substation
+      // on screen has a marker, and the grid module says which of them train 3 marked at this height (o.col; its
+      // class-by-height table): only those carry a column, so the columns in any view are what they were. A marker
+      // with no such word (a grid module without the law) carries one as before.
+      var list = sl._drawn.filter(function (o) { return o.c && o.la != null && o.col !== 0; });
       if (list.length > cap) { list.sort(function (a, b) { return b.c - a.c || a.d - b.d; }); list = list.slice(0, cap); }
       var agl = Math.max(1, (v.cam && v.cam.agl) || 1), grow = Math.min(60, Math.max(1, agl / 1200));
       var paths = {};   // class + near/far -> [halo, core, tip]
