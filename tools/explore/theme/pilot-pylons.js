@@ -1,62 +1,38 @@
-/* Pilot module "pylons" (FLUID-5 lane N4; owner addenda 5, 16, 17, 19, 20 and 26): pylons at the mapped points of
-   overhead lines, shaped by voltage class, that stand up along the line; their conductors; and the mapped fence of a
-   substation; all inside the local survey window.
-
-   What is mapped and what is drawn by class
-     - A mapped point of an overhead line is usually a tower in OpenStreetMap, but the data held here does not tag it
-       as one. What stands there is a tower-shaped MARKER AT A MAPPED POINT, not a surveyed tower ("tower" below). The
-       owner allows the page to call it a pylon as long as it says that pylons stand at mapped points of the line
-       (addendum 26): the label, the note and the line card say so.
-     - WHERE a tower stands: only at a mapped point of a section that PILOT.seen calls 'seen' (the source way is tagged
-       as an overhead line). pilot-lines3d.js keeps that index and hands the sections over through
-       PILOT.lines3d.seenPoints(kind, box); the points release below, when it is published, gives the same sections
-       their source points. Nothing else is read and nothing is guessed. Never between mapped
-       points, never on a cable, never where the source is silent. A point closer than 60 m to the last tower kept on
-       its section is skipped, never moved (pylons-real.js MERGE_M); an end point that sits on a substation's own
-       point is where the line lands, not a tower; sections that share a point share one tower; a point inside a
-       mapped substation outline carries no tower (pylons-real.js: the line ends at a gantry inside the fence).
-     - WHAT it looks like: tower shape, height and conductor sag are drawn by voltage class from the owner's
-       pylons-real.js tables, not surveyed. The page says so once, in the credit line and in one note. 66 kV, which
-       those tables do not cover, is a plain mast with one bar, not a lattice.
-     - The fence: the substation's mapped outline (OpenStreetMap, as matched to the GridAtlas points in the
-       simulator's footprint file), drawn only where PILOT.seen says the substation can be seen. The equipment See
-       Through draws by rule inside a fence (gantries, busbars, transformers) is assumed, not mapped: it is behind ONE
-       flag, BY_RULE, off until the owner rules, and while it is off nothing by rule is drawn inside a fence.
-   How it moves (the simulator's morph.js idea, per piece, as See Through's see3d.js plays it): a height scale 0 to 1
-   on the cubic in-out curve. Towers start nearest first and the start travels away from the viewer at one typical
-   400 kV span every 0.24 s; a span of conductors is strung once both of its towers are up. It plays whenever the
-   towers come into view: on arrival after a jump, on coming down into the window, when a voltage is switched on.
-   Reduced motion: everything stands at once. Nothing is drawn during a jump or above the level of detail at which
-   pilot-budget.js allows towers, and every line segment drawn is taken from its shared pool (nearest first; when the
-   pool is short a tower falls back to a plain mast before any tower is left out).
-   The window (owner addendum 20): every seen section inside a 10 km square round the place being surveyed, not the
-   country. Measured on the pinned release with these rules, for the 10 km window round each of the 5,800 substations:
-   54 towers at the median, 309 at the 99th percentile, 506 at most (Thurcroft). None is dropped.
-   The points release (order RELAY-1909; GridAtlas draft pull request #173, data/line-points/<stamp>/, schema
-   gridatlas.line-points.v1): the mapped points of every section mapped as an overhead line, as the source has them,
-   keyed by the row number of the release's line file. The release's own line files moved the end points of two
-   sections in three onto substations, so the grid module can vouch for the points of one seen section in three; with
-   the points release every seen section carries markers. The reader is here and it is OFF while LP_PIN is empty:
-   nothing asks for those files until that release is on GridAtlas main and LP_PIN names the commit that holds it.
-
-   API (window.PILOT.pylons): active(), stats(), byRule() (false), source(fn) (another reader of mapped points),
-   marks(kind, code) (does the points release give this section pylons? for the line card), plan(sections, opts) and
-   unpack(json) (pure; tests), shape(kind), rebuild(), replay(). Layer id 'pylons'. No globals besides window.PILOT.
-   No library; Canvas 2D only.
-
-   Licence: Apache-2.0 for this file, with the grants noted per item (see theme/LICENSE-MANIFEST.md). Reused from the
-   owner's own code (Ventus Ltd):
-   - KV, lattice(), attach(), MERGE_M and the sag rule span^2 / (8 a), the earth wire at 0.7 of it. Originally
+/* Pilot module "pylons" (FLUID-5 lane N4; owner addenda 5, 16, 17, 19, 20, 26): pylons at the mapped points of
+   overhead lines, their conductors, and the mapped fence of a substation, inside the local survey window.
+   Mapped, or drawn by class:
+   - WHERE: only at a mapped point of a section PILOT.seen calls 'seen' (the source way is tagged an overhead line),
+     from PILOT.lines3d.seenPoints or, when pinned, the GridAtlas line-points release (LP_PIN below). Never between
+     mapped points, never on a cable, never where the source is silent. A point under 60 m from the last one kept is
+     skipped, never moved; an end on a substation's own point is where the line lands; sections that share a point
+     share one pylon; a point inside a mapped substation outline carries none (pylons-real.js rules).
+   - A mapped point is usually a tower but is not tagged as one here. The owner allows "pylon" as long as the page
+     says pylons stand at mapped points of the line (addendum 26): the label, the note and the line card say so.
+   - WHAT: shape, height and conductor sag by voltage class from the owner's pylons-real.js tables, not surveyed
+     (said once, in the credit line and one note). 66 kV, which those tables lack, is a plain mast with one bar.
+   - The fence: the substation's mapped outline (OpenStreetMap, via the simulator's footprint file), only where
+     PILOT.seen says the substation is seen. Equipment See Through draws by rule inside a fence is assumed, not
+     mapped: ONE flag, BY_RULE, off until the owner rules.
+   Motion (morph.js, as See Through plays it): height 0 to 1 on a cubic in-out curve, nearest first, the start
+   travelling out one 400 kV span every 0.24 s; a span is strung once both its pylons stand. It plays when they come
+   into view. Reduced motion: all standing at once. Nothing is drawn in a jump or above the height pilot-budget.js
+   allows; every segment comes from its shared pool (a pylon falls back to a mast before any is left out).
+   The window (addendum 20): every seen section in a 10 km square round the place surveyed. Measured on the pinned
+   release round each of the 5,800 substations: 54 pylons at the median, 309 at the 99th percentile, 506 at most.
+   API (PILOT.pylons): active(), stats(), byRule(), source(fn), marks(kind, code) (for the line card), plan() and
+   unpack() (pure; tests), shape(), rebuild(), replay(). Layer 'pylons'. No library; Canvas 2D only.
+   Licence: Apache-2.0 for this file, with the grants per item (theme/LICENSE-MANIFEST.md). From the owner's code:
+   - KV, lattice(), attach(), MERGE_M, the sag rule span^2 / (8 a), earth wire at 0.7 of it. Originally
      CERN-OHL-S-2.0 (Ventusltd/globalgrid2050@9a12d0e24526a90dc1c75ac7d372c95e58d0c8ad
      energy-transition-simulator/202609282123/mod/pylons-real.js lines 14, 19-23, 94-112, 126-129).
      Ventus Ltd additionally licenses this material under Apache-2.0 to the extent it holds the rights, effective 2026-12-05.
      Third-party material is excluded. lattice() and attach() are the text already carried in pilot.js.
    - ease(): the cubic in-out of the same simulator's mod/morph.js line 30, same commit and grant.
-   - Method and numbers only, no code: the wire colour #9cdbff over imagery (mod/wire-look.js lines 3 and 17) and,
-     from Ventusltd/kuiper-belt@2bc002f1e6de7c9a9543f404c2bb7bf482ca84e8 see-through/202611020012/model.js line 54
-     and lines 101-115, the 0.7 s rise, the 0.24 s step, the 0.55 s stringing that starts at 0.7 of the rise, the
-     1.6 s fence and its 2.4 m rails with posts every 8 m.
-   Data: tower points and outlines are OpenStreetMap (ODbL). The outline file is streamed, never copied here. */
+   - Numbers only, no code: wire colour #9cdbff (mod/wire-look.js lines 3, 17); from
+     Ventusltd/kuiper-belt@2bc002f1e6de7c9a9543f404c2bb7bf482ca84e8 see-through/202611020012/model.js lines 54 and
+     101-115: the 0.7 s rise, 0.24 s step, 0.55 s stringing from 0.7 of the rise, the 1.6 s fence, 2.4 m rails,
+     posts every 8 m.
+   Data: points and outlines are OpenStreetMap (ODbL), streamed, never copied here. */
 (function () {
   'use strict';
   if (!window.PILOT) return;
@@ -64,7 +40,7 @@
   if (P.pylons) return;
   P.module('pylons', { version: '1', owner: 'N4' });
 
-  // ---- from pylons-real.js (owner): estimated geometry by voltage class; conductor colours come from the grid module
+  // ---- from pylons-real.js (owner): geometry by voltage class
   var KV = {
     '400': { H: 50, base: 6.0, armZ: [0.62, 0.77, 0.92], arm: [10.5, 12.0, 9.0], ins: 4.5, span: 360, a: 1500 },
     '275': { H: 46, base: 5.5, armZ: [0.62, 0.77, 0.92], arm: [9.5, 11.0, 8.2], ins: 3.4, span: 340, a: 1400 },
@@ -95,49 +71,42 @@
 
   // ---- the numbers
   var WINDOW_M = 10000;      // the survey window is a square of this side (owner addendum 20)
-  var RECENTRE_M = 1000;     // the window follows once the viewer is this far from its centre, so its edge stays 4 km off
-  var MAX_TOWERS = 800;      // one window (measured maximum 506); past it the nearest are kept and the rest are counted
+  var RECENTRE_M = 1000;     // the window follows the viewer past this, so its edge stays 4 km off
+  var MAX_TOWERS = 800;      // one window (measured maximum 506); past it the rest are counted
   var RISE_MS = 700, STRING_MS = 550, STRING_AT = 0.7, FENCE_MS = 1600;   // See Through's timeline (model.js:54)
-  var WAVE_MPS = 360 / 0.24; // the start travels one typical 400 kV span every 0.24 s (See Through's step)
+  var WAVE_MPS = 360 / 0.24; // one 400 kV span every 0.24 s (See Through's step)
   var START_MS = 250, HIDE_MS = 300, CHECK_MS = 700;
   var PX = { min: 2.5, bar: 6, frame: 16, lattice: 70, exact: 220 };   // on-screen tower height (px) at which each form begins
   var OWN_SEG = { phone: 2600, desk: 6000 };   // this module's own ceiling inside the shared pool
   var FENCE_H = 2.4, POST_M = 8, FENCE_RANGE_M = 2500, FP_LOAD_M = 3000, FP_LOAD_AGL = 1500;
   var STEEL = '156,219,255'; // #9cdbff, the simulator's wire colour
   var KINDS = ['400', '275', '132', '66'];
-  // conductor colours come from the grid module at run time; only if it gives none, GridAtlas's own (gridatlas@98b5004c5eda
-  // atlas/releases/202608300453-atlas-v9/index.html lines 146-150)
+  // conductor colours: the grid module's; failing that GridAtlas's own (atlas-v9 index.html lines 146-150)
   var COL = { '400': '#0054ff', '275': '#ff0000', '132': '#00cc00', '66': '#b200ff' };
   var LABEL = 'Pylons stand at the mapped points of overhead lines (OpenStreetMap; a mapped point is usually a pylon but is not tagged as one here); their shape and the conductor sag are drawn by voltage class, not surveyed';
   var FP_CREDIT = 'Substation outlines © OpenStreetMap contributors (ODbL)';
   var LP_CREDIT = 'Line points: Data © OpenStreetMap contributors (ODbL), via GridAtlas';   // only while markers stand from the points release
   var NOTE = 'Pylons stand at the mapped points of the line: usually a pylon, not tagged as one here. Shape and sag are drawn by voltage class, not surveyed.';
-  // The equipment See Through draws by rule inside a fence (model.js:269-413) is assumed, not mapped. ONE flag, off
-  // until the owner rules. While it is off this module draws the mapped outline and nothing inside it.
+  // Equipment by rule inside a fence (See Through model.js:269-413) is assumed: ONE flag, off until the owner rules.
   var BY_RULE = false;
-  // Mapped substation outlines, streamed from the simulator's own published file at a pinned commit (ODbL; 5,612 of
-  // the 5,800 substations have one; 1.18 MB, asked for once, after an arrival beside a seen substation, never during
-  // a jump and never offline). ?fp= may point at a same-origin or localhost copy (tests), as ?ga= does for the grid.
+  // Mapped substation outlines: the simulator's file at a pinned commit (ODbL; 5,612 of 5,800 substations; 1.18 MB,
+  // asked for once, beside a seen substation, never in a jump or offline). ?fp=: tests.
   var FP_ATLAS = '202608300453-atlas-v9';
   var FP_URL = 'https://raw.githubusercontent.com/Ventusltd/globalgrid2050/9a12d0e24526a90dc1c75ac7d372c95e58d0c8ad/energy-transition-simulator/202609282123/mod/substations-footprints.odbl.json';
-  // The points release: GridAtlas data/line-points/<stamp>/grid_<kv>kv.points.json, schema gridatlas.line-points.v1.
-  // One row for each section mapped as an overhead line, keyed by the row number of the release's line file:
-  // [row, lon0, lat0, dlon1, dlat1, ...], whole numbers of 1e-7 degree, the first pair the position and each later
-  // pair the step from the point before; [row, "unknown"] where the source has no usable geometry.
-  // OFF while LP_PIN is empty: nothing asks for these files. LP_PIN is the GridAtlas commit that holds the release
-  // (40 hex), set only once pull request #173 is merged. Then a file is read through the data door from GridAtlas's
-  // own host and, failing that, from the copy pinned at that commit.
-  // ?lp= may point at a same-origin or localhost copy (tests), as ?ga= and ?fp= do.
-  // One file per voltage (gzipped: 400 kV 194 kB, 275 kV 120 kB, 132 kV 352 kB, 66 kV 77 kB), asked for once, only
-  // while that voltage is switched on and loaded and the camera is low enough for a marker of that class to be
-  // drawn, never during a jump and never offline. A file that is absent, unreadable or made for another line file is
-  // left alone: that voltage keeps the grid module's own points and the page says nothing about it.
+  // The points release (GridAtlas pull request 173), data/line-points/<stamp>/grid_<kv>kv.points.json, schema
+  // gridatlas.line-points.v1: a row per section mapped as an overhead line, keyed by its row in the release's line
+  // file, [row, lon0, lat0, dlon1, dlat1, ...] in whole 1e-7 degrees (later pairs are steps); [row, "unknown"] has
+  // no geometry. The line files moved an end of two seen sections in three; with this every seen section has pylons.
+  // LP_PIN: the GridAtlas commit that holds it (40 hex); empty = OFF, nothing asks. Read through the data door from
+  // GridAtlas's host, else from the copy pinned at that commit; ?lp=: a same-origin copy (tests). One file per
+  // voltage (gzipped 194, 120, 352, 77 kB), once, only while that voltage is on and loaded and the camera is low,
+  // never in a jump or offline. An absent or misfit file leaves the grid module's own points; nothing is said.
   var LP_RELEASE = '202612061900';
   var LP_PIN = 'e8a8017981609e0ef990207596a90a1194ad032a';
   var LP_SCHEMA = 'gridatlas.line-points.v1', LP_SCALE = 10000000, LP_RETRY_MS = 60000, LP_TRIES = 3;
   var RAD = Math.PI / 180, REDUCED = !!(P.reduced || (W.matchMedia && W.matchMedia('(prefers-reduced-motion: reduce)').matches));
 
-  // ---- shapes: unique vertices and index pairs per class, built once on first use
+  // ---- shapes: vertices and index pairs per class, built on first use
   var shapes = {};
   function shape(kind) {
     kind = String(kind);
@@ -150,7 +119,7 @@
     if (g) {
       var S = [], F = [], H = g.H, b = g.base, zw = g.armZ[0] * H - 2, w = b * 0.32, zt = g.armZ[2] * H + 1, wt = w * 0.8;
       lattice(g).forEach(function (s) { S.push(vtx(s[0], s[1], s[2]), vtx(s[3], s[4], s[5])); });
-      // the lighter form for mid distance: the four legs, the waist, the peak and the cross-arms, no bracing
+      // mid distance: four legs, waist, peak and cross-arms, no bracing
       [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(function (c, i, all) {
         var n = all[(i + 1) % 4];
         F.push(vtx(c[0] * b, c[1] * b, 0), vtx(c[0] * w, c[1] * w, zw), vtx(c[0] * w, c[1] * w, zw), vtx(c[0] * wt, c[1] * wt, zt));
@@ -161,7 +130,7 @@
       sh = { kind: kind, lattice: true, H: H, a: g.a, arm: Math.max.apply(null, g.arm), bars: g.armZ.map(function (f, k) { return [f * H, g.arm[k]]; }),
              att: attach(g), w3: [2, 3, 6], w1: [6], S: new Uint16Array(S), F: new Uint16Array(F) };
     } else if (kind === '66' && P.lines3d && P.lines3d.geo) {
-      // no table for this class in pylons-real.js: a plain mast and one bar at the wire height of the grid module's own class
+      // no table for this class: a plain mast and one bar at the grid module's wire height
       var q = P.lines3d.geo(66), arm = q.top * 0.12;
       var m = [vtx(0, 0, 0), vtx(0, 0, q.top), vtx(0, -arm, q.H), vtx(0, arm, q.H)];
       sh = { kind: kind, lattice: false, H: q.top, a: q.span * q.span / (8 * q.sag), arm: arm, bars: [[q.H, arm]],
@@ -171,9 +140,8 @@
     return (shapes[kind] = sh);
   }
 
-  // ---- the plan: which mapped points carry a tower, and which pairs of towers carry conductors. Pure: no drawing.
-  // sections: [{ id, kind, pts: [lat, lon, ...] (the section's mapped points, in order), ends: 0..3 (1 = the first
-  // point, 2 = the last, was put on a substation by the release; optional) }]
+  // ---- the plan: which mapped points carry a pylon, which pairs carry conductors. Pure.
+  // sections: [{ id, kind, pts: [lat, lon, ...] in order, ends: 1 first | 2 last was put on a substation by the release }]
   // o: { box: {s, n, w, e}, centre: [lat, lon], isSub(lat, lon), inFence(lat, lon), max, has(kind) }
   function metres(la1, lo1, la2, lo2) { var x = (lo2 - lo1) * Math.cos((la1 + la2) * 0.5 * RAD) * 111320, y = (la2 - la1) * 111320; return [x, y]; }
   function plan(sections, o) {
@@ -232,7 +200,7 @@
   function phone(v) { return Math.min(v.w, v.h) < 600; }
   function ground(lat, lon) { try { return P.ground ? P.ground(lat, lon) || 0 : 0; } catch (e) { return 0; } }
   function colour(kind) { try { return (P.lines3d && P.lines3d.colour && P.lines3d.colour(+kind)) || COL[kind]; } catch (e) { return COL[kind]; } }
-  // what the GRID rows and the loaded files look like now: a rebuild is due when this changes (no polling of the data)
+  // the GRID rows and loaded files as they are now: a rebuild is due when this changes
   function probe() {
     var a = gridApi(), s = P.lines3d && P.lines3d.active && !P.lines3d.active() ? 'a' : 'A';
     if (!a || !a.on || !a.state) return s + Math.floor(lastCheck / 5000);   // no hook: look again every 5 s
@@ -241,7 +209,7 @@
   }
   function boxRound(lat, lon) { var dLat = WINDOW_M / 2 / 111320, dLon = WINDOW_M / 2 / (111320 * Math.cos(lat * RAD)); return { s: lat - dLat, n: lat + dLat, w: lon - dLon, e: lon + dLon }; }
 
-  // ---- the points release (see LP_RELEASE): where it is, reading one file, and the sections it gives
+  // ---- the points release
   function lpBase() {
     var m = /[?&]lp=([^&#]+)/.exec(location.search);
     if (m) { try { var u = new URL(decodeURIComponent(m[1]), location.href);
@@ -251,8 +219,8 @@
     return { url: P.data.GA + path, pinned: 'https://raw.githubusercontent.com/Ventusltd/gridatlas/' + LP_PIN + '/' + path, trusted: false };
   }
   var LPB = lpBase(), lp = {};   // lp[kind] = { state: 'idle' | 'loading' | 'wait' | 'ready' | 'absent' | 'unfit', pk, ... }
-  // One file into typed arrays: every row's points as [lat, lon, ...] in order, and each row's own extent for the cull.
-  // Pure. null when the file is not this schema; a row that does not decode to places on Earth is counted, not used.
+  // One file into typed arrays (points as [lat, lon, ...], each row's extent). Pure. null if not this schema; a row
+  // that does not decode to places on Earth is counted, not used.
   function unpack(j) {
     var A = j && j.applies_to, rows = j && j.rows;
     if (!A || j.schema !== LP_SCHEMA || j.scale !== LP_SCALE || !Array.isArray(rows) || !(A.features > 0)) return null;
@@ -274,7 +242,7 @@
     at[q] = o;
     return { n: q, pts: o, bad: bad, listed: rows.length, row: row, at: at, ll: ll, bb: bb, features: A.features | 0, path: String(A.path || ''), release: String(j.release || '') };
   }
-  // Ask for the file of each voltage that needs it now. v: the frame's view, f: its focal length in px.
+  // Ask for the file of each voltage that needs it now (f: focal length, px)
   function lpAsk(v, f, B, a) {
     if (!LPB || !a || !a.on || !a.state || P.offline || !P.data || !P.data.fetchJSON) return;
     KINDS.forEach(function (k) {
@@ -294,7 +262,7 @@
       });
     });
   }
-  // The file is keyed by the row numbers of one line file: it is used only with that file, row for row
+  // keyed by the rows of one line file: used only with that file
   function lpFits(k, a) {
     var q = lp[k], Lk = a && a.lines ? a.lines(k) : null;
     if (!q || q.state !== 'ready' || !Lk || !Lk.lines || Lk.lines.length !== q.pk.features) return false;
@@ -302,11 +270,9 @@
     var l = P.layer && P.layer('grid'), src = l && l.src ? String(l.src(k) || '') : '';
     return !!q.pk.path && src.slice(-q.pk.path.length) === q.pk.path;
   }
-  // The sections of one voltage with a point inside the box, from the points release: decode is done, this is the cull
-  // and the verdict. A row gives a section only when PILOT.seen calls the release's own line of that number 'seen',
-  // it is placed overhead, and both have the same number of points. Where the grid module's index also says which
-  // sections are plant inside a compound (busbars, bays: its endsOf, wanted by N4's hunk), those rows are left out.
-  // An end where the release's own line lands on a substation is where the line lands: no marker at that end.
+  // Sections with a point in the box: the cull and the verdict. A row counts only when PILOT.seen calls the release's
+  // own line of that number 'seen', it is overhead and both have the same number of points; plant inside a compound
+  // is left out where the grid index knows it (endsOf, N4's hunk); no pylon where the release's line lands.
   function lpVouch(code) {   // 0 pylons, 1 not seen or not an overhead line, 2 plant
     if (P.seen(code) !== 'seen' || P.lines3d.placeName(code) !== 'overhead') return 1;
     return typeof P.lines3d.endsOf === 'function' && !P.lines3d.towerOK(code) ? 2 : 0;
@@ -331,14 +297,10 @@
     return out;
   }
 
-  // Where the sections come from: the points release where it is loaded and fits the line file; otherwise the grid
-  // module. Another reader can take over with PILOT.pylons.source(fn): fn(kind, box) returns the same shape for
-  // sections PILOT.seen calls seen, [{ id, kind, seen: 'seen', pts: [lat, lon, ...] in order, ends }], or null to
-  // leave a voltage to the readers here. The plan, the drawing and the budget do not change.
+  // Sections come from the points release where it is loaded and fits, else the grid module. source(fn): another
+  // reader; fn(kind, box) returns [{ id, kind, seen: 'seen', pts, ends }] or null to leave a voltage to these.
   var provider = null;
-  // The seen sections of one voltage inside the box, from the grid module's own accessor. If that accessor answers
-  // nothing while the voltage is switched on and loaded (it is wired when the grid module loads, which can be before
-  // pilot-lines3d.js exists), the same sections are read from the grid layer with the same verdict, towerOK.
+  // the grid module's accessor; if it is not wired yet, the same sections from the grid layer by the same verdict
   function sectionsOf(k, box, a) {
     if (provider) { var mine = provider(k, box); if (mine) return mine.filter(function (s) { return s && s.seen === 'seen' && s.pts; }); }
     if (a && a.on && a.on[k] && lpFits(k, a)) return lpSections(k, box, a);
@@ -393,7 +355,7 @@
     fp = { state: 'ready', at: at, start: start, len: len, n: n, trusted: !!trusted, count: f.length, atlas: String((j && j.atlas) || '') };
     fences = {}; dirty = true;
   }
-  function fpApplies() {   // the file is keyed by the release's substation number: use it only with that release
+  function fpApplies() {   // keyed by the release's substation number
     if (fp.state !== 'ready') return false; if (fp.trusted) return true;
     var l = P.layer && P.layer('grid'), src = l && l.src ? String(l.src('subs') || '') : '';
     return fp.atlas === FP_ATLAS && src.indexOf(FP_ATLAS) >= 0 && !/[?&]ga=/.test(location.search);
@@ -410,12 +372,12 @@
       if ((yi > la) !== (yj > la) && lo < (xj - xi) * (la - yi) / (yj - yi) + xi) c = !c; }
     return c;
   }
-  function inFence(la, lo) {   // inside the mapped outline of a substation within 1 km (the grid module finds the nearest)
+  function inFence(la, lo) {   // inside the outline of the nearest substation
     if (!fpApplies()) return false;
     var a = gridApi(), near = a && a.endSub ? a.endSub(la, lo) : null, r = near ? ring(near.i) : null;
     return !!r && inRing(la, lo, r);
   }
-  // the mapped outlines of the substations in and just round the window (null: the grid module does not list them)
+  // outlines of the substations in and round the window (null: not listed)
   function windowRings(box, a) {
     var S = a && a.subs ? a.subs() : null; if (!S || !S.lat) return null;
     var out = [], m = 0.01; if (!fpApplies()) return out;
@@ -441,7 +403,7 @@
 
   // ---- drawing
   function newStats(why) { return { why: why || '', towers: 0, exact: 0, lattice: 0, frame: 0, bars: 0, masts: 0, spans: 0, fences: 0, segs: 0, want: 0, granted: 0, skipped: 0, rising: 0, waiting: 0, standing: 0, clipped: 0 }; }
-  function say(towers, fence, points) {   // the label, once, in the credit line, only while there is something it describes
+  function say(towers, fence, points) {   // the label, once, only while it describes something
     if (points !== creditedLp) { creditedLp = points; layer.credit = points ? LP_CREDIT : ''; if (P.credit) P.credit('pylons-points', ''); }   // the core reads a layer's credit when it rebuilds the line
     if (towers !== credited && P.credit) { credited = towers; P.credit('pylons', towers ? LABEL : ''); }
     if (fence !== creditedFp && P.credit) { creditedFp = fence; P.credit('pylons-outline', fence ? FP_CREDIT : ''); }
@@ -466,7 +428,7 @@
       t._lod = 1; return 1 + sh.bars.length;
     }
     var V = sh.V, n = sh.n, i, q;
-    if (lod === 4) {   // close enough for perspective to show across the tower: every vertex through the camera
+    if (lod === 4) {   // close: every vertex through the camera
       for (i = 0; i < n; i++) { q = v.projectXYZ(t.x + t.ux * V[3 * i] - t.uy * V[3 * i + 1], t.y + t.uy * V[3 * i] + t.ux * V[3 * i + 1], t.gz + V[3 * i + 2] * s);
         if (q) { SX[i] = q.x; SY[i] = q.y; } else SX[i] = NaN; }
     } else {
@@ -477,7 +439,7 @@
     for (i = 0; i < I.length; i += 2) { var p0 = I[i], p1 = I[i + 1]; if (SX[p0] !== SX[p0] || SX[p1] !== SX[p1]) continue; path.moveTo(SX[p0], SY[p0]); path.lineTo(SX[p1], SY[p1]); c++; }
     t._lod = lod; return c;
   }
-  // conductors of one span, from the tower that stood first; rev 0..1 is how much of the span is strung
+  // one span's conductors, from the pylon that stood first; rev 0..1 strung
   function drawSpan(path, sp, rev, left, f) {
     var a = sp.a, b = sp.b, first = (a.t0 || 0) <= (b.t0 || 0) ? a : b, far = first === a ? b : a;
     var sh = shape(sp.kind), hpx = Math.max(a._h, b._h);
@@ -485,7 +447,7 @@
     var nw = idx ? idx.length : sh.att.length, sag = sp.len * sp.len / (8 * sh.a);
     var zm = (Math.abs(a._zy) + Math.abs(b._zy)) * 0.5, K = sag * zm >= 1.5 ? (hpx >= PX.frame ? 6 : 3) : 1;
     if (nw * K > left) { K = 1; if (nw > left) { idx = sh.w1; nw = 1; if (left < 1) return 0; } }
-    // each wire keeps to one side of the span at both ends, whichever way each tower happens to face
+    // each wire keeps its side at both ends, whichever way a pylon faces
     var sa = first.ux * sp.ux + first.uy * sp.uy < 0 ? -1 : 1, sb = far.ux * sp.ux + far.uy * sp.uy < 0 ? -1 : 1;
     for (var w = 0; w < nw; w++) {
       var at = sh.att[idx ? idx[w] : w], l = at[0], z = at[1], drop = l ? sag : sag * 0.7;
@@ -499,8 +461,7 @@
     }
     return nw * K;
   }
-  // A span whose other tower is behind the viewer (flying along the line, the wires overhead): each wire in world
-  // metres through the core's clipped line (view.line), so it runs off the screen edge instead of vanishing.
+  // A span whose other pylon is behind the viewer: each wire through the core's clipped line, off the screen edge
   function drawSpanClipped(g, v, sp, a, b) {
     var sh = shape(sp.kind), sag = sp.len * sp.len / (8 * sh.a), K = 6, n = 0;
     var sa = a.ux * sp.ux + a.uy * sp.uy < 0 ? -1 : 1, sb = b.ux * sp.ux + b.uy * sp.uy < 0 ? -1 : 1;
@@ -642,7 +603,7 @@
         g.globalAlpha = 1;
       }
       g.restore();
-      if (!noted && st.towers) {   // said once, where the reader will see it; the credit line carries it for as long as the layer shows
+      if (!noted && st.towers) {   // said once; the credit line carries it
         noted = true; var seen = false; try { seen = sessionStorage.getItem('p-pylons-note') === '1'; sessionStorage.setItem('p-pylons-note', '1'); } catch (e) { /* private mode */ }
         if (!seen && P.note) P.note(NOTE, 7000);
       }
@@ -657,7 +618,7 @@
     P.on('lines3d:state', function () { dirty = true; });
     P.on('arrive', function (d) { if (d && isFinite(d.lat) && isFinite(d.lon)) { want = [+d.lat, +d.lon]; dirty = true; } });   // the window is centred on the place he came to survey
     P.on('origin', function () { originVer++; });
-    // this layer switched off: the grid module's plain markers are the stand-in again, from the next frame
+    // this layer off: the grid module's plain markers stand in again
     P.on('frame', function () { if (took && layer.visible === false) { took = false; if (P.lines3d && P.lines3d.markers) P.lines3d.markers(true); F = newStats('layer switched off'); say(false, false, false); } });
   }
   P.pylons = {
@@ -670,7 +631,7 @@
         frame: F ? JSON.parse(JSON.stringify(F)) : null, footprints: { state: fp.state, count: fp.count, applies: fpApplies() }, points: pts, reduced: REDUCED, byRule: BY_RULE }; },
     plan: plan, unpack: unpack, shape: shape, ease: ease,
     source: function (fn) { provider = typeof fn === 'function' ? fn : null; dirty = true; return !!provider; },
-    // for the line card: does the points release, in use for this voltage, give a section with this line code its pylons?
+    // for the line card: does the points release give a section with this line code its pylons?
     marks: function (kind, code) { kind = String(kind); var a = gridApi(); return !!(a && a.on && a.on[kind] && lpFits(kind, a) && !lpVouch(code)); },
     rebuild: function () { dirty = true; }, replay: function () { hiddenAt = hiddenAt || 1; drawn = false; },
     towers: function () { return win ? win.towers.map(function (t) { return { lat: t.lat, lon: t.lon, kind: t.kind, t0: t.t0, lod: t._f === frameNo ? t._lod : -1 }; }) : []; },

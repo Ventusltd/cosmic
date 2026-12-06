@@ -141,7 +141,7 @@ def test_points_reader_is_off_until_the_release_is_pinned():
     for need in ("!a.on[k]", "a.state[k].state !== 'ready'", 'v.cam.agl > sh.H * f / PX.min', "B.allow('pylons')", 'P.offline', "'grid_' + k + 'kv.points.json'", 'cache: false'):
         assert need in ask, need
     assert ask.count('fetchJSON(') == 1 and 'P.note' not in ask and 'console' not in ask, 'a missing file is not announced'
-    sec = js[js.index('function lpVouch('):js.index('// Where the sections come from')]
+    sec = js[js.index('function lpVouch('):js.index('var provider = null;')]
     assert "P.seen(code) !== 'seen' || P.lines3d.placeName(code) !== 'overhead'" in sec, 'PILOT.seen decides, row by row'
     assert 'L.n !== q.at[i + 1] - q.at[i]' in sec, 'a row is used only for the line with the same number of points'
     fits = js[js.index('function lpFits('):js.index('function lpVouch(')]
