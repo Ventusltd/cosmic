@@ -709,30 +709,30 @@ def _hover_after(rec, t0):
 
 def test_release_settles_to_a_hover_in_stated_time_height_held(scratch, browser):
     """Flight test F01: 77 m/s was still held 2.5 s after release. Now: a short coast, then a smooth settle, under 1 m/s
-    within COAST_S + settleSeconds(v) (2.25 s from 77 m/s; never more than 3.25 s), height held."""
+    within COAST_S + settleSeconds(v) (1.03 s from 77 m/s; never more than 1.3 s), height held."""
     ctx, pg, errs = _open(browser, scratch['integrated']['url'])
     try:
         lim = pg.evaluate('PILOT.feel.LIMITS')
-        assert abs(lim['RELEASE_MAX_S'] - 3.25) < 1e-9, lim
+        assert abs(lim['RELEASE_MAX_S'] - 1.3) < 1e-9, lim
         cx, cy, b = _centre(pg, DISC)
         pg.mouse.move(cx, cy); pg.mouse.down(); pg.mouse.move(cx, cy - b['height'] * 0.49, steps=4)
         pg.wait_for_function('PILOT.cam.speed >= 77', timeout=15000)
         pg.evaluate(REC_JS)
         pg.mouse.up()
-        pg.wait_for_timeout(3600)
+        pg.wait_for_timeout(2400)
         rec = _rec(pg)
         t0 = next(r['t'] for r in rec if r['thr'] == 0)
         th, v0, after = _hover_after(rec, t0)
         bound = pg.evaluate(f'PILOT.feel.COAST_S + PILOT.feel.settleSeconds({v0})')
         assert 77 <= v0 <= 100, v0
         assert th is not None and th <= bound + 0.12, f'under 1 m/s after {th} s (stated {bound:.2f} s from {v0:.0f} m/s)'
-        assert bound <= 2.6, bound
+        assert bound <= 1.3, bound
         v02 = next(r['v'] for r in after if r['t'] >= t0 + 180)
         assert v02 >= 0.9 * v0, f'a short coast first, not a sudden stop ({v0} -> {v02})'
         win = [r for r in after]
         dec = max((win[i]['v'] - win[j]['v']) / ((win[j]['t'] - win[i]['t']) / 1000)
                   for i in range(len(win)) for j in range(i + 1, len(win)) if win[j]['t'] - win[i]['t'] >= 100 and win[j]['t'] - win[i]['t'] < 140)
-        assert dec <= 90, f'eased out, no slam: peak deceleration {dec:.0f} m/s2'
+        assert dec <= 1.15 * v0 * 3.1416 / (2 * (bound - 0.1)), f'eased out on the half-cosine, no slam: peak deceleration {dec:.0f} m/s2'
         z0 = after[0]['z']
         assert max(abs(r['z'] - z0) for r in after) <= 1.0, 'height held through the settle'
         assert all(r['v'] < 1 for r in after if r['t'] > t0 + th * 1000), 'and it stays in the hover'
@@ -755,7 +755,7 @@ def test_fast_off_settles_to_a_hover(scratch, browser):
         pg.click(FAST)
         pg.wait_for_timeout(3700)
         th, v0, after = _hover_after(_rec(pg), t0)
-        assert th is not None and th <= 3.25 + 0.15, f'FAST off: under 1 m/s after {th} s from {v0:.0f} m/s'
+        assert th is not None and th <= 1.3 + 0.15, f'FAST off: under 1 m/s after {th} s from {v0:.0f} m/s'
         # above 160 m/s the core's FAST floor (pilot.js: height >= 2.5 s of travel) may still lift the view; below it the
         # height holds. It never drops.
         z0 = after[0]['z']

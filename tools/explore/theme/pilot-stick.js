@@ -21,10 +21,17 @@
      - FAST (#p-fast): a toggle, off <-> on (level 1): FAST on is the transit cruise (the speed holds while it is on). While
        FAST is on, holding full speed at the level's top speed for FAST_UP_S steps to the next level (2, 3); slowing below
        the level under it steps back. FAST off settles into a hover like a release. Keys unchanged: F cycles, Shift+F off.
-   RELEASE = HOVER (addendum 9; flight tester F01: 77 m/s still held 2.5 s after release, FAST off left 216 km/h):
-     when forward input ends (disc, buttons, or the W / S keys) with FAST off, the speed holds for COAST_S, then eases to zero
-     on a half-cosine (no jerk at either end) over settleSeconds(v) = clamp(SETTLE_BASE_S + v / SETTLE_MPS, SETTLE_MIN_S,
-     SETTLE_MAX_S). Worst case under 1 m/s by COAST_S + SETTLE_MAX_S = 3.25 s; from 77 m/s 2.25 s (peak 60 m/s2). Height is not touched
+   RELEASE = HOVER (addendum 9; flight tester F01: 77 m/s still held 2.5 s after release, FAST off left 216 km/h). Base
+     rule from the owner's site world (globalgrid2050 solar-design-studio/202609262041-site-world views.mjs:21-26, study
+     reports/GIFTS.md): the thumb is the velocity; let go and it stops and holds height. Momentum is only a short settle on
+     top, never a drift: when forward input ends (disc, buttons, or the W / S keys) with FAST off, the speed holds for
+     COAST_S, then eases to zero on a half-cosine (no jerk at either end) over settleSeconds(v) = clamp(SETTLE_BASE_S +
+     v / SETTLE_MPS, SETTLE_MIN_S, SETTLE_MAX_S). Worst case at rest by COAST_S + SETTLE_MAX_S = 1.3 s; from 77 m/s 1.03 s,
+     about 45 m of travel.
+     Reverse at a hover (proposed by the study) is NOT taken: brake still never reverses. The core's speed is forward-only
+     (pilot.js clamps it at 0, and the HUD, FAST floor and budget read it as such); a reverse is a core change WP01 would
+     have to make and test, and on the same disc axis it would turn "slow to a stop" into "back away" with no cue. Offered
+     as a follow-up, with Shift as the precise key. Height is not touched
      (rail at rest = hold height). Under reduced motion: no coast, 0.5 to 1.0 s. A flight, a steer module (route, GPS
      follow, long leg), PILOT.stop / setSpeed from another module, FAST on, the wheel or any new forward input cancels it.
      The first touch after the opening ("touch to fly") settles the same way and shows a cue: the stick lights up and the
@@ -79,7 +86,7 @@
   // momentum: time constants (s) for the values sent to the core to follow the stick
   var TAU_IN = { yaw: 0.18, thr: 0.2, lift: 0.12 }, TAU_OUT = 0.07;
   // release = hover (addendum 9)
-  var COAST_S = 0.25, SETTLE_BASE_S = 0.9, SETTLE_MPS = 70, SETTLE_MIN_S = 1.2, SETTLE_MAX_S = 3.0;
+  var COAST_S = 0.1, SETTLE_BASE_S = 0.6, SETTLE_MPS = 233, SETTLE_MIN_S = 0.6, SETTLE_MAX_S = 1.2;
   // feel bounds (addendum 11)
   var LIMITS = { ROLL_MAX_DEG: 3, PITCH_MAX_DEG: 2, HEAVE_MAX_PX: 6, VIG_MAX: 0.3, DRIFT_M: 0.03, DIP_MAX_M: 0.06,
                  PITCH_UP_MAX: 0, RELEASE_MAX_S: COAST_S + SETTLE_MAX_S };
