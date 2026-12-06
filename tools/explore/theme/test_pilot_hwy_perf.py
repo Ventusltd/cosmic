@@ -53,6 +53,8 @@ STAR = {'agl': 900, 'pitchDeg': -28}   # the star pose (STAR-VIEW.md; PILOT.high
 GA_HOSTS = re.compile(r'^https://(?:ventusltd\.github\.io/gridatlas|gridatlas\.globalgrid2050\.com|raw\.githubusercontent\.com/Ventusltd/gridatlas/main)/(.*?)(\?.*)?$')
 SAT_TILE = re.compile(r'^https://server\.arcgisonline\.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/')
 GATED = re.compile(r'ukpn-secondary-site-transformers\.zip|repd_browser_registry_\d+\.json|grid_(132|66)kv\.geojson|(^|/)(pilot-)?graph\.json')
+GRID_TAKES = r"\.take(EvenN|Even)?\('grid'"         # pilot-grid.js takes its line segments from the budget (P.budget or a local alias)
+ZOOM_TAKES = r"(take(EvenN|Even)?|evenShare)\('zoom-wide'"   # so does the wide layer: take, the law's takeEven / takeEvenN, or B11's evenShare wrapper round it (relay 1930)
 
 
 # ------------------------------------------------------------------ static
@@ -175,7 +177,8 @@ def test_budget_loads_first():
     assert inj.PILOT_MODULE_ORDER[0] == 'budget', 'pilot-budget.js must load right after pilot.js (its fetch gate wraps every module)'
     js = (_tree() / 'pilot.js').read_text(encoding='utf-8')
     assert 'PILOT.dprCap' in js and 'PILOT.budget.labelCap' in js
-    assert "P.budget.take('grid'" in (_tree() / 'pilot-grid.js').read_text(encoding='utf-8')
+    # the grid module asks the budget for its segments: take, or (level-of-detail law, A7) takeEven / takeEvenN
+    assert re.search(GRID_TAKES, (_tree() / 'pilot-grid.js').read_text(encoding='utf-8'))
 
 
 # ------------------------------------------------------------------ cross-lane fixes (REVIEW.md items 2, 3, 4, 7)
@@ -205,8 +208,8 @@ def test_fix2_zoom_wide_takes_from_the_pool():
     src = _src('pilot-zoomout.js')
     if not src:
         pytest.skip('pilot-zoomout.js not in this theme')
-    if "take('zoom-wide'" not in src:
-        pytest.xfail("PERF fix 2 not folded yet: pilot-zoomout.js (WP19 / SV-3) has no P.budget.take('zoom-wide', ...)")
+    if not re.search(ZOOM_TAKES, src):
+        pytest.xfail("PERF fix 2 not folded yet: pilot-zoomout.js (WP19 / SV-3) has no P.budget.take('zoom-wide', ...) nor takeEven")
     assert 'caps(v).nodes' in src or 'caps(v).aggregate' in src, 'zoom-wide node markers by caps(v)'
 
 
@@ -244,7 +247,7 @@ def _tree():
     if _TREE is None:
         tmp = Path(tempfile.mkdtemp(prefix='hwy-perf-tree-')) / 'theme'
         shutil.copytree(THEME, tmp, ignore=shutil.ignore_patterns('__pycache__', '.pytest_cache', 'test_*.py'))
-        if not (tmp / 'pilot-budget.js').is_file() or "P.budget.take('grid'" not in (tmp / 'pilot-grid.js').read_text(encoding='utf-8'):
+        if not (tmp / 'pilot-budget.js').is_file() or not re.search(GRID_TAKES, (tmp / 'pilot-grid.js').read_text(encoding='utf-8')):
             subprocess.run([sys.executable, str(PERF_DIR / 'apply_perf.py'), str(tmp)], check=True)
         _TREE = tmp
     return _TREE
@@ -389,6 +392,11 @@ TAKE_SPY = r"""() => {
   const b = PILOT.budget; window.__takes = {};
   const wrap = name => { const f = b[name]; if (!f) return; b[name] = function (id, want) { const g = f.call(b, id, want); const t = __takes[id] || (__takes[id] = { calls: 0, want: 0, given: 0 }); t.calls++; t.want += +want || 0; t.given += g; return g; }; };
   wrap('take'); wrap('takeThin');
+  // the level-of-detail law (A7): takeEven(id, {kind: n}, out) and takeEvenN(id, wants, n, grants) share the same pool
+  const sum = (o, n) => { let t = 0; if (n == null) { for (const k in o) if (!['ratio', 'want', 'given', 'short'].includes(k)) t += +o[k] || 0; } else for (let i = 0; i < n; i++) t += +o[i] || 0; return t; };
+  const note = (id, want, given) => { const t = __takes[id] || (__takes[id] = { calls: 0, want: 0, given: 0 }); t.calls++; t.want += want; t.given += given; };
+  if (b.takeEven) { const f = b.takeEven; b.takeEven = function (id, wants, out) { const o = f.call(b, id, wants, out); note(id, sum(wants), o.given); return o; }; }
+  if (b.takeEvenN) { const f = b.takeEvenN; b.takeEvenN = function (id, wants, n, grants) { const g = f.call(b, id, wants, n, grants); note(id, sum(wants, n), g); return g; }; }
 }"""
 GRAD_SPY = r"""() => {
   const l = PILOT.layer('horizon'); window.__grad = { frames: 0, calls: 0, on: false };
@@ -509,7 +517,7 @@ def test_whole_network_view(served, browser):
     c = pg.evaluate('PILOT.budget.caps()')
     assert c['thin'] == ['132', '66'] and c['thinSeg'] > 0 and c['aggregate']['sec'] == 'glow', c
     tk = r.get('takes') or {}
-    if "take('zoom-wide'" in _src('pilot-zoomout.js'):   # PERF fix 2 folded: spy it
+    if re.search(ZOOM_TAKES, _src('pilot-zoomout.js')):   # PERF fix 2 folded: spy it
         assert tk.get('zoom-wide', {}).get('calls'), f'zoom-wide never took from the pool: {tk}'
     assert not errs, errs
     ctx.close()
