@@ -276,7 +276,7 @@ window.KUIPER.use('nav', function nav(K) {
       + '<button class="nav-btn nav-wide" data-nav="hint-ok">got it</button>'
     : '<p><b>Every star is a file; every ring is a folder.</b> Tap a star for its card. Tap inside a ring to travel in; <b>back</b> pulls out.</p>'
       + '<p>Pinch or scroll to zoom, drag to pan. <b>Search</b> finds any file, folder or function; <b>random</b> takes you somewhere new.</p>'
-      + '<p class="nav-sub">Keys: / search, r random, t trail, arrows pan, [ ] neighbours, c copy link, ? the law.</p>'
+      + '<p class="nav-sub">Keys: / search, r random, t trail, arrows pan, [ ] neighbours, y copy link, c colour modes, ? the law.</p>'
       + '<button class="nav-btn nav-wide" data-nav="hint-ok">got it</button>';
   function dismissHint() {
     if (hintPanel.hidden) return;
@@ -356,7 +356,7 @@ window.KUIPER.use('nav', function nav(K) {
     'f': () => { if (searchPanel.hidden) openSearch(); else closePanels(); return true; },
     'r': () => { randomStar(); return true; },
     't': () => { openTrail(); return true; },
-    'c': () => { copyLink(); return true; },
+    'y': () => { copyLink(); return true; },   // y: copy link ('c' is the colour modes of the overlays module)
     '[': () => { neighbour(-1); return true; },
     ']': () => { neighbour(1); return true; },
     'ArrowLeft': (e) => { pan(-(e && e.shiftKey ? 240 : 80), 0); return true; },

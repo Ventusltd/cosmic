@@ -232,7 +232,8 @@ def mode_importance(vis, lab, g, J):
 
 def mode_identity(p, g, J, src=None):
     d = _load(p) if _exists(p) else None
-    if not d or (d.get('graph') or {}).get('cut') != g.get('cut'):
+    # full identity writes graph.cut; lite identity (CI without the full genome inputs) writes graph_cut
+    if not d or ((d.get('graph') or {}).get('cut') or d.get('graph_cut')) != g.get('cut'):
         if d:
             print('kuiper_overlays: identity is from another cut; identity and words left out', file=sys.stderr)
         return {}, {}

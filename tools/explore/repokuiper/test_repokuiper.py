@@ -201,3 +201,31 @@ def test_llms_block_added_once(tmp_path):
     t = (tmp_path / "llms.txt").read_text()
     assert t.count("## Kuiper (agent API)") == 1 and t.index("## Kuiper") < t.index("## Licences")
     assert "https://example.invalid/explore-code/kuiper/api/lookup.json" in t
+
+
+def test_lite_identity_cut_is_accepted(tmp_path):
+    import kuiper_overlays as ko
+    g = __import__("test_no_tmp").tiny_graph()
+    per = {"demo": build.repo_data(g, "demo", g["files"], {}, {1: "s/0001.html"}, {"render": 0, "other": 1}, {"import": 0}, {})}
+    lite = {"_mode": "lite", "graph_cut": g["cut"], "counts": {}, "checks": {}, "files": {
+        "0": {"id": 0, "repo": "demo", "keys": {}, "verdict": {"verdict": "unique", "of_file": None, "similarity": None}}}}
+    p = tmp_path / "identity-files.json"
+    p.write_text(json.dumps(lite))
+    ident, words = ko.mode_identity(str(p), g, ko.Join(g, per))
+    assert "demo" in ident and words == {}           # verdicts shown; no VEDIC candidates in lite mode, so no words
+    lite["graph_cut"] = "another cut"
+    p.write_text(json.dumps(lite))
+    assert ko.mode_identity(str(p), g, ko.Join(g, per)) == ({}, {})
+
+
+def test_module_keys_do_not_clash():
+    import re
+    here = os.path.dirname(os.path.abspath(__file__))
+    owners = {}
+    for m in build.modules():
+        src = open(os.path.join(here, f"repokuiper-{m}.js"), encoding="utf-8").read()
+        keys = set(re.findall(r"addKey\('([^']+)'", src)) | set(re.findall(r"key: '([^']+)'", src))
+        keys |= set(re.findall(r"^\s+'([^']{1,10})': \(", src, re.M))      # keymap objects
+        for k in keys - {"Escape", "Backspace"}:                           # shared on purpose: close / step back
+            assert k not in owners, f"key {k!r} used by {owners[k]} and {m}"
+            owners[k] = m
