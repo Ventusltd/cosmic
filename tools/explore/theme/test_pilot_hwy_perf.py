@@ -345,6 +345,10 @@ def test_street_with_ukpn(served, browser):
         pytest.skip(f'UKPN archive not at {UKPN_ZIP}')
     ctx, pg, errs, reqs = _open(browser, served, (LONDON[0], LONDON[1], 300))
     pg.wait_for_function("(() => { const l = PILOT.debug().layers.find(l => l.id === 'ukpn'); return l && l.ms > 0; })()", timeout=90000)
+    for _ in range(120):   # the layer can report draw time before the gated archive request starts
+        if any('ukpn-secondary' in u for u, t in reqs):
+            break
+        pg.wait_for_timeout(250)
     first = min(t for u, t in reqs if 'ukpn-secondary' in u)
     boot = min(t for u, t in reqs if u.endswith('pilot/index.html') or '/pilot/index.html' in u)
     assert first - boot >= 1.4, 'UKPN archive requested before the first-paint hold (1.5 s)'

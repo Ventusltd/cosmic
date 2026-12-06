@@ -151,12 +151,21 @@
     var K = kernel(W);
     return K.acquire(ARCHIVE, SHA).then(function (r) { mainDetails = r.details; return adopt(K.pack(r, CELL).o); });
   }
+  // PERF (WP14): every load path (frame trigger, ukpn:query from other modules, panel, hash) waits at the budget's gate,
+  // so the 2 MB archive never starts in the first paint or during a jump. The Worker's own fetch is not wrapped by the
+  // budget's window.fetch gate, so the wait has to be here. A short wait only: the gate opens 1.5 s after load and
+  // 600 ms after arrival.
+  function gateOpen() {
+    var B = P.budget;
+    if (!B || !B.allow || B.allow('ukpn')) return Promise.resolve();
+    return new Promise(function (res) { (function poll() { if (B.allow('ukpn')) res(); else setTimeout(poll, 250); })(); });
+  }
   function load() {
     if (DATA) return Promise.resolve(DATA);
     if (loading) return loading;
     if (P.offline) return Promise.reject(Error('Offline mode: UKPN secondary substations are not loaded'));
     status('Loading UKPN secondary substations (2 MB, once)…');
-    loading = new Promise(function (resolve, reject) {
+    loading = gateOpen().then(function () { return new Promise(function (resolve, reject) {
       var url = null;
       try {
         url = URL.createObjectURL(new Blob([workerSource()], { type: 'text/javascript' }));
@@ -172,7 +181,7 @@
       };
       worker.onerror = function () { worker = null; loadMain().then(resolve, reject); };
       worker.postMessage({ op: 'load', url: ARCHIVE, sha: SHA, cell: CELL });
-    }).then(function (d) {
+    }); }).then(function (d) {
       status(fmtN(d.n) + ' UKPN secondary substations loaded (' + fmtN(d.unplaced) + ' have no published location)');
       P.emit && P.emit('ukpn:loaded', { count: d.n, sites: d.sites, unplaced: d.unplaced });
       refreshNear(true); renderList();
