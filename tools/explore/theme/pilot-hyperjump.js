@@ -318,14 +318,25 @@
     return out;
   }
   function fmtKm(k) { return k < 1 ? Math.round(k * 1000) + ' m' : k < 10 ? k.toFixed(1) + ' km' : Math.round(k) + ' km'; }
+  // R4 (I1, coordinator's ruling 21:58Z): the arrival row sits in the HUD's top strip and must never cover an open card
+  // (the place tour's Next lands with its card up, and the row took the taps meant for the card's close x).
+  function cardUp() { var c = D.getElementById('card'); return !!c && !c.hidden && !D.body.classList.contains('p-card-off'); }
   function hudArrived(rec) {   // on arrival: the target's name and its distance from the hover; cleared when you fly off
     if (!P.hud || !rec) return;
+    if (cardUp()) { hud.arrived = null; P.hud('top:hyperjump', null); return; }   // the card already names the place
     var c = P.camLL(), name = rec.name || 'unnamed ' + (rec.kind || 'node');
     var kv = rec.kind === 'substation' ? (rec.kv ? ' · ' + rec.kv + ' kV' : ' · kV unknown') : '';
     hud.arrived = rec.id;
     P.hud('top:hyperjump', '<span class="p-hj-hud" aria-live="polite">' + P.esc(name + kv + ' · ' + fmtKm(km(c, rec)) + ' away') + '</span>');
   }
   function hudClearArrived() { if (hud.arrived && !hud.job) { hud.arrived = null; if (P.hud) P.hud('top:hyperjump', null); } }
+  if (W.MutationObserver) {   // a card opened while the row stands: the row goes (R4)
+    var cardEl = D.getElementById('card');
+    new W.MutationObserver(function () { if (hud.arrived && cardUp()) hudClearArrived(); })
+      .observe(D.body, { attributes: true, attributeFilter: ['class'] });
+    if (cardEl) new W.MutationObserver(function () { if (hud.arrived && cardUp()) hudClearArrived(); })
+      .observe(cardEl, { attributes: true, attributeFilter: ['class', 'hidden'] });
+  }
 
   // ------------------------------------------------------------ patrol (B01): fly low along the mapped route, then hover
   // Through the core PILOT.steer (the same hook SatNav follow uses): heading, speed and height are steered each frame, so
