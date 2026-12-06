@@ -553,6 +553,25 @@
     for (var i = 0; i < hop.through.length; i++) if (km(h, hop.through[i]) >= 0.3) return hop.through[i];
     return hop.node;
   }
+  // ---- SEAM for owner addendum 18 (B01): candidate next stops at a substation with NO mapped circuit (neighbours null).
+  // estimateStops(h) -> [records] is EMPTY today: B01 invents no pairing. A later package registers the estate's own
+  // engine (GridAtlas vicinity / Ventus grid engine nearest substations) with P.hyperjump.estimates(fn), fn(here) ->
+  // [records]. Next then flies the arc to the candidate closest to the heading, labelled "straight-line estimate, not a
+  // route" (no patrol, no trail claim of a circuit).
+  var ESTIMATE_NOTE = 'straight-line estimate, not a route';
+  var estimateFn = null;
+  function estimateStops(h) {
+    if (!estimateFn || !h) return [];
+    var r = null; try { r = estimateFn(h); } catch (e) { r = null; }
+    return Array.isArray(r) ? r.filter(function (x) { return x && isFinite(x.lat) && isFinite(x.lon) && x.id !== h.id; }) : [];
+  }
+  function estimateStep(h, dir, opts) {
+    var hdg = (P.camLL().hdg + (dir < 0 ? 180 : 0)) % 360;
+    var pick = estimateStops(h).map(function (x) { return { x: x, off: offOf(h, x, hdg) }; }).sort(function (a, b) { return a.off - b.off; })[0].x;
+    var o = {}; Object.keys(opts || {}).forEach(function (k) { o[k] = opts[k]; });
+    o.via = 'arc'; o.speed = o.speed || 'hyper'; o.source = o.source || 'step'; o._note = ESTIMATE_NOTE;
+    return navigate(pick.id || { lat: pick.lat, lon: pick.lon, name: pick.name }, o);
+  }
   // step (B01, R1 item 1): Next / Previous land on substations. Candidates are PILOT.graph.hops(): the first substation on
   // every mapped branch, walking through inferred junctions (flown past, never stopped at). Previous goes back along the
   // trail; Next never turns you round onto the substation you just came from, and at a line end it says so and stays.
@@ -564,6 +583,7 @@
       var h = here();
       if (dist) return byDistance(h, dir, opts);
       if (!h || h.kind === 'point' && !gRec(h.id)) throw NErr('UNKNOWN_TARGET', 'Next connected node unknown: not standing at a network node.');
+      if (h.neighbours === null && estimateStops(h).length) return estimateStep(h, dir, opts);   // seam (addendum 18): empty today
       if (h.neighbours === null) throw NErr('UNKNOWN_TARGET', 'Next connected node unknown: the connections of ' + (h.name || 'this substation') + ' are unknown in this model (unknown, not "none").');
       if (!h.neighbours.length) throw NErr('UNKNOWN_TARGET', (h.name || h.id) + ' is known to have no connections in this model');
       if (S.trailAt !== h.id) { S.trail = []; S.trailAt = h.kind === 'substation' ? h.id : null; }   // left the trail by hand
@@ -708,7 +728,8 @@
   }
   P.hyperjump = { version: '1', navigate: navigate, step: step, here: here, abort: function () { return stopJob(S.busy, 'user', true); },
     busy: function () { return !!S.busy; }, node: function () { return S.node; }, focus: function () { return S.focus; },
-    trail: function () { return S.trail.slice(); },   // substations Previous goes back to (newest last); [] = Previous unknown
+    trail: function () { return S.trail.slice(); },
+    estimates: function (fn) { estimateFn = typeof fn === 'function' ? fn : null; return !!estimateFn; },   // addendum 18 seam; none today   // substations Previous goes back to (newest last); [] = Previous unknown
     controls: function () { return null; },   // shim: the step control is pilot-jump.js's; this module draws none
     resolver: resolver, route: route, note: NOTE,
     flySpeed: 'hyper', telemetry: function () { return telemetry() || S.lastTel || null; }, coreFly: coreFly,
