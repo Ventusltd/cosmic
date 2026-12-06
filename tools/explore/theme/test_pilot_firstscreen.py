@@ -211,9 +211,9 @@ def test_no_sat_shows_when_satellite_is_asked_for_and_fails(served, browser):
     try:
         assert not pg.evaluate(SAT)['shown']
         pg.click('#p-cat-view'); pg.wait_for_timeout(200)          # the visitor opens VIEW and picks MAP, then SAT
-        pg.click('[data-p-mode="map"]'); pg.wait_for_timeout(150)
+        pg.click('[data-p-view="map"]'); pg.wait_for_timeout(150)
         assert not pg.evaluate(SAT)['shown']
-        pg.click('[data-p-mode="sat"]'); pg.wait_for_timeout(250)
+        pg.click('[data-p-view="sat"]'); pg.wait_for_timeout(250)
         s = pg.evaluate(SAT)
         assert s['shown'] and s['text'] == 'NO SAT', s
         assert 'did not load' in pg.evaluate("document.getElementById('note').textContent"), 'one plain note says why'
