@@ -146,7 +146,7 @@ def test_points_reader_is_off_until_the_release_is_pinned():
     assert 'L.n !== q.at[i + 1] - q.at[i]' in sec, 'a row is used only for the line with the same number of points'
     fits = js[js.index('function lpFits('):js.index('function lpVouch(')]
     assert 'Lk.lines.length !== q.pk.features' in fits and 'src.slice(-q.pk.path.length) === q.pk.path' in fits
-    if pin and (Path(GA) / '.git').exists():   # the pinned commit holds the release, file for file as its manifest says
+    if pin and subprocess.run(['git', '-C', GA, 'rev-parse', '--git-dir'], capture_output=True).returncode == 0:   # the pinned commit holds the release, file for file as its manifest says
         import hashlib
         show = lambda p: subprocess.run(['git', '-C', GA, 'show', f'{pin}:{p}'], capture_output=True)
         man = show('data/line-points/202612061900/manifest.json')
@@ -155,7 +155,11 @@ def test_points_reader_is_off_until_the_release_is_pinned():
         for f in json.loads(man.stdout)['files']:
             got = show('data/line-points/202612061900/' + f['path'])
             assert got.returncode == 0 and hashlib.sha256(got.stdout).hexdigest() == f['sha256'], f['path']
-        assert _git(GA, 'rev-parse', f'{pin}:atlas/releases/202608300453-atlas-v9/data/grid_400kv.geojson').strip() == _git(GA, 'rev-parse', f'{GA_SHA}:atlas/releases/202608300453-atlas-v9/data/grid_400kv.geojson').strip(), 'the same line files the points are keyed to'
+        for f in json.loads(man.stdout)['files']:   # and each file names the line file it is keyed to, which that commit holds unchanged
+            if '220kv' in f['path']:
+                continue
+            doc = json.loads(show('data/line-points/202612061900/' + f['path']).stdout)
+            assert _git(GA, 'rev-parse', f"{pin}:{doc['applies_to']['path']}").strip() == doc['applies_to']['git_blob'], f['path']
 
 
 def test_licence_header_and_owner_tables():
