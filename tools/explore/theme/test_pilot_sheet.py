@@ -160,7 +160,7 @@ def test_sheet_holds_every_group(served, browser, w, h):
             toggleClear: tb.top >= b.bottom - 0.5 || tb.right <= b.left + 0.5, toggleTop: A.top(t),
             inView: b.top >= 0 && b.bottom <= innerHeight + 0.5 && b.left >= -0.5 && b.right <= innerWidth + 0.5,
             qFont: parseFloat(getComputedStyle(q).fontSize), qVis: A.vis(q),
-            groups: { map: has('[data-p-mode="map"]'), sat: has('[data-p-mode="sat"]'), street: has('[data-p-mode="street"]'), relief: !!s.querySelector('[data-p-relief]'),
+            groups: { map: has('[data-p-view="map"]'), sat: has('[data-p-view="sat"]'), highway: has('[data-p-view="highway"]'), relief: !!s.querySelector('[data-p-relief]'),
               dark: has('.p-dark-btn'), find: has('[data-p-panel="subfind"]'), grid: has('[data-p-panel="grid"]'), vicinity: has('[data-p-panel="vicinity"]'),
               repd: has('[data-p-panel="repd"]'), lightning: has('[data-p-panel="lightning"]'), prev: has('#b-prev'), card: has('#b-card'), next: has('#b-next'),
               places: has('[data-p-places]'), credits: has('[data-p-panel="credits"]'), go: has('.p-sheet-go'), subs: has('[data-p-sheet-subs]') },
@@ -183,6 +183,8 @@ def test_sheet_holds_every_group(served, browser, w, h):
             seen[k] = seen.get(k) or v
     missing = [k for k, v in seen.items() if not v]
     assert not missing, f'groups missing from every category: {missing}'
+    # owner addendum 8: the OpenStreetMap Street view is gone; VIEW offers Satellite | Grid Highway | Map only
+    assert pg.evaluate('''[...document.querySelectorAll('[data-p-view="street"], [data-p-mode="street"]')].filter(__ps.vis).length''') == 0
     assert not errs, errs
     ctx.close()
 
@@ -271,9 +273,9 @@ def test_find_substations_holds_ukpn_switch_and_list(served, browser, w, h):
 def test_view_group_drives_modes_and_dark(served, browser):
     ctx, pg, errs = _open(browser, served, 390, 844)
     _toggle(pg, 'view')
-    pg.click('#p-sheet [data-p-mode="map"]'); pg.wait_for_timeout(150)
+    pg.click('#p-sheet [data-p-view="map"]'); pg.wait_for_timeout(150)      # the one view control (WP13)
     assert pg.evaluate('PILOT.mode()') == 'map'
-    pg.click('#p-sheet [data-p-mode="sat"]'); pg.wait_for_timeout(150)
+    pg.click('#p-sheet [data-p-view="sat"]'); pg.wait_for_timeout(150)
     assert pg.evaluate('PILOT.mode()') == 'sat'
     pg.click('#p-sheet .p-dark-btn'); pg.wait_for_timeout(200)
     r = pg.evaluate('''({ on: document.documentElement.classList.contains('p-dark-on'), chips: [...document.querySelectorAll('#p-sheet .p-dark-chip')].filter(__ps.vis).length,
