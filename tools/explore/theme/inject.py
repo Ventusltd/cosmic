@@ -30,6 +30,8 @@ HEAD_END = '</head>'
 IDE_GLOB = re.compile(r'^s/[^/]+\.html$')  # pages that also get the IDE layer (owned by bonus agent B)
 # The Pilot page (owned by bonus agent B, HOTBAR-36): byte copies when the sources exist.
 PILOT_FILES = (('pilot.css', 'pilot/pilot.css'), ('pilot.js', 'pilot/pilot.js'), ('pilot-places.json', 'pilot/places.json'),
+               ('pilot-graph.json', 'pilot/graph.json'),   # Grid Highway network graph (derived cache; build_graph.py)
+               ('gridnav-core.js', 'pilot/gridnav-core.js'),   # Grid Highway: shared navigate core, vendored verbatim (NAVIGATE-CONTRACT.md)
                ('pilot.webmanifest', 'pilot/manifest.webmanifest'),   # Drone View UI v2: home-screen launches run full screen
                # home-screen icons (FIRSTSCREEN lane): apple-touch-icon for iOS, 192/512 + maskable for the manifest
                ('pilot-icon-180.png', 'pilot/apple-touch-icon.png'), ('pilot-icon-192.png', 'pilot/icon-192.png'),
@@ -37,7 +39,7 @@ PILOT_FILES = (('pilot.css', 'pilot/pilot.css'), ('pilot.js', 'pilot/pilot.js'),
 PILOT_PAGE = ('pilot.html', 'pilot/index.html')
 # Pilot-200 modules (W10 CAPSTAN-41): every theme/pilot-<name>.js / .css is copied to pilot/ and tagged into the page
 # at the markers below, in contract order (CONTRACT.md section 1: plain tags, no defer). Absent modules get no tag.
-PILOT_MODULE_ORDER = ('sheet', 'estate', 'goto', 'modes', 'ukpn', 'grid', 'repd', 'vicinity', 'lightning', 'nav', 'lidar', 'dark', 'darkfx', 'ticker', 'subfind', 'stick', 'opening', 'legible')   # legible last: the token/type/focus layer (UI2 LEGIBILITY)
+PILOT_MODULE_ORDER = ('sheet', 'estate', 'goto', 'modes', 'ukpn', 'grid', 'graph', 'lines3d', 'repd', 'vicinity', 'lightning', 'nav', 'lidar', 'horizon', 'dark', 'darkfx', 'ticker', 'subfind', 'stick', 'opening', 'legible')   # legible last: the token/type/focus layer (UI2 LEGIBILITY)
 PILOT_MODULE_RE = re.compile(r'^pilot-([a-z0-9]+)\.(js|css)$')
 PILOT_CSS_MARK, PILOT_JS_MARK = '<!--pilot-module-css-->', '<!--pilot-module-js-->'
 DRONE_ALIAS = ('drone/index.html', '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Drone View</title>'
@@ -100,7 +102,7 @@ def pilot_module_html(page: str, here: Path = HERE) -> str:
         page = page.replace(PILOT_CSS_MARK, PILOT_CSS_MARK + css, 1)
     if js:
         page = page.replace(PILOT_JS_MARK, PILOT_JS_MARK + js, 1)
-    for core in ('pilot.css', 'pilot.js'):
+    for core in ('pilot.css', 'pilot.js', 'gridnav-core.js'):
         if (here / core).is_file():
             page = re.sub(r'((?:href|src)=")' + re.escape(core) + '"', r'\g<1>' + core + '?v=' + _ver(here / core) + '"', page, count=1)
     return page

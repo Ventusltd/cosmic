@@ -124,7 +124,9 @@
 
   // ---- placement: sit 8 px above whatever is docked at the bottom under the control (category row, ticker, credit,
   // card bar, old pad), so the module fits any layout lane; re-checked every 15 frames and on resize (a few rects).
-  var DOCKS = '[data-p-dock], #p-sheet-dock, #p-cats, #p-catbar, #p-bottom, #p-tabs, #p-ticker-edge, #credit, #card, #pad, #keys, [data-p-zone="br"], .p-hud-bottom';
+  // Not .p-hud-bottom: the core already places that slot above the stick (layoutSlots), and both chasing each other
+  // made the tap chip and the stick jump about 200 px every half second on phones, so "Fly here" moved under the finger.
+  var DOCKS = '[data-p-dock], #p-sheet-dock, #p-cats, #p-catbar, #p-bottom, #p-tabs, #p-ticker-edge, #credit, #card, #pad, #keys, [data-p-zone="br"]';
   var base = {};
   function lift(node, key) {
     var H = W.innerHeight;

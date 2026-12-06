@@ -47,7 +47,7 @@
   var REDUCED = !!P.reduced;
   var st = {
     dark: false, glowByDark: false, userOn: true, quality: 1, fps: 60, fpsN: 0, ms: 0, frameMs: 0, lastFrame: -1, slow: 0, fast: 0,
-    focus: null, pulse: null, flashes: null, flashSrc: 'none', cand: [], candT: 0, drawnBolts: 0, minBoltAgl: null,
+    focus: null, pulse: null, flashes: null, hwy: false, flashSrc: 'none', cand: [], candT: 0, drawnBolts: 0, minBoltAgl: null,
     samples: [], bolts: 0, parts: {}, bloomKey: '', focusSerial: 0, stars: null, band: null, bloom: null, sprites: {}, proj: null, caption: ''
   };
   try { if (localStorage.getItem('p-darkfx-on') === '0') st.userOn = false; } catch (e) { /* private mode */ }
@@ -129,13 +129,14 @@
   // ---- per-frame projection of the focus vertices (shared by glow, core, flow and the pulse)
   function project(v) {
     var F = st.focus, pr = st.proj; if (!F) return 0;
+    var L3 = P.lines3d && P.lines3d.active() ? P.lines3d : null;   // LINES3D: glow follows lines lifted to conductor height
     var cap = VERT_CAP[st.quality], used = 0, x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
     for (var i = 0; i < F.lines.length; i++) {
       var L = F.lines[i];
       for (var k = 0; k < L.n; k++) {
         var j = L.v0 + k;
         if (used >= cap) { pr.ok[j] = 0; continue; }
-        var p = v.project(L.ll[k * 2], L.ll[k * 2 + 1], null); used++;
+        var p = v.project(L.ll[k * 2], L.ll[k * 2 + 1], L3 ? L3.altAt(L.cls, L.ll[k * 2], L.ll[k * 2 + 1]) : null); used++;
         if (p) { pr.x[j] = p.x; pr.y[j] = p.y; pr.ok[j] = 1; if (p.x < x0) x0 = p.x; if (p.x > x1) x1 = p.x; if (p.y < y0) y0 = p.y; if (p.y > y1) y1 = p.y; } else pr.ok[j] = 0;
       }
     }
@@ -202,7 +203,7 @@
   function horizonY(v) {
     var c = P.cam, D = 2e5;
     if (c && v.projectXYZ) { var p = v.projectXYZ(c.x + Math.sin(c.yaw) * D, c.y + Math.cos(c.yaw) * D, 0); if (p) return p.y; }
-    return v.h / 2 - Math.tan(v.cam.pitch || 0) * v.f;
+    return v.h / 2 + Math.tan(v.cam.pitch || 0) * v.f;   // same sign as the core projection
   }
   // ---- layer: night sky + horizon glow (above the horizon; a thin additive glow just below it)
   var skyLayer = { id: 'darkfx-sky', title: 'Dark Pilot: night sky (decorative)', order: 2, visible: false,
@@ -259,7 +260,8 @@
       CLASSES.forEach(function (c) { g.strokeStyle = rgba(COL[c], 0.95); g.lineWidth = c >= 275 ? 2.2 : 1.7; g.stroke(paths[c]); });
       // 3) decorative flow: small dots drifting along each line in its mapped drawing order (never under reduced
       //    motion). Speed and spacing are constants: they show nothing measured.
-      if (!REDUCED && q >= 1) {
+      //    Off while Grid Highway is on: a SCADA-style view must not imply live power flow (HONESTY lane).
+      if (!REDUCED && q >= 1 && !st.hwy) {
         var tot = 0; F.lines.forEach(function (L) { tot += L.len; });
         var sp = Math.max(FLOW_SPACING_M, tot / FLOW_MAX_DOTS), off = (now / 1000) * FLOW_SPEED_M % sp, dot = dotSprite(), n = 0;
         for (var i = 0; i < F.lines.length && n < FLOW_MAX_DOTS; i++) {
@@ -461,6 +463,7 @@
     st.flashes = d.on === false || !Array.isArray(d.lat) ? null : { lat: d.lat, lon: d.lon, t: d.t || [], id: d.id || [], n: Math.min(d.lat.length, (d.lon || []).length) };
     st.candT = 0;
   });
+  P.on('highway:state', function (d) { st.hwy = !!(d && d.on); });
   P.on('darkfx:set', function (d) { if (d && 'on' in d) setUser(!!d.on); });
   P.onFrame(function () { if (active()) status(false); });
 

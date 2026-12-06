@@ -202,6 +202,8 @@ const finite = h => (Number.isFinite(h) ? h : 0);
       var t0 = performance.now();
       if (S.ground === 'wire') {
         g.fillStyle = '#020507'; g.fillRect(0, 0, v.w, v.h);
+        var hz = P.layer && P.layer('horizon');
+        if (hz && hz.visible !== false) { S.msGround = S.msGround * 0.9 + (performance.now() - t0) * 0.1; return; }   // pilot-horizon.js draws the wire to the horizon
         var wr = wireGrid(v, S.R), p = wr.pos, ox = wr.ox, oy = wr.oy;
         g.beginPath();
         for (var i = 0; i < p.length; i += 6) {

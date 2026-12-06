@@ -6,7 +6,8 @@
      grid_400kv.geojson  4,106 lines   grid_275kv.geojson 2,935 lines   grid_132kv.geojson 6,227 lines
      grid_66kv.geojson   1,171 lines   grid_substations.geojson 5,800 points (name, operator, voltage)
    Each file is fetched only when its layer is switched on, after the page has painted.
-   Lines are drawn on the ground along their mapped vertices; nothing here invents a location.
+   Lines are drawn along their mapped vertices; nothing here invents a location. With pilot-lines3d.js (LINES3D) on,
+   overhead lines are lifted to an illustrative conductor height for their class (implied towers, approximate sag).
    Built against /tmp/vk/pilot200/CONTRACT.md v1 (window.PILOT). No globals besides window.PILOT. */
 (function () {
   'use strict';
@@ -90,7 +91,8 @@
       var parts = g.type === 'LineString' ? [g.coordinates] : g.type === 'MultiLineString' ? g.coordinates : [];
       parts.forEach(function (c) {
         if (!c || c.length < 2) return;
-        var L = { name: pr.name || '', op: pr.operator || '', v: pr.voltage || '', kind: kind, s: at, n: c.length, cs: cll.length / 2, cn: 0 };
+        var L = { name: pr.name || '', op: pr.operator || '', v: pr.voltage || '', kind: kind, s: at, n: c.length, cs: cll.length / 2, cn: 0,
+                  pl: P.lines3d ? P.lines3d.placement(pr) : 0 };   // LINES3D: 0 not recorded, 1 overhead, 2 cable (explicit tags only)
         var li = lines.length; lines.push(L);
         for (var i = 0; i < c.length; i++) {
           ll[at * 2] = c[i][1]; ll[at * 2 + 1] = c[i][0];
@@ -114,7 +116,9 @@
     var segOK = new Uint8Array(at); lines.forEach(function (L) { for (var i = L.s; i < L.s + L.n - 1; i++) segOK[i] = 1; });
     var cOK = new Uint8Array(cll.length / 2); cseg.forEach(function (x, i) { if (x) cOK[i] = 1; });
     var owner = new Int32Array(at); lines.forEach(function (L, li) { for (var i = L.s; i < L.s + L.n; i++) owner[i] = li; });
-    LN[kind] = { lines: lines, ll: ll, ok: segOK, owner: owner, fine: fine,
+    var cowner = new Int32Array(cll.length / 2); lines.forEach(function (L, li) { for (var i = L.cs; i < L.cs + L.cn; i++) cowner[i] = li; });
+    var place = new Uint8Array(lines.length); lines.forEach(function (L, li) { place[li] = L.pl; });
+    LN[kind] = { lines: lines, ll: ll, ok: segOK, owner: owner, cowner: cowner, place: place, fine: fine,
                  cll: new Float32Array(cll), cok: cOK, coarse: coarse, stamp: new Uint32Array(at), cstamp: new Uint32Array(cll.length / 2) };
     return lines.length;
   }
@@ -173,7 +177,7 @@
   var lineLayer = {
     id: 'grid', title: 'Grid lines 400/275/132/66 kV (OSM via GridAtlas)', order: 30, visible: true, credit: CREDIT,
     src: src, _segs: new Float32Array(SEG_CAP[0] * 4), _segLine: [], _nseg: 0, _drawnSegs: 0,
-    draw: function (g, v) {
+    draw: function (g, v, now) {
       frame++; this._nseg = 0; this._segLine.length = 0; this._drawnSegs = 0;
       var b = clampBox(v); if (!b) return;
       var lod = v.lod || 0, cap = SEG_CAP[Math.min(3, lod)], useCoarse = lod >= 2, self = this, total = 0;
@@ -186,8 +190,15 @@
         cellsOf(b, function (key) { var a = idx.get(key); if (!a) return; for (var i = 0; i < a.length; i++) { var s = a[i]; if (stp[s] !== frame && ok[s]) { stp[s] = frame; segs.push(s); } } });
         if (total + segs.length > cap) segs.length = Math.max(0, cap - total);
         total += segs.length;
-        // dark casing for contrast on imagery, then the voltage colour
         var pts = [];
+        // LINES3D: overhead at an illustrative conductor height with sag between implied towers, cables dashed at
+        // ground, widths by depth; chords come back for taps. Without the module the lines stay on the ground.
+        var L3 = P.lines3d && P.lines3d.active() ? P.lines3d : null;
+        if (L3) {
+          var own = useCoarse ? Lk.cowner : Lk.owner, plc = Lk.place;
+          L3.strokeKind(g, v, k, segs, ll, function (s) { return plc[own[s]]; }, K[k].col, function (x1, y1, x2, y2, s) { pts.push(x1, y1, x2, y2, s); }, now);
+        } else {
+        // dark casing for contrast on imagery, then the voltage colour
         g.beginPath();
         for (var i = 0; i < segs.length; i++) {
           var s = segs[i], a = v.project(ll[s * 2], ll[s * 2 + 1], null), c = v.project(ll[s * 2 + 2], ll[s * 2 + 3], null);
@@ -199,11 +210,12 @@
         var wd = k === '400' ? 2.6 : k === '275' ? 2.3 : k === '132' ? 1.8 : 1.5;
         g.strokeStyle = 'rgba(0,0,0,0.55)'; g.lineWidth = wd + 2.2; g.stroke();
         g.strokeStyle = K[k].col; g.lineWidth = wd; g.stroke();
+        }
         self._drawnSegs += pts.length / 5;
         for (var j = 0; j < pts.length; j += 5) {
           if (self._nseg >= self._segs.length / 4) break;
           var n = self._nseg++; self._segs[n * 4] = pts[j]; self._segs[n * 4 + 1] = pts[j + 1]; self._segs[n * 4 + 2] = pts[j + 2]; self._segs[n * 4 + 3] = pts[j + 3];
-          self._segLine[n] = useCoarse ? coarseOwner(k, pts[j + 4]) : Lk.owner[pts[j + 4]];
+          self._segLine[n] = useCoarse ? Lk.cowner[pts[j + 4]] : Lk.owner[pts[j + 4]];
           self._segKind = self._segKind || []; self._segKind[n] = k;
         }
       });
@@ -221,11 +233,6 @@
       return lineCard(this._segKind[best], this._segLine[best]);
     }
   };
-  function coarseOwner(k, ci) {   // coarse vertex -> line index (lines keep cs/cn ranges in order)
-    var L = LN[k].lines, lo = 0, hi = L.length - 1;
-    while (lo < hi) { var m = (lo + hi + 1) >> 1; if (L[m].cs <= ci) lo = m; else hi = m - 1; }
-    return lo;
-  }
 
   // ---- S07 substation layer
   var subLayer = {
@@ -242,7 +249,7 @@
         for (var i = 0; i < a.length; i++) {
           var s = a[i]; if (S.cls[s] < minC) continue;
           var p = v.project(S.lat[s], S.lon[s], null); if (!p || p.x < -20 || p.y < -20 || p.x > v.w + 20 || p.y > v.h + 20) continue;
-          dr.push({ i: s, x: p.x, y: p.y, d: p.d });
+          dr.push({ i: s, x: p.x, y: p.y, d: p.d, c: S.cls[s], la: S.lat[s], lo: S.lon[s] });   // c/la/lo: LINES3D beacons
         }
       });
       if (dr.length > 3000) { dr.sort(function (a, c) { return S.cls[c.i] - S.cls[a.i] || a.d - c.d; }); dr.length = 3000; }
@@ -317,6 +324,7 @@
       title: L.name || (kind + ' kV line (unnamed in OSM)'), lat: mid.lat, lon: mid.lon, id: 'grid-' + kind + '-' + li, cap: kind + ' kV LINE',
       html: '<div class="p-grid-card"><p><b>' + esc(kvText(L.v)) + '</b>' + (L.op ? ' · ' + esc(L.op) : ' · operator not mapped') + '</p>' +
         '<p class="p-grid-dim">This mapped section: ' + fmtD(len) + ', ' + L.n + ' vertices</p>' +
+        (P.lines3d && P.lines3d.active() ? '<p class="p-grid-dim" data-p-lines3d-note="1">' + esc(P.lines3d.cardNote(kvc, L.pl || 0)) + '</p>' : '') +
         flyBtn(mid.lat, mid.lon, L.name || kind + ' kV line', kvc, ',' + Math.round(hdg)) +
         '<ul class="p-grid-ends">' + endsHtml + '</ul>' + srcLine(kind) + '</div>'
     };

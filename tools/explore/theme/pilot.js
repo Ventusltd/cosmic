@@ -264,9 +264,12 @@
     o = o || {}; lat = +lat; lon = +lon;
     if (!isFinite(lat) || !isFinite(lon) || Math.abs(lat) > 85 || Math.abs(lon) > 180) { var bad = Promise.reject(new Error('flyTo: bad coordinate')); bad.catch(noop); return bad; }
     cancelFlight('cancelled');
+    if (steerFn) { steerFn = null; PILOT.emit('steer:cancel', { reason: 'flyTo' }); }   // one camera owner: a flight ends a follow (SatNav) instead of it steering away on arrival
     var c = camLL(), dkm = PILOT.dist(c.lat, c.lon, lat, lon) / 1000;
     var sd = o.dist == null ? 800 : Math.max(0, +o.dist || 0), agl = clamp(o.alt == null ? 230 : +o.alt || 0, 15, 6000);
     var hdg = o.hdg != null ? +o.hdg : (dkm > 0.05 ? PILOT.bearing(c.lat, c.lon, lat, lon) : c.hdg);
+    // facing the target from here: stand off at most half the way, so "Fly here" on a near point never ends behind the camera (flying backwards, away from it)
+    if (o.hdg == null && !o._swoop && dkm > 0.05) sd = Math.min(sd, dkm * 500);
     var e = sd > 0 ? dest(lat, lon, hdg + 180, sd) : [lat, lon];
     var pitch = clamp(o.pitch != null ? +o.pitch : (sd > 0 ? -Math.atan2(agl, sd) : -1.45), -1.45, 0.3);
     var end = { lat: e[0], lon: e[1], agl: agl, z: groundLL(lat, lon) + agl, yaw: hdg * RAD, pitch: pitch, tlat: lat, tlon: lon };
@@ -636,12 +639,14 @@
     var dpr = cv.width / Wd; cx.setTransform(a * dpr, b * dpr, c * dpr, d * dpr, e * dpr, f * dpr); cx.drawImage(im, 0, 0); cx.restore();
   }
   function drawSky() {
-    var hy = Ht / 2 - Math.tan(cam.pitch) * F;
+    var hy = Ht / 2 + Math.tan(cam.pitch) * F;   // flat horizon: looking down (pitch < 0) puts it above the centre, as cam3/scr project it
     var sky = cx.createLinearGradient(0, 0, 0, Math.max(1, hy)); sky.addColorStop(0, '#000'); sky.addColorStop(1, '#06202a');
     cx.fillStyle = sky; cx.fillRect(0, 0, Wd, Math.max(0, hy));
     cx.fillStyle = '#020507'; cx.fillRect(0, Math.max(0, hy), Wd, Ht);
   }
+  function gridCovered() { for (var i = 0; i < layers.length; i++) if (layers[i].coversGrid && layers[i].visible !== false) return true; return false; }
   function drawGrid(g, v) {   // offline / loading / high: stylised grid in the simulator's wire look, spacing grows with height
+    if (gridCovered()) return;   // a visible coversGrid layer (pilot-horizon.js) draws the wire ground to the horizon instead
     var agl = Math.max(1, v.cam.agl), step = 100 * Math.pow(10, Math.max(0, Math.floor(Math.log(agl / 250) / Math.LN10))), big = step * 10, RR = step * 30;
     var gx = Math.round(cam.x / step) * step, gy = Math.round(cam.y / step) * step;
     cx.lineWidth = 1;
@@ -652,11 +657,14 @@
       cx.beginPath(); line3([gx - RR, gy + k, 0], [gx + RR, gy + k, 0]); cx.stroke();
     }
   }
-  var lastMissing = 1;
+  var lastMissing = 1, lit = null;   // lit: extent of the imagery drawn this frame (local metres), for PILOT.litExtent
+  // PILOT.litExtent() -> { x0, y0, x1, y1, rects: [[x0, y0, x1, y1], ...] } of this frame's drawn imagery tiles, or null
+  PILOT.litExtent = function () { return lit && lit.f === frameNo ? { x0: lit.x0, y0: lit.y0, x1: lit.x1, y1: lit.y1, rects: lit.rects.map(function (r) { return r.slice(); }) } : null; };
   function drawSat(g, v) {
+    lit = null;
     if (NO_NET || lastMissing || !satOK) drawGrid(g, v);
     if (NO_NET) return;
-    var agl = Math.max(1, v.cam.agl), missing = 0;
+    var agl = Math.max(1, v.cam.agl), missing = 0, L = { f: frameNo, x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity, rects: [] };
     var z = clamp(15 - Math.round(Math.log(Math.max(1, agl / 450)) / Math.LN2), 10, 15);
     var ahead = clamp(agl / Math.tan(Math.max(0.12, -cam.pitch)), 300, 30000) * 0.6;
     var ll = toLL(cam.x + Math.sin(cam.yaw) * ahead, cam.y + Math.cos(cam.yaw) * ahead), t = tileXY(ll[0], ll[1], z), tx = Math.floor(t[0]), ty = Math.floor(t[1]);
@@ -665,7 +673,8 @@
     for (var y = ty - R; y <= ty + R; y++) for (var x = tx - R; x <= tx + R; x++) {
       var tl = tileImg(x, y, z); if (!tl.ok) { missing++; continue; }
       tileGeo(tl); tl.used = frameNo;
-      var w = tl.se[0] - tl.nw[0], h = tl.se[1] - tl.nw[1];
+      var w = tl.se[0] - tl.nw[0], h = tl.se[1] - tl.nw[1], rx0 = Math.min(tl.nw[0], tl.se[0]), ry0 = Math.min(tl.nw[1], tl.se[1]), rx1 = Math.max(tl.nw[0], tl.se[0]), ry1 = Math.max(tl.nw[1], tl.se[1]);
+      L.rects.push([rx0, ry0, rx1, ry1]); L.x0 = Math.min(L.x0, rx0); L.y0 = Math.min(L.y0, ry0); L.x1 = Math.max(L.x1, rx1); L.y1 = Math.max(L.y1, ry1);
       for (var j = 0; j < N; j++) for (var i = 0; i < N; i++) {
         var c = [], u = [], ok = true;
         for (var m = 0; m < 4; m++) {
@@ -676,7 +685,7 @@
         drawTri(tl.im, c[0], c[1], c[2], u[0], u[1], u[2]); drawTri(tl.im, c[0], c[2], c[3], u[0], u[2], u[3]);
       }
     }
-    lastMissing = missing; pruneTiles();
+    lastMissing = missing; lit = L.rects.length ? L : null; pruneTiles();
   }
   modes.sat = { title: 'Satellite', ground: drawSat };
   modes.grid = { title: 'Grid', credit: CREDIT.off.replace('Imagery offline: ', 'Ground: '), ground: drawGrid };
