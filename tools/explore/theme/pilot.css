@@ -103,6 +103,7 @@ a { color: var(--link); }
 #c-files li { margin: 4px 0; }
 #c-files code { display: block; font-size: 10px; color: var(--sky); overflow-wrap: anywhere; opacity: .85; }
 #note { position: fixed; z-index: 7; left: 50%; top: calc(var(--p-top) + 56px); transform: translateX(-50%); max-width: min(92vw, 560px); background: #05070b; border: 1px solid var(--warn); color: #fff; padding: 8px 12px; border-radius: 4px; }
+#note .note-btn { min-width: 44px; min-height: 44px; margin: 0 0 0 8px; padding: 0 12px; border: 1px solid var(--warn); border-radius: 4px; background: #11151c; color: #fff; font: inherit; font-weight: 700; cursor: pointer; vertical-align: middle; }
 #keys { display: none; position: fixed; z-index: 4; right: 10px; bottom: 26px; max-width: 520px; text-align: right; margin: 0; }
 #credit { position: fixed; z-index: 7; left: 0; right: 0; bottom: 0; min-height: 20px; padding: 2px calc(8px + var(--p-r)) calc(2px + env(safe-area-inset-bottom, 0px)) calc(8px + var(--p-l)); font-size: 10px; color: var(--dim); background: #000c; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; box-sizing: border-box; }
 @media (min-width: 900px) {

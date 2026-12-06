@@ -239,7 +239,7 @@ const STRAIGHT_LINE_CAVEAT = P.geo.STRAIGHT_LINE_CAVEAT;   // grid-distance-math
   /* ---------- sources (photon rule: streamed, never copied) ---------- */
   var RAW = 'https://raw.githubusercontent.com/Ventusltd/lightning/main/data/';
   var GA_REL = 'atlas/releases/202608300453-atlas-v9/data/';
-  var PN_RAW = 'https://raw.githubusercontent.com/Ventusltd/pipelinenews/main/data/atlas/202608261927-atlas-solar-partition-v9-1-';
+  var PN_RAW = 'https://raw.githubusercontent.com/Ventusltd/pipelinenews/704a3c247ae58866533169488b9be7c4f920b73b/data/atlas/202608261927-atlas-solar-partition-v9-1-';   // dated archive, pinned (B09, R8 item 4); byte-identical on main
   var PN_SITE = 'https://globalgrid2050.com/uk_renewables_pipeline/202611221850/';
   var TITLE = 'Lightning proximity: distance to nearest substations (risk screening, not a surge study)';
   var SCOPE = 'Engine-computed straight-line distances and bearings from a chosen point, as GridAtlas shows them. Not recorded fault data, not a lightning current path and not a surge-protection study (specialist firms do those). Use it to open a discussion of surge-protection coordination.';

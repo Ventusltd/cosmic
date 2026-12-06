@@ -109,6 +109,33 @@ def pilot_module_html(page: str, here: Path = HERE) -> str:
     return page
 
 
+# Build stamp (B09, review R8 item 2): which build a phone is flying. The workflow passes the commit (GITHUB_SHA, or
+# PILOT_BUILD_SHA) and one UTC time for the run (PILOT_BUILT_UTC); a local build has neither and says "unknown" (unknown,
+# never zero). Both go into pilot/build.json (fetched with no-store by pilot-stamp.js to spot a newer live build) and into
+# the page as <meta name="pilot-build"> (the build this page is). No clock is read here, so a re-run is byte-identical.
+BUILD_META_RE = re.compile(r'<meta name="pilot-build"[^>]*>')
+SHA_RE = re.compile(r'[0-9a-f]{40}')
+CHARSET_RE = re.compile(r'<meta\s+charset=[^>]*>', re.I)
+HEAD_OPEN_RE = re.compile(r'<head(?:\s[^>]*)?>', re.I)
+UTC_RE = re.compile(r'\d{4}-\d\d-\d\dT\d\d:\d\d(?::\d\d)?Z')
+
+
+def pilot_build(env=None) -> dict[str, str]:
+    env = os.environ if env is None else env
+    sha = (env.get('PILOT_BUILD_SHA') or env.get('GITHUB_SHA') or '').strip().lower()
+    built = (env.get('PILOT_BUILT_UTC') or '').strip()
+    return {'sha': sha if SHA_RE.fullmatch(sha) else 'unknown', 'built_utc': built if UTC_RE.fullmatch(built) else 'unknown'}
+
+
+def stamp_build(html: str, build: dict[str, str]) -> str:
+    """One <meta name="pilot-build"> at the top of <head> (after the charset tag when there is one). Never before </head>:
+    the play tags go there and are re-placed on every pass, so a stamp beside them would move on a second run."""
+    tag = f'<meta name="pilot-build" content="{build["sha"]}" data-built="{build["built_utc"]}">'
+    html = BUILD_META_RE.sub('', html)
+    m = CHARSET_RE.search(html) or HEAD_OPEN_RE.search(html)
+    return html if not m else html[:m.end()] + tag + html[m.end():]
+
+
 def sync_pilot(site: Path, vers: dict[str, str]) -> None:
     """Copy the Pilot page files; the page itself gets the same play tags as every other page."""
     src_page = HERE / PILOT_PAGE[0]
@@ -124,9 +151,14 @@ def sync_pilot(site: Path, vers: dict[str, str]) -> None:
                 shutil.copyfile(src, dst)
     dst = site / PILOT_PAGE[1]
     dst.parent.mkdir(parents=True, exist_ok=True)
-    new = inject_html(pilot_module_html(src_page.read_text(encoding='utf-8'), HERE), page_tags(PILOT_PAGE[1], '../', vers))
+    build = pilot_build()
+    new = stamp_build(inject_html(pilot_module_html(src_page.read_text(encoding='utf-8'), HERE), page_tags(PILOT_PAGE[1], '../', vers)), build)
     if not dst.exists() or dst.read_text(encoding='utf-8') != new:
         dst.write_text(new, encoding='utf-8')
+    bj = dst.parent / 'build.json'
+    body = json.dumps(build, sort_keys=True) + '\n'
+    if not bj.exists() or bj.read_text(encoding='utf-8') != body:
+        bj.write_text(body, encoding='utf-8')
 
 
 def build_index(site: Path) -> dict | None:
