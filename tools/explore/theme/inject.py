@@ -31,7 +31,6 @@ IDE_GLOB = re.compile(r'^s/[^/]+\.html$')  # pages that also get the IDE layer (
 # The Pilot page (owned by bonus agent B, HOTBAR-36): byte copies when the sources exist.
 PILOT_FILES = (('pilot.css', 'pilot/pilot.css'), ('pilot.js', 'pilot/pilot.js'), ('pilot-places.json', 'pilot/places.json'),
                ('pilot-graph.json', 'pilot/graph.json'),   # Grid Highway network graph (derived cache; build_graph.py)
-               ('pilot-landmarks.json', 'pilot/landmarks.json'),   # Grid Highway landmarks seed: 30 REPD records (build_landmarks.py; replaced by live REPD)
                ('gridnav-core.js', 'pilot/gridnav-core.js'),   # Grid Highway: shared navigate core, vendored verbatim (NAVIGATE-CONTRACT.md)
                ('sw.js', 'pilot/sw.js'),   # Grid Highway OFFLINE: scoped service worker (explore-code/pilot/ only), registered on request by pilot-offline.js
                ('pilot.webmanifest', 'pilot/manifest.webmanifest'),   # Drone View UI v2: home-screen launches run full screen
