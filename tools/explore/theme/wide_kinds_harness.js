@@ -47,7 +47,7 @@ function view(o) {
     wide = { s: o.lat - hw / 111320, n: o.lat + hw / 111320, w: o.lon - hw / (111320 * Math.cos(o.lat * rad)), e: o.lon + hw / (111320 * Math.cos(o.lat * rad)) };
     bbox = { s: o.lat - R / 111320, n: o.lat + R / 111320, w: o.lon - R / (111320 * Math.cos(o.lat * rad)), e: o.lon + R / (111320 * Math.cos(o.lat * rad)) };
   }
-  return { w, h, f: F, lod: o.lod, cam: { lat: o.lat, lon: o.lon, agl: o.agl, alt: o.agl }, bbox, wide, radius: halfH, mode: 'sat',
+  return { w, h, f: F, lod: o.lod, cam: { lat: o.lat, lon: o.lon, agl: o.agl, alt: o.agl, hdg: 0, pitch: -Math.PI / 2 + 1e-3 }, bbox, wide, radius: halfH, mode: 'sat',
            project: (la, lo) => { const q = P.fromLatLon(la, lo); return xyz(q[0], q[1]); }, projectXYZ: (x, y) => xyz(x, y), line() {} };
 }
 // recording context: one record per stroke() with the colour, alpha, width and the number of lineTo since beginPath

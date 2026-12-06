@@ -237,10 +237,14 @@
   function wideWant(N, b) { var n = 0; for (var i = 0; i < N.n; i++) if (inBox(b, N.bb[i * 4], N.bb[i * 4 + 1], N.bb[i * 4 + 2], N.bb[i * 4 + 3])) n += N.st[i * 2 + 1] - 1; return n; }
   // grants for {kind: segments on screen}: PILOT.budget.takeEven (K05 H1, lane A7) when present; until then the same
   // rule here: one allowance (what is left of the pool and the thin reserve), one ratio, at least 1 while any is left
+  var evenOut = {};
   function evenShare(id, wants, v, c) {
     var B = P.budget, ks = Object.keys(wants);
     if (!B || !c) return { grants: wants, ratio: 1 };
-    if (typeof B.takeEven === 'function') { var r = B.takeEven(id, wants); if (r && r.grants) return r; }
+    if (typeof B.takeEven === 'function') {   // A7 (INTERFACE.md): takeEven(id, wants, out) fills out[kind] and out.ratio
+      var r = B.takeEven(id, wants, evenOut[id] || (evenOut[id] = {})), gr = {};
+      if (r) { ks.forEach(function (k) { gr[k] = +r[k] || 0; }); return { grants: gr, ratio: r.ratio }; }
+    }
     var allow = Math.max(0, c.seg + c.thinSeg - B.frameGiven() - B.frameThin()), tot = 0, g = {};
     ks.forEach(function (k) { tot += wants[k]; });
     var ratio = tot <= allow ? 1 : allow / tot;

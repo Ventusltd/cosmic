@@ -104,7 +104,7 @@ def test_grid_takes_kinds_from_caps_and_says_so():
     g = _grid_js().read_text(encoding='utf-8')
     assert 'P.budget.caps(v)' in g and 'kindsFor(v)' in g, 'pilot-grid.js: kinds and thin kinds from PILOT.budget.caps(v)'
     assert "evenShare('grid', wants" in g and 'B.takeEven' in g and 'B.takeThin(id' in g, 'pilot-grid.js: one ratio for every voltage (takeEven, else take + takeThin)'
-    assert 'var scr = v.wide' in g, 'pilot-grid.js: the pool is charged to what is on screen (K05 H3)'
+    assert 'v.wide' in g and 'B.seenSeg' in g, 'pilot-grid.js: the pool is charged to what is on screen (A7 seenSeg, else the screen box; K05 H3)'
     assert 'lodKinds(' in g, "today's table stays as the fallback without the budget"
     assert 'far away only the higher voltages draw' not in g
     assert 'drawn at every height' in g
@@ -251,6 +251,21 @@ INK = r"""(col) => {
   for (let i = 0; i < d.length; i += 4) { const [h, s, v] = hue(d[i] / 255, d[i + 1] / 255, d[i + 2] / 255); const dh = Math.min(Math.abs(h - H0), 360 - Math.abs(h - H0)); if (dh < 18 && s > 0.45 && v > 0.18) n++; }
   return n;
 }"""
+# which layers stroke or fill in a colour of the voltage's hue (one frame), so an off-state residue is named, not guessed
+SPY = r"""(col) => new Promise(done => {
+  const P = window.PILOT, proto = CanvasRenderingContext2D.prototype, hex = col.replace('#', '');
+  const hueOf = (r, g, b) => { const mx = Math.max(r, g, b), mn = Math.min(r, g, b), dl = mx - mn; if (!dl || mx < 40) return -1;
+    let h = mx === r ? ((g - b) / dl) % 6 : mx === g ? (b - r) / dl + 2 : (r - g) / dl + 4; h *= 60; return h < 0 ? h + 360 : h; };
+  const parse = c => { if (typeof c !== 'string') return -1; let m = /^#([0-9a-f]{6})/i.exec(c); if (m) return hueOf(...[0, 2, 4].map(i => parseInt(m[1].slice(i, i + 2), 16)));
+    m = /^rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)/i.exec(c); return m ? hueOf(+m[1], +m[2], +m[3]) : -1; };
+  const H0 = hueOf(...[0, 2, 4].map(i => parseInt(hex.slice(i, i + 2), 16))), hit = {}, near = c => { const h = parse(c); return h >= 0 && Math.min(Math.abs(h - H0), 360 - Math.abs(h - H0)) < 18; };
+  let cur = null; const keep = [];
+  P.layers().forEach(l => { if (!l.draw) return; const d = l.draw; keep.push([l, d]); l.draw = function () { cur = l.id; try { return d.apply(this, arguments); } finally { cur = null; } }; });
+  const st = proto.stroke, fi = proto.fill;
+  proto.stroke = function () { if (near(this.strokeStyle)) hit[cur || 'core'] = (hit[cur || 'core'] || 0) + 1; return st.apply(this, arguments); };
+  proto.fill = function () { if (near(this.fillStyle)) hit[cur || 'core'] = (hit[cur || 'core'] || 0) + 1; return fi.apply(this, arguments); };
+  setTimeout(() => { proto.stroke = st; proto.fill = fi; keep.forEach(([l, d]) => { l.draw = d; }); done(hit); }, 600);
+})"""
 COL = "k => { const a = PILOT.layer('grid') && PILOT.layer('grid')._api; return (a && a.col && a.col(k)) || (PILOT.lines3d && PILOT.lines3d.colour(k)); }"
 SET = "([k, on]) => { const a = PILOT.layer('grid')._api; a.setOn(k, on); return a.state[k].state; }"
 # (kV, lat, lon, height, pitch): straight down, and the 28-degree view K05 measured at 13 km over London
@@ -273,15 +288,17 @@ def test_ink_in_the_voltage_colour_at_every_height(sites, browser):
             on_n, notes = pg.evaluate(INK, col), pg.evaluate("PILOT.zoomout.stats().thin")
             row = pg.evaluate("k => { const e = document.querySelector('[data-p-wide-note=\"' + k + '\"]'); return e ? e.textContent : null; }", k)
             pg.evaluate(SET, [k, False]); pg.wait_for_timeout(1500)
-            off_n = pg.evaluate(INK, col)
+            off_n, off_by = pg.evaluate(INK, col), pg.evaluate(SPY, col)
             pg.evaluate(SET, [k, True])
             lod = pg.evaluate('PILOT.debug().lod')
-            out.append({'kv': k, 'lat': la, 'lon': lo, 'agl': agl, 'pitch': pitch, 'lod': lod, 'col': col, 'ink_on': on_n, 'ink_off': off_n, 'zoom': notes, 'row': row})
+            out.append({'kv': k, 'lat': la, 'lon': lo, 'agl': agl, 'pitch': pitch, 'lod': lod, 'col': col, 'ink_on': on_n, 'ink_off': off_n, 'off_by_layer': off_by, 'zoom': notes, 'row': row})
         print(json.dumps(out))
         (Path(tempfile.gettempdir()) / 'wide-ink.json').write_text(json.dumps(out))
         for o in out:
             assert o['ink_on'] >= 40, f'no {o["kv"]} kV ink at {o["agl"]} m with it switched on: {o}'
-            assert o['ink_off'] <= max(10, o['ink_on'] // 10), f'{o["kv"]} kV colour still on the canvas with it off: {o}'
+            assert o['ink_on'] - o['ink_off'] >= 40, f'switching {o["kv"]} kV on adds no ink at {o["agl"]} m: {o}'
+            lines = {k: n for k, n in (o['off_by_layer'] or {}).items() if k in ('grid', 'zoom-wide')}
+            assert not lines, f'{o["kv"]} kV lines still stroked with it off: {o}'
         assert not errs, errs
     finally:
         ctx.close()
