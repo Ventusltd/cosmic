@@ -793,7 +793,7 @@ def link_index(site, base):
     if os.path.isfile(ll):
         s = read_text(ll)
         if 'llms-extras.txt' not in s:
-            write_text(ll, s.rstrip('\n') + ('\n\n## Explore more\n\n- Extra experiences (pictogram view (Clarity), periodic table, stories, Pilot, '
+            write_text(ll, s.rstrip('\n') + ('\n\n## Explore more\n\n- Extra experiences (pictogram view (Clarity), periodic table, stories, Drone View, '
                                              'code chess, per-repository Kuiper, lab views): HTML %smore.html · text %sllms-extras.txt\n'
                                              % (base, base)))
 

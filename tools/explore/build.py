@@ -3325,7 +3325,8 @@ def build(src, out, base, lo, hi, kuiper_tools, essays_dir=None, repos=None, cle
             'Companion to <a href="https://globalgrid2050.com/kuiper/">Kuiper</a>.</p></details></header>'
             '<nav aria-label="Site"><a href="https://globalgrid2050.com/">GlobalGrid2050</a><a href="visual/index.html">Visualiser</a>'
             '<a href="search.html">Search all code</a><a href="words/index.html">Words A–Z</a>'
-            '<a data-probe="more.html" hidden>Explore more</a><a href="llms.txt">llms.txt</a></nav>'
+            '<a data-probe="more.html" hidden>Explore more</a><a data-probe="pilot/index.html" hidden>Drone View</a>'
+            '<a href="llms.txt">llms.txt</a></nav>'
             '<main><h2>Start with a topic</h2><ul class="cards">%s</ul>%s%s%s<details><summary>Colours: what each file does</summary>'
             '<p>Each file block on a '
             'section page has a coloured stripe and badge for its function, decided by fixed rules from its names, '
@@ -3689,6 +3690,8 @@ const q0=new URLSearchParams(location.search).get('q');if(q0){q.value=q0;run()}
           '- Graph: %sbuild_graph.json · Parquet: %sdata/code.parquet, %sdata/files.parquet, %sdata/sections.parquet, '
           '%sdata/words.parquet' % (base, base, base, base, base),
           '- Sitemaps: %ssitemap.xml (pages, sections, agent text) · visual explorer: %svisual/index.html' % (base, base),
+          '- Drone View (3D flight over Britain\'s electricity grid; illustrative public data, not live): %spilot/index.html'
+          % base,
           '', '## Licences', '']
     L += ['- %s: %s%s' % (r, metas[r]['license'], ' (CITATION.cff)' if metas[r]['citation'] else '') for r in pub]
     llms = '\n'.join(L) + '\n'
