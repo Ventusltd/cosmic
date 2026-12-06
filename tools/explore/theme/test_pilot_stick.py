@@ -360,6 +360,7 @@ def test_turn_left_and_right(scratch, browser, variant):
         assert abs(_dh(h1, h2)) < 3, 'turning stops when released'
         _hold(pg, DISC, -0.95, 0, 900); h3 = _cam(pg)['hdg']
         assert _dh(h2, h3) < -15, (h2, h3)
+        assert _cam(pg)['speed'] < 1, 'turning on the spot in a hover stays a hover (RELAY-1812)'
         assert not errs, errs
     finally:
         ctx.close()
@@ -400,6 +401,7 @@ def test_rail_climbs_and_descends(scratch, browser, variant):
         assert pg.evaluate("document.getElementById('rail-knob').style.transform") == ''
         pg.wait_for_timeout(200); a2 = _cam(pg)['alt']
         assert abs(a2 - a1) < 8, 'height holds when released'
+        assert _cam(pg)['speed'] < 1, 'the rail alone keeps the hover: speed 0 (owner recording 5, RELAY-1812)'
         _hold(pg, RAIL, 0, 0.95, 700); a3 = _cam(pg)['alt']
         assert a2 - a3 > 30, (a2, a3)
         assert not errs, errs
