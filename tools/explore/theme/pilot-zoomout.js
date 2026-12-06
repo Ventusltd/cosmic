@@ -40,7 +40,7 @@
   var esc = P.esc || function (s) { return String(s == null ? '' : s); };
   var NET = {}, NODES = null, state = 'idle', backTo = null;
   // anchor: the pose where the current climb began (follows the camera while low unless it only rises straight up)
-  var anchor = null, beenHigh = false, wasLow = true, savedAt = 0;
+  var anchor = null, beenHigh = false, wasLow = true, savedAt = 0, noSave = false;   // noSave: a #view=network link has no place to go back to
   function poseNow() { var c = P.camLL && P.camLL(); return c && isFinite(c.lat) ? { lat: c.lat, lon: c.lon, agl: c.agl, hdg: c.hdg, pitch: c.pitch } : null; }
   function angDiff(a, b) { return Math.abs(((a - b) % 360 + 540) % 360 - 180); }
   function trackPose() {
@@ -52,7 +52,8 @@
       else if (angDiff(anchor.hdg, c.hdg) > 1 || Math.abs(anchor.pitch - c.pitch) > 0.02) { anchor.hdg = c.hdg; anchor.pitch = c.pitch; }   // turned on the spot while climbing
       wasLow = true;
     } else {
-      if (wasLow && !backTo) { backTo = anchor || c; savedAt = Date.now(); }   // first crossing of 25 km going up: never overwritten while high
+      if (wasLow && !backTo && !noSave) { backTo = anchor || c; savedAt = Date.now(); }
+      noSave = false;   // first crossing of 25 km going up: never overwritten while high
       if (backTo) beenHigh = true;
       wasLow = false;
     }
@@ -228,7 +229,7 @@
   function overview(o) {
     o = o || {};
     var c = P.camLL && P.camLL();
-    saveNow();
+    if (o.save === false) { noSave = true; backTo = null; } else saveNow();
     load();
     var alt = fitAlt(), lat = (GB.n + GB.s) / 2 - 0.8, lon = (GB.e + GB.w) / 2;
     var dist = alt / Math.tan(PITCH);   // stand south of the centre so the view axis meets it (aimed a little south:
@@ -363,5 +364,5 @@
   }
 
   // ---- share link: #view=network opens on the whole network
-  if (/[#&?]view=network\b/.test(location.hash + location.search) && P.ready) P.ready(function () { setTimeout(function () { overview({ instant: true }); }, 50); });
+  if (/[#&?]view=network\b/.test(location.hash + location.search) && P.ready) P.ready(function () { setTimeout(function () { overview({ instant: true, save: false }); }, 50); });
 })();
