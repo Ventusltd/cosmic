@@ -308,8 +308,8 @@
 
   // ---- S10 / S11 / S16 cards and fly-to
   function hoverFor(c) { return c >= 275 ? { alt: 320, dist: 900 } : c >= 132 ? { alt: 240, dist: 700 } : { alt: 160, dist: 450 }; }
-  function flyBtn(lat, lon, label, c, extra) {
-    return '<button type="button" class="p-grid-btn" data-p-grid-fly="' + lat.toFixed(6) + ',' + lon.toFixed(6) + ',' + c + (extra || '') + '" data-p-grid-label="' + esc(label) + '">' + 'Fly here' + '</button>';
+  function flyBtn(lat, lon, label, c, extra, text) {   // text: 'Fly there' for a named place in a list; the card's own button says Fly here
+    return '<button type="button" class="p-grid-btn" data-p-grid-fly="' + lat.toFixed(6) + ',' + lon.toFixed(6) + ',' + c + (extra || '') + '" data-p-grid-label="' + esc(label) + '">' + (text || 'Fly here') + '</button>';
   }
   function srcLine(kind) { return '<p class="p-grid-src">Source: GridAtlas atlas-v9 ' + esc(K[kind].file) + ' · Data © ' + OSM_LINK + ' (ODbL)</p>'; }
   function subCard(i) {
@@ -318,7 +318,6 @@
     return {
       title: S.name[i], lat: S.lat[i], lon: S.lon[i], id: 'grid-sub-' + i, cap: u ? 'SUBSTATION · VOLTAGE UNKNOWN' : 'SUBSTATION ' + c + ' kV CLASS',
       html: '<div class="p-grid-card"><p><b>' + esc(kvText(S.volt[i])) + '</b>' + (S.op[i] ? ' · ' + esc(S.op[i]) : ' · operator not mapped') + '</p>' +
-        '<p class="p-grid-dim">' + S.lat[i].toFixed(5) + ', ' + S.lon[i].toFixed(5) + '</p>' +
         '<p class="p-grid-dim" data-p-seen="' + ['not recorded', 'seen', 'hidden'][S.seen[i] & 3] + '">Seen from above: ' + ['not recorded', 'seen', 'hidden'][S.seen[i] & 3] +
         ' (from OpenStreetMap tags and the mapped lines that arrive, not from imagery).</p>' +
         flyBtn(S.lat[i], S.lon[i], S.name[i], c) + srcLine('subs') + '</div>'
@@ -340,7 +339,7 @@
     var endsHtml = ends.map(function (e, k) {
       var r = endSub(e[0], e[1]), tag = k ? 'End B' : 'End A';
       if (!r) return '<li>' + tag + ': no mapped substation within 1 km of this end' + (SB ? '' : ' (substations layer not loaded)') + '</li>';
-      return '<li>' + tag + ': ' + esc(SB.name[r.i]) + ' (' + fmtD(r.d) + ') ' + flyBtn(SB.lat[r.i], SB.lon[r.i], SB.name[r.i], SB.cls[r.i]) + '</li>';
+      return '<li>' + tag + ': ' + esc(SB.name[r.i]) + ' (' + fmtD(r.d) + ') ' + flyBtn(SB.lat[r.i], SB.lon[r.i], SB.name[r.i], SB.cls[r.i], '', 'Fly there') + '</li>';
     }).join('');
     var len = 0; for (var i = L.s; i < L.s + L.n - 1; i++) len += P.dist(ll[i * 2], ll[i * 2 + 1], ll[i * 2 + 2], ll[i * 2 + 3]);
     P.emit('grid:select', { name: L.name, kv: kvc, lat: mid.lat, lon: mid.lon });

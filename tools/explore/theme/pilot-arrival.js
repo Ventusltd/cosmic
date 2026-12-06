@@ -5,7 +5,7 @@
       "LiDAR in 5" countdown shows under the HUD. At zero pilot-lidar.js resumes and its heights fade into the ground over
       1.5 s (no fade under reduced motion). Moving away, a new jump or Skip cancels it, so nothing is fetched for a place
       you have left; Now loads at once (key L too). Where the LiDAR index lists no tiles, or it cannot be read (offline,
-      not built), it says "LiDAR unknown here" and fetches nothing.
+      not built), nothing is shown over the view and nothing is fetched; the flight details say so in plain words.
    Events listened: PILOT 'arrive' / 'depart' (core, every flight), 'hyperjump:start' / 'hyperjump:arrive' (lane
    HYPERJUMP), 'navigate:start' / 'navigate:arrive', and window 'gridatlas:navstart' / 'gridatlas:arrive' /
    'gridatlas:navigate:arrive' (shared navigate contract). Repeats for one arrival collapse into one countdown; mid-route
@@ -34,7 +34,7 @@
   var pill = D.createElement('div');
   pill.id = 'p-arrival'; pill.className = 'p-arrival'; pill.hidden = true; pill.setAttribute('data-p-zone', 'top');
   pill.innerHTML = '<span class="p-arrival-t" role="status" aria-live="polite"></span>' +
-    '<button type="button" class="p-arrival-b" data-p-arrival="now" aria-keyshortcuts="L" title="Load LiDAR now (L)">Now</button>' +
+    '<button type="button" class="p-arrival-b" data-p-arrival="now" title="Load LiDAR now">Now</button>' +
     '<button type="button" class="p-arrival-b" data-p-arrival="skip" title="Skip LiDAR for this place">Skip</button>';
   D.body.appendChild(pill);
   var txt = pill.querySelector('.p-arrival-t');
@@ -56,7 +56,21 @@
     pill.setAttribute('data-phase', phase);
     P.emit('arrival:state', { phase: phase, left: S.left, why: S.why, coverage: S.cov });
   }
-  function unknown(extra) { S.tok++; state('unknown'); show('LiDAR unknown here' + (extra ? ' (' + extra + ')' : ''), false, 3000); }
+  // N3 (FLUID-5, owner addendum 19): a chip that said only that LiDAR was unknown came up on every arrival and told a newcomer nothing.
+  // Where there is no detailed ground survey to load, nothing is shown over the view. The fact stays, in plain words, as
+  // one line in the flight details (tap the HUD strip): not known is still said as not known, never as none.
+  // Three different facts, each said as what it is: the index lists nothing here (none published for this place); the site
+  // itself answered that it has no index at all (HTTP 404, the live site until its publishing workflow gains that step: not
+  // published on this site); no answer (not known).
+  var WORDS = { none: 'Detailed ground (1 m LiDAR survey): none published for this place', unknown: 'Detailed ground (1 m LiDAR survey): not known for this place',
+                site: 'Detailed ground (1 m LiDAR survey): not published on this site' };
+  function line(text) { if (P.hud) P.hud('status:lidar', text || null); }
+  function unknown(extra) {
+    S.tok++; state('unknown'); hide();
+    var lid = L(), st = null; try { st = lid && lid.status ? lid.status() : null; } catch (e) { st = null; }
+    line(S.cov === false ? WORDS.none : S.cov === null && st && st.indexHttp === 404 ? WORDS.site
+      : WORDS.unknown + (extra ? ' (' + (extra === 'offline' ? 'no connection' : extra) + ')' : ''));
+  }
 
   // ------------------------------------------------------------ arrival -> countdown -> LiDAR
   function schedule(info) {
@@ -77,13 +91,15 @@
     var tok = ++S.tok;
     S.at = { lat: c.lat, lon: c.lon, alt: c.alt, tlat: lat, tlon: lon }; S.t0 = t; S.still = 0; S.cov = null;
     if (!lid || lid.off || !lid.covers) { unknown(P.offline ? 'offline' : ''); return; }
-    S.left = CFG.seconds; state('count', info.source || 'arrive');
-    show('LiDAR in ' + S.left, true);
+    S.left = CFG.seconds; state('count', info.source || 'arrive'); line(null);
+    // the countdown is shown once the index says there is a survey here: no chip that comes up and goes where there is none
     // coverage: index only (a few kB, once). The point you look at or the point you stand on.
     Promise.all([lid.covers(lat, lon), lid.covers(c.lat, c.lon)]).then(function (r) {
       if (tok !== S.tok) return;
       S.cov = r[0] || r[1] ? true : (r[0] === null || r[1] === null) ? null : false;
-      if (S.cov !== true && S.phase === 'count') unknown(S.cov === null && P.offline ? 'offline' : '');
+      if (S.phase !== 'count') return;
+      if (S.cov !== true) unknown(S.cov === null && P.offline ? 'offline' : '');
+      else if (S.left > 0) show('LiDAR in ' + S.left, true);
     });
   }
   function cancel(why, user) {
@@ -129,6 +145,7 @@
     cancel(why, false);
     S.fadeT = 0;
     if (was === 'fading' || was === 'on' || was === 'unknown') { S.tok++; state('idle', why); hide(); }
+    line(null);
     var lid = L();
     if (lid && !lid.forced && lid.suspend) lid.suspend();
   }
@@ -140,7 +157,7 @@
       var c = cam();
       if (c && S.at && (dist(S.at, c) > CFG.moveM || Math.abs(c.alt - S.at.alt) > CFG.climbM)) { cancel('move', false); return; }
       var left = Math.max(0, Math.ceil(CFG.seconds - (t - S.t0) / 1000));
-      if (left !== S.left) { S.left = left; if (left > 0) { show('LiDAR in ' + left, true); state('count'); } }
+      if (left !== S.left) { S.left = left; if (left > 0) { if (S.cov === true) show('LiDAR in ' + left, true); state('count'); } }
       if (left === 0) go('zero');
     } else if (S.phase === 'fading' && S.fadeT) {
       var u = Math.min(1, (t - S.fadeT) / CFG.fadeMs), k = u * u * (3 - 2 * u);

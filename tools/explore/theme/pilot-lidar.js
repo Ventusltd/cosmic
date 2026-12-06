@@ -230,9 +230,11 @@
   var creditOn = false;
   function setCredit(on) { if (on !== creditOn) { creditOn = on; P.credit('lidar', on ? CREDIT : null); } }
 
+  var idxHttp = 0;
   function loadIndex() {
     if (idxP) return idxP;
     idxP = fetch(INDEX_URL, { mode: 'cors', credentials: 'omit' }).then(function (r) {
+      idxHttp = r.status;   // N3: 404 = this site publishes no survey index (pilot-arrival.js says so in plain words); 0 = no answer yet
       if (!r.ok) throw new Error('HTTP ' + r.status); return r.json();
     }).then(function (j) {
       index = j;
@@ -292,7 +294,7 @@
     },
     status: function () {
       var loaded = 0; cache.forEach(function (v) { if (v.h) loaded++; });
-      return { enabled: enabled, hooked: typeof P.groundSource === 'function', index: INDEX_URL, gain: gain,
+      return { enabled: enabled, hooked: typeof P.groundSource === 'function', index: INDEX_URL, indexHttp: idxHttp, gain: gain,
                squares: squares.map(function (s) { return s.id; }), zoom: lastZ, used: usedZ, want: want.slice(),
                loaded: loaded, queued: queue.length, active: active, bps: Math.round(bps()), bwSamples: bwSamples,
                fetched: stats.fetched, bytes: stats.bytes, errors: stats.errors, cacheHits: stats.cacheHits, credit: creditOn };

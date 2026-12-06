@@ -310,7 +310,7 @@
     var t = backTo ? 'Back down' : 'Fly down';
     if (chip.textContent !== t) {
       chip.textContent = t;
-      chip.setAttribute('aria-label', backTo ? 'Back down: return to where you were (Z)' : 'Fly down to the ground under the view');
+      chip.setAttribute('aria-label', backTo ? 'Back down: return to where you were' : 'Fly down to the ground under the view');
     }
     if (!chip.parentNode) D.body.appendChild(chip);
   }
@@ -339,7 +339,7 @@
     if (!force && h === lastHigh) return;
     lastHigh = h;
     rowT.textContent = h ? 'Back down' : 'Whole network';
-    rowS.textContent = h ? 'Return to where you were (Z)' : 'Fly up to see the GB 400 kV and 275 kV network (Z). Pinch or Ctrl+scroll to change height.';
+    rowS.textContent = h ? 'Return to where you were' : 'Fly up to see the GB 400 kV and 275 kV network (Z). Pinch or Ctrl+scroll to change height.';
     row.querySelector('i').textContent = h ? '↓' : '↑';
   }
   mount();
