@@ -2348,14 +2348,18 @@ def test_h35_no_ranking_by_harm_no_blame_no_operational_detail():
 # ---------------------------------------------------------------- H36 the arrival says something a newcomer understands (addendum 19; RELAY-1812)
 def test_h36_a_flight_is_not_hidden_and_the_arrival_is_not_cryptic():
     rule = 'H36 a sheet folds away when the flight it started begins, and the arrival chip says something a newcomer understands or stays silent'
+    sh = page('sheet')
+    if unmeasured(rule, sh): return
     chip = [w for f in modules() for w in where(f, r"'LiDAR unknown here'")]
-    sheet = code_of('pilot-sheet.js')
-    folds = bool(re.search(r"\.on\(\s*'(depart|hyperjump:start|navigate:start)'", sheet))
     checks = [
+        chk('a row tapped in a sheet that covers the lower half starts a flight: one second into it the sheet has folded away (his recording: it stayed open for the whole flight)',
+            sh.get('open_before') == 'rules-probe' and bool(sh.get('flying')) and sh.get('open_one_second_into_the_flight') is None, 'N3',
+            **slim(sh, 'open_before', 'flying', 'open_one_second_into_the_flight')),
         chk('no chip reads "LiDAR unknown here"', not chip, 'N3', lines=chip),
-        chk('the sheet listens for the start of a flight, so it can fold away', folds, 'N3', note='N3 files this as a hunk for pilot-sheet.js (WP09\'s file)'),
     ]
-    verdict(rule, NB, checks, {'seen in': 'the owner\'s recordings B, C and E', 'not seen without a browser': 'that the sheet is gone during the flight: test_pilot_v2_guard.py G8'})
+    verdict(rule, NB, checks, {'seen in': 'the owner\'s recordings B, C and E',
+                               'not seen without a browser': 'how much of the screen a real sheet covers, and each sheet\'s own rows: test_pilot_inspect.py (N3) and test_pilot_v2_guard.py G8',
+                               'modules': sh.get('modules')})
 
 
 # ---------------------------------------------------------------- H37 the go or no-go checklist names real tests (WP30)
