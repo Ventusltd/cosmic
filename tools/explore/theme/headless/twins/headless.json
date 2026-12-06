@@ -1,0 +1,2352 @@
+{
+ "meta": {
+  "engine": "node v22.23.5 (headless harness)",
+  "utc": "2026-12-06T19:35:21.311Z",
+  "sites": {
+   "train": {
+    "theme": "/tmp/vk/build/wt/A2/tools/explore/theme",
+    "sha": "9eb4906"
+   },
+   "b11": {
+    "theme": "/tmp/vk/build/A2/scratch/b11theme",
+    "sha": null
+   }
+  }
+ },
+ "scenarios": {
+  "stray_off": {
+   "ok": true,
+   "seconds": 0.29,
+   "result": {
+    "place": "London",
+    "towers": 0,
+    "cam": {
+     "lat": 51.500131,
+     "lon": -0.129678,
+     "alt": 230,
+     "agl": 230,
+     "hdg": 10.367817,
+     "pitch": -0.26,
+     "speed": 0
+    },
+    "lod": 0,
+    "on": {
+     "66": false,
+     "132": false,
+     "275": false,
+     "400": false,
+     "subs": false
+    },
+    "frames": 8,
+    "count": {
+     "places": 0,
+     "grid": 0,
+     "grid-subs": 0,
+     "lines3d-beacons": 0
+    },
+    "by": {}
+   },
+   "errors": [],
+   "stubs": {
+    "ResizeObserver.observe (never fires here: no layout)": 1
+   }
+  },
+  "stray_400": {
+   "ok": true,
+   "seconds": 0.18,
+   "result": {
+    "place": "London",
+    "towers": 0,
+    "cam": {
+     "lat": 51.500131,
+     "lon": -0.129678,
+     "alt": 230,
+     "agl": 230,
+     "hdg": 10.367817,
+     "pitch": -0.26,
+     "speed": 0
+    },
+    "lod": 0,
+    "on": {
+     "66": false,
+     "132": false,
+     "275": false,
+     "400": true,
+     "subs": false
+    },
+    "frames": 8,
+    "count": {
+     "places": 144,
+     "grid": 0,
+     "grid-subs": 0,
+     "lines3d-beacons": 0
+    },
+    "by": {
+     "places": {
+      "#0054ff": {
+       "stroke": 144,
+       "fill": 0,
+       "fillRect": 0,
+       "strokeRect": 0,
+       "text": 0,
+       "segs": 872
+      }
+     }
+    }
+   },
+   "errors": [],
+   "stubs": {
+    "ResizeObserver.observe (never fires here: no layout)": 1
+   }
+  },
+  "dup_label": {
+   "ok": true,
+   "seconds": 0.49,
+   "result": {
+    "at1091": {
+     "cam": {
+      "lat": 51.500131,
+      "lon": -0.129678,
+      "alt": 1091,
+      "agl": 1091,
+      "hdg": 10.367817,
+      "pitch": -0.26,
+      "speed": 0
+     },
+     "lod": 1,
+     "queued": [
+      [
+       "Leicester Square Substation",
+       "places",
+       104,
+       708
+      ],
+      [
+       "South Bank Substation",
+       "places",
+       650,
+       825
+      ],
+      [
+       "Shorts Gardens Substation",
+       "places",
+       224,
+       577
+      ],
+      [
+       "Carnaby Street Substation",
+       "places",
+       -86,
+       651
+      ],
+      [
+       "Kingsway Substation",
+       "places",
+       315,
+       573
+      ],
+      [
+       "Bloomfield Place Substation",
+       "places",
+       -301,
+       723
+      ],
+      [
+       "Waterloo DC Traction Substat",
+       "places",
+       1761,
+       1876
+      ],
+      [
+       "Fisher Street Substation",
+       "places",
+       263,
+       530
+      ],
+      [
+       "Southwark DC Traction Substa",
+       "places",
+       1050,
+       817
+      ],
+      [
+       "Ludgate Cellars DC Traction ",
+       "places",
+       613,
+       584
+      ],
+      [
+       "Duke Street Substation",
+       "places",
+       -466,
+       697
+      ],
+      [
+       "Limeburner Lane Substation",
+       "places",
+       564,
+       550
+      ],
+      [
+       "Leicester Square Substation",
+       "grid-subs",
+       105,
+       718
+      ],
+      [
+       "Shorts Gardens Substation",
+       "grid-subs",
+       224,
+       584
+      ],
+      [
+       "Kingsway Substation",
+       "grid-subs",
+       314,
+       580
+      ],
+      [
+       "Fisher Street Substation",
+       "grid-subs",
+       263,
+       536
+      ],
+      [
+       "London",
+       "beacon",
+       195,
+       733
+      ]
+     ],
+     "cap": 6,
+     "culled": {
+      "cap": 11,
+      "overlap": 0,
+      "chrome": 0,
+      "edge": 0
+     },
+     "drawn": [
+      [
+       "London",
+       "beacon",
+       "right",
+       [
+        203,
+        724,
+        251,
+        743
+       ]
+      ],
+      [
+       "Leicester Square Substation",
+       "grid-subs",
+       "above",
+       [
+        5,
+        689,
+        204,
+        708
+       ]
+      ],
+      [
+       "Shorts Gardens Substation",
+       "grid-subs",
+       "left",
+       [
+        30,
+        575,
+        214,
+        594
+       ]
+      ],
+      [
+       "Kingsway Substation",
+       "grid-subs",
+       "below",
+       [
+        244,
+        590,
+        385,
+        609
+       ]
+      ],
+      [
+       "Fisher Street Substation",
+       "grid-subs",
+       "below",
+       [
+        175,
+        546,
+        352,
+        565
+       ]
+      ],
+      [
+       "Fisher Street Substation",
+       "places",
+       "above",
+       [
+        175,
+        505,
+        352,
+        524
+       ]
+      ]
+     ],
+     "avoid": {
+      "all": [
+       "header#hud",
+       "div.p-hud-sub",
+       "div.p-hud-sub",
+       "div.p-hud-sub",
+       "section#card.min",
+       "p#note",
+       "div#p-bl.p-stick",
+       "p#keys.dim",
+       "footer#credit",
+       "section#p-sheet",
+       "form.p-sheet-search.p-sheet-grp",
+       "div.p-hud-sub",
+       "div.p-hud-sub",
+       "div#p-arrival.p-arrival",
+       "nav#p-sheet-dock"
+      ],
+      "rects": []
+     }
+    },
+    "sweep": {
+     "poses": 72,
+     "drawn": 105,
+     "hits": {
+      "Bloomfield Place Substation": [
+       "247 m, 330 deg: grid-subs + places"
+      ],
+      "South Bank Substation": [
+       "500 m, 60 deg: grid-subs + places",
+       "800 m, 60 deg: grid-subs + places",
+       "1091 m, 60 deg: grid-subs + places",
+       "1600 m, 60 deg: grid-subs + places"
+      ],
+      "Kingsway Substation": [
+       "1600 m, 30 deg: grid-subs + places",
+       "2400 m, 30 deg: grid-subs + places"
+      ]
+     },
+     "rows": [
+      [
+       247,
+       0,
+       16,
+       2,
+       8,
+       0,
+       5,
+       0,
+       9,
+       "London|beacon|right;Leicester Square Substation|grid-subs|above"
+      ],
+      [
+       247,
+       30,
+       17,
+       2,
+       8,
+       0,
+       7,
+       0,
+       8,
+       "London|beacon|right;Kingsway Substation|grid-subs|right"
+      ],
+      [
+       247,
+       60,
+       15,
+       3,
+       8,
+       0,
+       5,
+       0,
+       7,
+       "South Bank Substation|grid-subs|right;Southwark DC Traction Substation|grid-subs|left;Ludgate Cellars DC Traction Subs|grid-subs|above"
+      ],
+      [
+       247,
+       90,
+       12,
+       2,
+       8,
+       0,
+       2,
+       0,
+       8,
+       "Waterloo DC Traction Substation|grid-subs|left;Southwark DC Traction Substation|grid-subs|right"
+      ],
+      [
+       247,
+       120,
+       5,
+       0,
+       8,
+       0,
+       0,
+       0,
+       5,
+       ""
+      ],
+      [
+       247,
+       150,
+       3,
+       0,
+       8,
+       0,
+       0,
+       0,
+       3,
+       ""
+      ],
+      [
+       247,
+       180,
+       1,
+       0,
+       8,
+       0,
+       0,
+       0,
+       1,
+       ""
+      ],
+      [
+       247,
+       210,
+       0,
+       0,
+       8,
+       0,
+       0,
+       0,
+       0,
+       ""
+      ],
+      [
+       247,
+       240,
+       2,
+       0,
+       8,
+       0,
+       0,
+       0,
+       2,
+       ""
+      ],
+      [
+       247,
+       270,
+       4,
+       0,
+       8,
+       0,
+       0,
+       0,
+       4,
+       ""
+      ],
+      [
+       247,
+       300,
+       10,
+       2,
+       8,
+       0,
+       1,
+       0,
+       7,
+       "Bloomfield Place Substation|grid-subs|left;Duke Street Substation|places|left"
+      ],
+      [
+       247,
+       330,
+       14,
+       2,
+       8,
+       0,
+       4,
+       0,
+       8,
+       "Bloomfield Place Substation|grid-subs|right;Bloomfield Place Substation|places|above"
+      ],
+      [
+       500,
+       0,
+       17,
+       4,
+       8,
+       0,
+       4,
+       0,
+       9,
+       "London|beacon|right;Leicester Square Substation|grid-subs|above;Shorts Gardens Substation|grid-subs|left;Fisher Street Substation|places|left"
+      ],
+      [
+       500,
+       30,
+       18,
+       3,
+       8,
+       0,
+       6,
+       0,
+       9,
+       "London|beacon|right;Shorts Gardens Substation|grid-subs|right;Kingsway Substation|grid-subs|above"
+      ],
+      [
+       500,
+       60,
+       15,
+       4,
+       8,
+       0,
+       4,
+       0,
+       7,
+       "South Bank Substation|grid-subs|right;Southwark DC Traction Substation|grid-subs|left;Ludgate Cellars DC Traction Subs|grid-subs|above;South Bank Substation|places|left"
+      ],
+      [
+       500,
+       90,
+       12,
+       3,
+       8,
+       0,
+       1,
+       0,
+       8,
+       "Waterloo DC Traction Substation|grid-subs|left;Southwark DC Traction Substation|grid-subs|right;Waterloo DC Traction Substat|places|above"
+      ],
+      [
+       500,
+       120,
+       5,
+       0,
+       8,
+       0,
+       0,
+       0,
+       5,
+       ""
+      ],
+      [
+       500,
+       150,
+       3,
+       0,
+       8,
+       0,
+       0,
+       0,
+       3,
+       ""
+      ],
+      [
+       500,
+       180,
+       1,
+       0,
+       8,
+       0,
+       0,
+       0,
+       1,
+       ""
+      ],
+      [
+       500,
+       210,
+       0,
+       0,
+       8,
+       0,
+       0,
+       0,
+       0,
+       ""
+      ],
+      [
+       500,
+       240,
+       2,
+       0,
+       8,
+       0,
+       0,
+       0,
+       2,
+       ""
+      ],
+      [
+       500,
+       270,
+       4,
+       0,
+       8,
+       0,
+       0,
+       0,
+       4,
+       ""
+      ],
+      [
+       500,
+       300,
+       10,
+       2,
+       8,
+       0,
+       2,
+       0,
+       6,
+       "Bloomfield Place Substation|grid-subs|left;Duke Street Substation|grid-subs|left"
+      ],
+      [
+       500,
+       330,
+       14,
+       3,
+       8,
+       0,
+       3,
+       0,
+       8,
+       "Carnaby Street Substation|grid-subs|below;Bloomfield Place Substation|grid-subs|right;Duke Street Substation|grid-subs|right"
+      ],
+      [
+       800,
+       0,
+       17,
+       5,
+       6,
+       0,
+       4,
+       0,
+       8,
+       "London|beacon|right;Leicester Square Substation|grid-subs|above;Carnaby Street Substation|grid-subs|right;Shorts Gardens Substation|grid-subs|left;Fisher Street Substation|grid-subs|left"
+      ],
+      [
+       800,
+       30,
+       18,
+       3,
+       6,
+       0,
+       7,
+       0,
+       8,
+       "London|beacon|right;Shorts Gardens Substation|grid-subs|right;Fisher Street Substation|grid-subs|right"
+      ],
+      [
+       800,
+       60,
+       15,
+       4,
+       6,
+       0,
+       4,
+       0,
+       7,
+       "South Bank Substation|grid-subs|right;Southwark DC Traction Substation|grid-subs|left;Ludgate Cellars DC Traction Subs|grid-subs|right;South Bank Substation|places|left"
+      ],
+      [
+       800,
+       90,
+       12,
+       2,
+       6,
+       0,
+       2,
+       0,
+       8,
+       "Waterloo DC Traction Substation|grid-subs|above;Southwark DC Traction Substation|grid-subs|right"
+      ],
+      [
+       800,
+       120,
+       7,
+       1,
+       6,
+       0,
+       0,
+       0,
+       6,
+       "Waterloo DC Traction Substation|grid-subs|right"
+      ],
+      [
+       800,
+       150,
+       3,
+       0,
+       6,
+       0,
+       0,
+       0,
+       3,
+       ""
+      ],
+      [
+       800,
+       180,
+       1,
+       0,
+       6,
+       0,
+       0,
+       0,
+       1,
+       ""
+      ],
+      [
+       800,
+       210,
+       0,
+       0,
+       6,
+       0,
+       0,
+       0,
+       0,
+       ""
+      ],
+      [
+       800,
+       240,
+       2,
+       0,
+       6,
+       0,
+       0,
+       0,
+       2,
+       ""
+      ],
+      [
+       800,
+       270,
+       5,
+       0,
+       6,
+       0,
+       0,
+       0,
+       5,
+       ""
+      ],
+      [
+       800,
+       300,
+       10,
+       2,
+       6,
+       0,
+       2,
+       0,
+       6,
+       "Bloomfield Place Substation|grid-subs|left;Duke Street Substation|grid-subs|left"
+      ],
+      [
+       800,
+       330,
+       14,
+       3,
+       6,
+       0,
+       3,
+       0,
+       8,
+       "Carnaby Street Substation|grid-subs|below;Bloomfield Place Substation|grid-subs|right;Duke Street Substation|grid-subs|right"
+      ],
+      [
+       1091,
+       0,
+       18,
+       5,
+       6,
+       0,
+       4,
+       0,
+       9,
+       "London|beacon|right;Leicester Square Substation|grid-subs|above;Carnaby Street Substation|grid-subs|right;Shorts Gardens Substation|grid-subs|left;Fisher Street Substation|grid-subs|left"
+      ],
+      [
+       1091,
+       30,
+       18,
+       5,
+       6,
+       0,
+       6,
+       0,
+       7,
+       "London|beacon|right;Shorts Gardens Substation|grid-subs|right;Fisher Street Substation|grid-subs|right;Kingsway Substation|places|right;Limeburner Lane Substation|places|left"
+      ],
+      [
+       1091,
+       60,
+       16,
+       4,
+       6,
+       0,
+       4,
+       0,
+       8,
+       "South Bank Substation|grid-subs|right;Southwark DC Traction Substation|grid-subs|left;Ludgate Cellars DC Traction Subs|grid-subs|right;South Bank Substation|places|left"
+      ],
+      [
+       1091,
+       90,
+       12,
+       2,
+       6,
+       0,
+       2,
+       0,
+       8,
+       "Waterloo DC Traction Substation|grid-subs|above;Southwark DC Traction Substation|grid-subs|right"
+      ],
+      [
+       1091,
+       120,
+       7,
+       1,
+       6,
+       0,
+       1,
+       0,
+       5,
+       "Waterloo DC Traction Substation|grid-subs|right"
+      ],
+      [
+       1091,
+       150,
+       3,
+       0,
+       6,
+       0,
+       0,
+       0,
+       3,
+       ""
+      ],
+      [
+       1091,
+       180,
+       1,
+       0,
+       6,
+       0,
+       0,
+       0,
+       1,
+       ""
+      ],
+      [
+       1091,
+       210,
+       0,
+       0,
+       6,
+       0,
+       0,
+       0,
+       0,
+       ""
+      ],
+      [
+       1091,
+       240,
+       3,
+       0,
+       6,
+       0,
+       0,
+       0,
+       3,
+       ""
+      ],
+      [
+       1091,
+       270,
+       5,
+       0,
+       6,
+       0,
+       0,
+       0,
+       5,
+       ""
+      ],
+      [
+       1091,
+       300,
+       10,
+       2,
+       6,
+       0,
+       2,
+       0,
+       6,
+       "Bloomfield Place Substation|grid-subs|left;Duke Street Substation|grid-subs|left"
+      ],
+      [
+       1091,
+       330,
+       14,
+       3,
+       6,
+       0,
+       3,
+       0,
+       8,
+       "Carnaby Street Substation|grid-subs|below;Bloomfield Place Substation|grid-subs|right;Duke Street Substation|grid-subs|right"
+      ],
+      [
+       1600,
+       0,
+       18,
+       4,
+       6,
+       0,
+       4,
+       0,
+       10,
+       "Carnaby Street Substation|grid-subs|right;Kingsway Substation|grid-subs|left;Fisher Street Substation|grid-subs|left;Leicester Square Substation|places|above"
+      ],
+      [
+       1600,
+       30,
+       18,
+       5,
+       6,
+       0,
+       5,
+       0,
+       8,
+       "Shorts Gardens Substation|grid-subs|right;Kingsway Substation|grid-subs|left;Fisher Street Substation|grid-subs|right;Limeburner Lane Substation|grid-subs|left;Kingsway Substation|places|right"
+      ],
+      [
+       1600,
+       60,
+       16,
+       5,
+       6,
+       0,
+       3,
+       0,
+       8,
+       "South Bank Substation|grid-subs|right;Southwark DC Traction Substation|grid-subs|left;Ludgate Cellars DC Traction Subs|grid-subs|below;Limeburner Lane Substation|grid-subs|right;South Bank Substation|places|left"
+      ],
+      [
+       1600,
+       90,
+       11,
+       1,
+       6,
+       0,
+       1,
+       0,
+       9,
+       "Southwark DC Traction Substation|grid-subs|right"
+      ],
+      [
+       1600,
+       120,
+       7,
+       0,
+       6,
+       0,
+       0,
+       0,
+       7,
+       ""
+      ],
+      [
+       1600,
+       150,
+       4,
+       0,
+       6,
+       0,
+       0,
+       0,
+       4,
+       ""
+      ],
+      [
+       1600,
+       180,
+       1,
+       0,
+       6,
+       0,
+       0,
+       0,
+       1,
+       ""
+      ],
+      [
+       1600,
+       210,
+       0,
+       0,
+       6,
+       0,
+       0,
+       0,
+       0,
+       ""
+      ],
+      [
+       1600,
+       240,
+       3,
+       0,
+       6,
+       0,
+       0,
+       0,
+       3,
+       ""
+      ],
+      [
+       1600,
+       270,
+       5,
+       0,
+       6,
+       0,
+       0,
+       0,
+       5,
+       ""
+      ],
+      [
+       1600,
+       300,
+       10,
+       2,
+       6,
+       0,
+       2,
+       0,
+       6,
+       "Bloomfield Place Substation|grid-subs|left;Duke Street Substation|grid-subs|left"
+      ],
+      [
+       1600,
+       330,
+       14,
+       3,
+       6,
+       0,
+       3,
+       0,
+       8,
+       "Carnaby Street Substation|grid-subs|below;Bloomfield Place Substation|grid-subs|right;Duke Street Substation|grid-subs|right"
+      ],
+      [
+       2400,
+       0,
+       15,
+       1,
+       6,
+       0,
+       1,
+       0,
+       13,
+       "Fisher Street Substation|grid-subs|left"
+      ],
+      [
+       2400,
+       30,
+       17,
+       4,
+       6,
+       0,
+       4,
+       0,
+       9,
+       "Kingsway Substation|grid-subs|right;Fisher Street Substation|grid-subs|right;Limeburner Lane Substation|grid-subs|left;Kingsway Substation|places|left"
+      ],
+      [
+       2400,
+       60,
+       16,
+       3,
+       6,
+       0,
+       3,
+       0,
+       10,
+       "Southwark DC Traction Substation|grid-subs|left;Ludgate Cellars DC Traction Subs|grid-subs|below;Limeburner Lane Substation|grid-subs|right"
+      ],
+      [
+       2400,
+       90,
+       12,
+       1,
+       6,
+       0,
+       1,
+       0,
+       10,
+       "Southwark DC Traction Substation|grid-subs|right"
+      ],
+      [
+       2400,
+       120,
+       10,
+       0,
+       6,
+       0,
+       0,
+       0,
+       10,
+       ""
+      ],
+      [
+       2400,
+       150,
+       5,
+       0,
+       6,
+       0,
+       0,
+       0,
+       5,
+       ""
+      ],
+      [
+       2400,
+       180,
+       2,
+       0,
+       6,
+       0,
+       0,
+       0,
+       2,
+       ""
+      ],
+      [
+       2400,
+       210,
+       3,
+       0,
+       6,
+       0,
+       0,
+       0,
+       3,
+       ""
+      ],
+      [
+       2400,
+       240,
+       4,
+       0,
+       6,
+       0,
+       0,
+       0,
+       4,
+       ""
+      ],
+      [
+       2400,
+       270,
+       6,
+       0,
+       6,
+       0,
+       0,
+       0,
+       6,
+       ""
+      ],
+      [
+       2400,
+       300,
+       10,
+       1,
+       6,
+       0,
+       1,
+       0,
+       8,
+       "Duke Street Substation|grid-subs|left"
+      ],
+      [
+       2400,
+       330,
+       13,
+       1,
+       6,
+       0,
+       1,
+       0,
+       11,
+       "Duke Street Substation|grid-subs|right"
+      ]
+     ]
+    },
+    "font": {
+     "fs": 12,
+     "family": "ui-monospace, Menlo, monospace",
+     "em": 0.6,
+     "sample": 180
+    },
+    "view": [
+     390,
+     844,
+     1
+    ]
+   },
+   "errors": [],
+   "stubs": {
+    "ResizeObserver.observe (never fires here: no layout)": 1,
+    "URL.createObjectURL": 1
+   }
+  },
+  "h13": {
+   "ok": true,
+   "seconds": 5.69,
+   "result": {
+    "state": {
+     "mode": "sat",
+     "grid": {
+      "66": false,
+      "132": false,
+      "275": true,
+      "400": true,
+      "subs": true
+     },
+     "view": "sat"
+    },
+    "probe": true,
+    "nav": {
+     "err": null,
+     "ms": 1520,
+     "arrival": {
+      "via": "arc",
+      "speed": "hyper",
+      "distanceKm": 2.295,
+      "durationMs": 1511,
+      "at": "2026-12-06T12:00:05.520Z",
+      "profile": "low"
+     }
+    },
+    "street": {
+     "twin": {
+      "cam": {
+       "alt": 260,
+       "lat": 51.505529,
+       "lon": -0.108357,
+       "hdg": 67.848608,
+       "pitch": -0.355636
+      },
+      "dframes": 90,
+      "mode": "sat",
+      "kv": {
+       "66": {
+        "places": 1080
+       },
+       "132": {
+        "grid-subs": 1260,
+        "lines3d-beacons": 270
+       },
+       "275": {
+        "grid": 90
+       },
+       "400": {
+        "grid": 270,
+        "places": 1620,
+        "grid-subs": 90,
+        "lines3d-beacons": 270
+       }
+      },
+      "kvHook": null,
+      "ops": {
+       "horizon": 1170,
+       "grid": 540,
+       "places": 2700,
+       "grid-subs": 3420,
+       "lines3d-beacons": 1080,
+       "beacon": 180
+      }
+     },
+     "cam": {
+      "lat": 51.505529,
+      "lon": -0.108357,
+      "alt": 260,
+      "agl": 260,
+      "hdg": 67.848608,
+      "pitch": -0.355636,
+      "speed": 0
+     },
+     "lod": 0,
+     "rec": {
+      "core": {
+       "gradient": {
+        "stroke": 0,
+        "fill": 0,
+        "fillRect": 4,
+        "strokeRect": 0,
+        "text": 0,
+        "segs": 0
+       },
+       "#020507": {
+        "stroke": 0,
+        "fill": 0,
+        "fillRect": 4,
+        "strokeRect": 0,
+        "text": 0,
+        "segs": 0
+       },
+       "#00ffff": {
+        "stroke": 0,
+        "fill": 0,
+        "fillRect": 0,
+        "strokeRect": 0,
+        "text": 4,
+        "segs": 0
+       },
+       "#ffffff": {
+        "stroke": 0,
+        "fill": 0,
+        "fillRect": 0,
+        "strokeRect": 0,
+        "text": 12,
+        "segs": 0
+       }
+      },
+      "horizon": {
+       "gradient": {
+        "stroke": 0,
+        "fill": 4,
+        "fillRect": 0,
+        "strokeRect": 0,
+        "text": 0,
+        "segs": 0
+       },
+       "rgba(120, 210, 255, 0.1)": {
+        "stroke": 4,
+        "fill": 0,
+        "fillRect": 0,
+        "strokeRect": 0,
+        "text": 0,
+        "segs": 256
+       },
+       "rgba(150, 225, 255, 0.45)": {
+        "stroke": 4,
+        "fill": 0,
+        "fillRect": 0,
+        "strokeRect": 0,
+        "text": 0,
+        "segs": 256
+       },
+       "rgba(156, 219, 255, 0.014)": {
+        "stroke": 4,
+        "fill": 0,
+        "fillRect": 0,
+        "strokeRect": 0,
+        "text": 0,
+        "segs": 8
+       },
+       "rgba(156, 219, 255, 0.043)": {
+        "stroke": 4,
+        "fill": 0,
+        "fillRect": 0,
+        "strokeRect": 0,
+        "text": 0,
+        "segs": 12
+       },
+       "rgba(156, 219, 255, 0.07)": {
+        "stroke": 4,
+        "fill": 0,
+        "fillRect": 0,
+        "strokeRect": 0,
+        "text": 0,
+        "segs": 8
+       },
+       "rgba(156, 219, 255, 0.099)": {
+        "stroke": 4,
+        "fill": 0,
+        "fillRect": 0,
+        "strokeRect": 0,
+        "text": 0,
+        "segs": 12
+       },
+       "rgba(156, 219, 255, 0.13)": {
+        "stroke": 4,
+        "fill": 0,
+        "fillRect": 0,
+        "strokeRect": 0,
+        "text": 0,
+        "segs": 24
+       },
+       "rgba(156, 219, 255, 0.18)": {
+        "stroke": 4,
+        "fill": 0,
+        "fillRect": 0,
+        "strokeRect": 0,
+        "text": 0,
+        "segs": 736
+       },
+       "rgba(156, 219, 255, 0.028)": {
+        "stroke": 4,
+        "fill": 0,
+        "fillRect": 0,
+        "strokeRect": 0,
+        "text": 0,
+        "segs": 8
+       },
+       "rgba(156, 219, 255, 0.198)": {
+        "stroke": 4,
+        "fill": 0,
+        "fillRect": 0,
+        "strokeRect": 0,
+        "text": 0,
+        "segs": 4
+       },
+       "rgba(156, 219, 255, 0.255)": {
+        "stroke": 4,
+        "fill": 0,
+        "fillRect": 0,
+        "strokeRect": 0,
+        "text": 0,
+        "segs": 4
+       },
+       "rgba(156, 219, 255, 0.358)": {
+        "stroke": 4,
+        "fill": 0,
+        "fillRect": 0,
+        "strokeRect": 0,
+        "text": 0,
+        "segs": 308
+       }
+      },
+      "grid": {
+       "rgba(0, 0, 0, 0.55)": {
+        "stroke": 8,
+        "fill": 0,
+        "fillRect": 0,
+        "strokeRect": 0,
+        "text": 0,
+        "segs": 772
+       },
+       "#0054ff": {
+        "stroke": 12,
+        "fill": 0,
+        "fillRect": 0,
+        "strokeRect": 0,
+        "text": 0,
+        "segs": 780
+       },
+       "#ff0000": {
+        "stroke": 4,
+        "fill": 0,
+        "fillRect": 0,
+        "strokeRect": 0,
+        "text": 0,
+        "segs": 12
+       }
+      },
+      "places": {
+       "#0054ff": {
+        "stroke": 72,
+        "fill": 0,
+        "fillRect": 0,
+        "strokeRect": 0,
+        "text": 0,
+        "segs": 88
+       },
+       "#ffae00": {
+        "stroke": 48,
+        "fill": 0,
+        "fillRect": 0,
+        "strokeRect": 0,
+        "text": 0,
+        "segs": 96
+       }
+      },
+      "grid-subs": {
+       "#00cc00": {
+        "stroke": 0,
+        "fill": 56,
+        "fillRect": 0,
+        "strokeRect": 0,
+        "text": 0,
+        "segs": 0
+       },
+       "rgba(0, 0, 0, 0.8)": {
+        "stroke": 76,
+        "fill": 0,
+        "fillRect": 0,
+        "strokeRect": 0,
+        "text": 0,
+        "segs": 304
+       },
+       "#b200ff": {
+        "stroke": 0,
+        "fill": 8,
+        "fillRect": 0,
+        "strokeRect": 0,
+        "text": 0,
+        "segs": 0
+       },
+       "#d9d9d9": {
+        "stroke": 0,
+        "fill": 8,
+        "fillRect": 0,
+        "strokeRect": 0,
+        "text": 0,
+        "segs": 0
+       },
+       "#0054ff": {
+        "stroke": 0,
+        "fill": 4,
+        "fillRect": 0,
+        "strokeRect": 0,
+        "text": 0,
+        "segs": 0
+       }
+      },
+      "lines3d-beacons": {
+       "rgba(0, 204, 0, 0.16)": {
+        "stroke": 4,
+        "fill": 0,
+        "fillRect": 0,
+        "strokeRect": 0,
+        "text": 0,
+        "segs": 56
+       },
+       "rgba(0, 204, 0, 0.85)": {
+        "stroke": 4,
+        "fill": 0,
+        "fillRect": 0,
+        "strokeRect": 0,
+        "text": 0,
+        "segs": 56
+       },
+       "rgba(0, 204, 0, 0.4)": {
+        "stroke": 4,
+        "fill": 0,
+        "fillRect": 0,
+        "strokeRect": 0,
+        "text": 0,
+        "segs": 56
+       },
+       "rgba(178, 0, 255, 0.16)": {
+        "stroke": 4,
+        "fill": 0,
+        "fillRect": 0,
+        "strokeRect": 0,
+        "text": 0,
+        "segs": 8
+       },
+       "rgba(178, 0, 255, 0.85)": {
+        "stroke": 4,
+        "fill": 0,
+        "fillRect": 0,
+        "strokeRect": 0,
+        "text": 0,
+        "segs": 8
+       },
+       "rgba(178, 0, 255, 0.4)": {
+        "stroke": 4,
+        "fill": 0,
+        "fillRect": 0,
+        "strokeRect": 0,
+        "text": 0,
+        "segs": 8
+       },
+       "rgba(217, 217, 217, 0.16)": {
+        "stroke": 4,
+        "fill": 0,
+        "fillRect": 0,
+        "strokeRect": 0,
+        "text": 0,
+        "segs": 8
+       },
+       "rgba(217, 217, 217, 0.85)": {
+        "stroke": 4,
+        "fill": 0,
+        "fillRect": 0,
+        "strokeRect": 0,
+        "text": 0,
+        "segs": 8
+       },
+       "rgba(217, 217, 217, 0.4)": {
+        "stroke": 4,
+        "fill": 0,
+        "fillRect": 0,
+        "strokeRect": 0,
+        "text": 0,
+        "segs": 8
+       },
+       "rgba(0, 84, 255, 0.16)": {
+        "stroke": 4,
+        "fill": 0,
+        "fillRect": 0,
+        "strokeRect": 0,
+        "text": 0,
+        "segs": 4
+       },
+       "rgba(0, 84, 255, 0.85)": {
+        "stroke": 4,
+        "fill": 0,
+        "fillRect": 0,
+        "strokeRect": 0,
+        "text": 0,
+        "segs": 4
+       },
+       "rgba(0, 84, 255, 0.4)": {
+        "stroke": 4,
+        "fill": 0,
+        "fillRect": 0,
+        "strokeRect": 0,
+        "text": 0,
+        "segs": 4
+       }
+      },
+      "beacon": {
+       "rgba(0, 255, 255, 0.699)": {
+        "stroke": 2,
+        "fill": 0,
+        "fillRect": 0,
+        "strokeRect": 0,
+        "text": 0,
+        "segs": 34
+       },
+       "rgba(0, 255, 255, 0.72)": {
+        "stroke": 2,
+        "fill": 0,
+        "fillRect": 0,
+        "strokeRect": 0,
+        "text": 0,
+        "segs": 34
+       },
+       "rgba(0, 255, 255, 0.74)": {
+        "stroke": 2,
+        "fill": 0,
+        "fillRect": 0,
+        "strokeRect": 0,
+        "text": 0,
+        "segs": 34
+       },
+       "rgba(0, 255, 255, 0.76)": {
+        "stroke": 2,
+        "fill": 0,
+        "fillRect": 0,
+        "strokeRect": 0,
+        "text": 0,
+        "segs": 34
+       }
+      }
+     }
+    },
+    "regional": {
+     "twin": {
+      "cam": {
+       "alt": 35000,
+       "lat": 51.421689,
+       "lon": 0.438798,
+       "hdg": 103.594527,
+       "pitch": -0.9
+      },
+      "dframes": 0,
+      "mode": "sat",
+      "kv": {
+       "275": {
+        "zoom-wide": 180
+       },
+       "400": {
+        "zoom-wide": 180
+       }
+      },
+      "kvHook": null,
+      "ops": {
+       "horizon": 180,
+       "zoom-wide": 540
+      }
+     },
+     "cam": {
+      "lat": 51.421689,
+      "lon": 0.438798,
+      "alt": 35000,
+      "agl": 35000,
+      "hdg": 103.594527,
+      "pitch": -0.9,
+      "speed": 0
+     },
+     "lod": 4,
+     "rec": {
+      "core": {
+       "gradient": {
+        "stroke": 0,
+        "fill": 0,
+        "fillRect": 4,
+        "strokeRect": 0,
+        "text": 0,
+        "segs": 0
+       },
+       "#020507": {
+        "stroke": 0,
+        "fill": 0,
+        "fillRect": 4,
+        "strokeRect": 0,
+        "text": 0,
+        "segs": 0
+       },
+       "#ffffff": {
+        "stroke": 0,
+        "fill": 0,
+        "fillRect": 0,
+        "strokeRect": 0,
+        "text": 16,
+        "segs": 0
+       }
+      },
+      "horizon": {
+       "rgba(156, 219, 255, 0.18)": {
+        "stroke": 4,
+        "fill": 0,
+        "fillRect": 0,
+        "strokeRect": 0,
+        "text": 0,
+        "segs": 696
+       },
+       "rgba(156, 219, 255, 0.358)": {
+        "stroke": 4,
+        "fill": 0,
+        "fillRect": 0,
+        "strokeRect": 0,
+        "text": 0,
+        "segs": 220
+       }
+      },
+      "zoom-wide": {
+       "rgba(255, 0, 0, 0.26)": {
+        "stroke": 4,
+        "fill": 0,
+        "fillRect": 0,
+        "strokeRect": 0,
+        "text": 0,
+        "segs": 8
+       },
+       "#ff0000": {
+        "stroke": 4,
+        "fill": 0,
+        "fillRect": 0,
+        "strokeRect": 0,
+        "text": 0,
+        "segs": 8
+       },
+       "rgba(0, 84, 255, 0.28)": {
+        "stroke": 4,
+        "fill": 0,
+        "fillRect": 0,
+        "strokeRect": 0,
+        "text": 0,
+        "segs": 856
+       },
+       "#0054ff": {
+        "stroke": 4,
+        "fill": 0,
+        "fillRect": 0,
+        "strokeRect": 0,
+        "text": 0,
+        "segs": 856
+       },
+       "#f2f2f2": {
+        "stroke": 0,
+        "fill": 4,
+        "fillRect": 0,
+        "strokeRect": 0,
+        "text": 0,
+        "segs": 0
+       },
+       "rgba(0, 0, 0, 0.75)": {
+        "stroke": 4,
+        "fill": 0,
+        "fillRect": 0,
+        "strokeRect": 0,
+        "text": 0,
+        "segs": 272
+       }
+      }
+     }
+    },
+    "national": {
+     "twin": {
+      "cam": {
+       "alt": 676076.11513,
+       "lat": 51.963958,
+       "lon": -2.9,
+       "hdg": 0,
+       "pitch": -1.3
+      },
+      "dframes": 0,
+      "mode": "sat",
+      "kv": {
+       "275": {
+        "zoom-wide": 180
+       },
+       "400": {
+        "zoom-wide": 180
+       }
+      },
+      "kvHook": null,
+      "ops": {
+       "horizon": 630,
+       "zoom-wide": 540
+      }
+     },
+     "cam": {
+      "lat": 51.963958,
+      "lon": -2.9,
+      "alt": 676076.11513,
+      "agl": 676076.11513,
+      "hdg": 0,
+      "pitch": -1.3,
+      "speed": 0
+     },
+     "lod": 5,
+     "rec": {
+      "core": {
+       "gradient": {
+        "stroke": 0,
+        "fill": 0,
+        "fillRect": 4,
+        "strokeRect": 0,
+        "text": 0,
+        "segs": 0
+       },
+       "#020507": {
+        "stroke": 0,
+        "fill": 0,
+        "fillRect": 4,
+        "strokeRect": 0,
+        "text": 0,
+        "segs": 0
+       }
+      },
+      "horizon": {
+       "rgba(156, 219, 255, 0.043)": {
+        "stroke": 4,
+        "fill": 0,
+        "fillRect": 0,
+        "strokeRect": 0,
+        "text": 0,
+        "segs": 20
+       },
+       "rgba(156, 219, 255, 0.07)": {
+        "stroke": 4,
+        "fill": 0,
+        "fillRect": 0,
+        "strokeRect": 0,
+        "text": 0,
+        "segs": 8
+       },
+       "rgba(156, 219, 255, 0.099)": {
+        "stroke": 4,
+        "fill": 0,
+        "fillRect": 0,
+        "strokeRect": 0,
+        "text": 0,
+        "segs": 12
+       },
+       "rgba(156, 219, 255, 0.13)": {
+        "stroke": 4,
+        "fill": 0,
+        "fillRect": 0,
+        "strokeRect": 0,
+        "text": 0,
+        "segs": 8
+       },
+       "rgba(156, 219, 255, 0.18)": {
+        "stroke": 4,
+        "fill": 0,
+        "fillRect": 0,
+        "strokeRect": 0,
+        "text": 0,
+        "segs": 1396
+       },
+       "rgba(156, 219, 255, 0.255)": {
+        "stroke": 4,
+        "fill": 0,
+        "fillRect": 0,
+        "strokeRect": 0,
+        "text": 0,
+        "segs": 4
+       },
+       "rgba(156, 219, 255, 0.358)": {
+        "stroke": 4,
+        "fill": 0,
+        "fillRect": 0,
+        "strokeRect": 0,
+        "text": 0,
+        "segs": 448
+       }
+      },
+      "zoom-wide": {
+       "rgba(255, 0, 0, 0.26)": {
+        "stroke": 4,
+        "fill": 0,
+        "fillRect": 0,
+        "strokeRect": 0,
+        "text": 0,
+        "segs": 2904
+       },
+       "#ff0000": {
+        "stroke": 4,
+        "fill": 0,
+        "fillRect": 0,
+        "strokeRect": 0,
+        "text": 0,
+        "segs": 2904
+       },
+       "rgba(0, 84, 255, 0.28)": {
+        "stroke": 4,
+        "fill": 0,
+        "fillRect": 0,
+        "strokeRect": 0,
+        "text": 0,
+        "segs": 4868
+       },
+       "#0054ff": {
+        "stroke": 4,
+        "fill": 0,
+        "fillRect": 0,
+        "strokeRect": 0,
+        "text": 0,
+        "segs": 4868
+       },
+       "#f2f2f2": {
+        "stroke": 0,
+        "fill": 4,
+        "fillRect": 0,
+        "strokeRect": 0,
+        "text": 0,
+        "segs": 0
+       },
+       "rgba(0, 0, 0, 0.75)": {
+        "stroke": 4,
+        "fill": 0,
+        "fillRect": 0,
+        "strokeRect": 0,
+        "text": 0,
+        "segs": 7824
+       }
+      }
+     }
+    },
+    "subs": {
+     "grid:ready {kind:'subs'}": 5800
+    },
+    "gridSubs": 5800
+   },
+   "errors": [],
+   "stubs": {
+    "PerformanceObserver.observe (never fires here: no layout)": 1,
+    "ResizeObserver.observe (never fires here: no layout)": 1,
+    "URL.createObjectURL": 3
+   }
+  },
+  "h17": {
+   "ok": true,
+   "seconds": 5.15,
+   "result": {
+    "turned": [
+     "400",
+     "275",
+     "subs"
+    ],
+    "spots": {
+     "central London street": {
+      "cam": {
+       "lat": 51.50519,
+       "lon": -0.109693,
+       "alt": 230,
+       "agl": 230,
+       "hdg": 67.848608,
+       "pitch": -0.27995,
+       "speed": 0
+      },
+      "lod": 0,
+      "dframes": 90,
+      "places_ops": 0,
+      "kv_coloured_ops": {},
+      "ops": {
+       "horizon": 1170,
+       "beacon": 180
+      },
+      "rec": {}
+     },
+     "tour place": {
+      "cam": {
+       "lat": 51.506194,
+       "lon": -0.118647,
+       "alt": 230,
+       "agl": 230,
+       "hdg": 280.230906,
+       "pitch": -0.349857,
+       "speed": 0
+      },
+      "lod": 0,
+      "dframes": 90,
+      "places_ops": 0,
+      "kv_coloured_ops": {},
+      "ops": {
+       "horizon": 1080,
+       "beacon": 180
+      },
+      "rec": {}
+     }
+    },
+    "before": {
+     "66": false,
+     "132": false,
+     "275": true,
+     "400": true,
+     "subs": true
+    },
+    "total": 5,
+    "left": 0,
+    "after": {
+     "66": false,
+     "132": false,
+     "275": false,
+     "400": false,
+     "subs": false
+    },
+    "visible": [
+     [
+      "grid",
+      false
+     ],
+     [
+      "grid-subs",
+      false
+     ],
+     [
+      "places",
+      true
+     ]
+    ],
+    "tour_place": {
+     "lat": 51.5072,
+     "lon": -0.1276,
+     "towers": 0,
+     "name": "London"
+    }
+   },
+   "errors": [],
+   "stubs": {
+    "PerformanceObserver.observe (never fires here: no layout)": 1,
+    "ResizeObserver.observe (never fires here: no layout)": 1,
+    "URL.createObjectURL": 9
+   }
+  },
+  "wide": {
+   "ok": true,
+   "seconds": 18.19,
+   "result": [
+    {
+     "kv": "132",
+     "lat": 52.5,
+     "lon": -1.5,
+     "agl": 13000,
+     "pitch": -1.45,
+     "colour": "#00cc00",
+     "lod": 3,
+     "cam": {
+      "lat": 52.5,
+      "lon": -1.5,
+      "alt": 13000,
+      "agl": 13000,
+      "hdg": 0,
+      "pitch": -1.45,
+      "speed": 0
+     },
+     "on": {
+      "px": 0,
+      "hue": {
+       "grid": {
+        "stroke": 1,
+        "fill": 0,
+        "segs": 58
+       },
+       "dark-grid": {
+        "stroke": 3,
+        "fill": 0,
+        "segs": 564
+       },
+       "darkfx": {
+        "stroke": 1,
+        "fill": 0,
+        "segs": 200
+       }
+      },
+      "q": 1,
+      "thin": {},
+      "segs": 0
+     },
+     "off": {
+      "px": 0,
+      "hue": {
+       "darkfx": {
+        "stroke": 1,
+        "fill": 0,
+        "segs": 0
+       }
+      },
+      "q": 1,
+      "thin": {},
+      "segs": 0
+     }
+    },
+    {
+     "kv": "132",
+     "lat": 51.5072,
+     "lon": -0.1276,
+     "agl": 13000,
+     "pitch": -0.49,
+     "colour": "#00cc00",
+     "lod": 3,
+     "cam": {
+      "lat": 51.5072,
+      "lon": -0.1276,
+      "alt": 13000,
+      "agl": 13000,
+      "hdg": 0,
+      "pitch": -0.49,
+      "speed": 0
+     },
+     "on": {
+      "px": 0,
+      "hue": {
+       "grid": {
+        "stroke": 2,
+        "fill": 0,
+        "segs": 242
+       },
+       "dark-grid": {
+        "stroke": 6,
+        "fill": 0,
+        "segs": 1164
+       },
+       "darkfx": {
+        "stroke": 1,
+        "fill": 0,
+        "segs": 0
+       }
+      },
+      "q": 1,
+      "thin": {},
+      "segs": 0
+     },
+     "off": {
+      "px": 0,
+      "hue": {
+       "darkfx": {
+        "stroke": 1,
+        "fill": 0,
+        "segs": 0
+       }
+      },
+      "q": 1,
+      "thin": {},
+      "segs": 0
+     }
+    },
+    {
+     "kv": "132",
+     "lat": 52.5,
+     "lon": -1.5,
+     "agl": 300000,
+     "pitch": -1.45,
+     "colour": "#00cc00",
+     "lod": 5,
+     "cam": {
+      "lat": 52.5,
+      "lon": -1.5,
+      "alt": 300000,
+      "agl": 300000,
+      "hdg": 0,
+      "pitch": -1.45,
+      "speed": 0
+     },
+     "on": {
+      "px": 0,
+      "hue": {
+       "zoom-wide": {
+        "stroke": 1,
+        "fill": 0,
+        "segs": 1503
+       }
+      },
+      "q": 1,
+      "thin": {
+       "66": {
+        "want": 334,
+        "given": 334,
+        "drawn": 334,
+        "pack": 1
+       },
+       "132": {
+        "want": 1503,
+        "given": 1503,
+        "drawn": 1503,
+        "pack": 1
+       }
+      },
+      "segs": 1282
+     },
+     "off": {
+      "px": 0,
+      "hue": {},
+      "q": 1,
+      "thin": {
+       "66": {
+        "want": 334,
+        "given": 334,
+        "drawn": 334,
+        "pack": 1
+       }
+      },
+      "segs": 1282
+     }
+    },
+    {
+     "kv": "66",
+     "lat": 53.4,
+     "lon": -1.25,
+     "agl": 4000,
+     "pitch": -1.45,
+     "colour": "#b200ff",
+     "lod": 2,
+     "cam": {
+      "lat": 53.4,
+      "lon": -1.25,
+      "alt": 4000,
+      "agl": 4000,
+      "hdg": 0,
+      "pitch": -1.45,
+      "speed": 0
+     },
+     "on": {
+      "px": 0,
+      "hue": {
+       "grid": {
+        "stroke": 1,
+        "fill": 0,
+        "segs": 62
+       },
+       "dark-grid": {
+        "stroke": 3,
+        "fill": 0,
+        "segs": 951
+       },
+       "repd": {
+        "stroke": 3,
+        "fill": 1,
+        "segs": 0
+       }
+      },
+      "q": 1,
+      "thin": {},
+      "segs": 0
+     },
+     "off": {
+      "px": 0,
+      "hue": {
+       "repd": {
+        "stroke": 3,
+        "fill": 1,
+        "segs": 0
+       }
+      },
+      "q": 1,
+      "thin": {},
+      "segs": 0
+     }
+    },
+    {
+     "kv": "66",
+     "lat": 52.5,
+     "lon": -1.5,
+     "agl": 300000,
+     "pitch": -1.45,
+     "colour": "#b200ff",
+     "lod": 5,
+     "cam": {
+      "lat": 52.5,
+      "lon": -1.5,
+      "alt": 300000,
+      "agl": 300000,
+      "hdg": 0,
+      "pitch": -1.45,
+      "speed": 0
+     },
+     "on": {
+      "px": 0,
+      "hue": {
+       "zoom-wide": {
+        "stroke": 1,
+        "fill": 0,
+        "segs": 334
+       }
+      },
+      "q": 1,
+      "thin": {
+       "66": {
+        "want": 334,
+        "given": 334,
+        "drawn": 334,
+        "pack": 1
+       },
+       "132": {
+        "want": 1503,
+        "given": 1503,
+        "drawn": 1503,
+        "pack": 1
+       }
+      },
+      "segs": 1282
+     },
+     "off": {
+      "px": 0,
+      "hue": {},
+      "q": 1,
+      "thin": {
+       "132": {
+        "want": 1503,
+        "given": 1503,
+        "drawn": 1503,
+        "pack": 1
+       }
+      },
+      "segs": 1282
+     }
+    }
+   ],
+   "errors": [],
+   "stubs": {
+    "ResizeObserver.observe (never fires here: no layout)": 1,
+    "URL.createObjectURL": 40,
+    "getImageData": 10
+   }
+  }
+ }
+}

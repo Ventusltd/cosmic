@@ -252,7 +252,7 @@ const STANDIN = ['standin.js', 'canvas2d.js', 'window.js', 'page.js'];
 export class Page {
   constructor(opts = {}) {
     if (!hooked) { process.on('unhandledRejection', onRejection); hooked = true; }
-    const o = this.opts = { width: 390, height: 844, dpr: 1, mobile: true, reducedMotion: true, webdriver: true, images: 'fail', latency: 0, seed: 1, epoch: EPOCH, url: '', storage: {}, ...opts };
+    const o = this.opts = { width: 390, height: 844, dpr: 1, mobile: true, reducedMotion: true, webdriver: true, images: 'fail', latency: 40, seed: 1, epoch: EPOCH, url: '', storage: {}, ...opts };
     if (o.touch == null) o.touch = !!o.mobile;
     this.theme = path.resolve(o.theme || THEME);
     if (!exists(path.join(this.theme, 'pilot.js'))) throw new Error(`headless: no pilot.js in ${this.theme} (set PILOT_THEME or pass { theme })`);
@@ -288,6 +288,7 @@ export class Page {
     for (const f of STANDIN) compiled(path.join(HERE, f)).runInContext(g);
     this.hl = g.__headless;
     this._run('__headless.buildDocument(' + JSON.stringify(this.site.head) + ')');
+    for (const src of [].concat(o.init || [])) this.script(src);   // as a browser test's init script: before any page script
     for (const s of this.site.scripts) {
       this._run('__headless.addScript(' + JSON.stringify(s.src || '') + ', ' + JSON.stringify(s.between) + ')');
       try {
@@ -360,6 +361,8 @@ export class Page {
     try { return vm.runInContext(src, this.g, { filename: 'headless:eval' }); }
     catch (e) { const err = new Error(String(e && e.message || e)); err.stack = 'in the page: ' + String(e && e.stack || e); throw err; }
   }
+  /** Run script text in the page (statements, as a script tag or an init script would). Returns nothing. */
+  script(src) { this._run(String(src)); return this; }
   _src(fn) { return typeof fn === 'function' ? '(' + fn.toString() + ')' : '(function () { return (' + String(fn) + '\n); })'; }
   /** Evaluate in the page and return a copy (through JSON). fn: a function (its source is sent; it cannot see test
       variables, so pass them as args) or an expression string. A promise is refused: use wait(). */

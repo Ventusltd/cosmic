@@ -154,6 +154,7 @@
   HL.mediaMatch = mediaMatch;
 
   // ------------------------------------------------------------------ computed style: inline styles, :root variables, hidden. No cascade.
+  HL.rootVars = O.rootVars || {};
   var DISPLAY = { span: 'inline', a: 'inline', b: 'inline', i: 'inline', small: 'inline', code: 'inline', em: 'inline', strong: 'inline', label: 'inline', button: 'inline-block', input: 'inline-block',
                   select: 'inline-block', textarea: 'inline-block', img: 'inline', canvas: 'inline', script: 'none', style: 'none', head: 'none', link: 'none', meta: 'none', title: 'none', li: 'list-item' };
   function computed(el, k) {
