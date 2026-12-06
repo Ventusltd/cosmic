@@ -462,8 +462,123 @@ def test_51_miles_climbs_goes_supersonic_and_hovers(scratch, browser):
     c2 = pg.evaluate('PILOT.camLL()')                                  # hovering: holds position and height
     assert abs(c2['lat'] - c1['lat']) < 1e-6 and abs(c2['alt'] - c1['alt']) < 1
     hud = pg.evaluate('window._hud')
-    assert hud and any('km/h' in h and 'HEIGHT' in h and 'km to go' in h for h in hud), hud[:3]
-    assert any(h.startswith('MACH') for h in hud), hud
+    assert hud and all('HEIGHT' in h and 'km to go' in h for h in hud), hud[:3]
+    assert any(h.startswith('MACH') or h.startswith('WARP') for h in hud), hud   # true speed: MACH n up to Mach 10, WARP beyond
+    assert not errs, errs
+    ctx.close()
+
+
+# WP12B one clock: the option sets the six sheets pass to PILOT.flyTo today (call sites read from base/2)
+SHEETS = {
+    'subfind': "{ label: 'Sheet target', source: 'subfind', id: 's1', fast: 'auto', dist: 600, alt: 220 }",
+    'goto': "{ label: 'Sheet target', source: 'goto' }",
+    'repd': "{ alt: 300, dist: 700, label: 'Sheet target', source: 'repd', id: '6502', instant: false }",
+    'ukpn': "{ alt: 140, dist: 260, label: 'Sheet target', source: 'ukpn', id: 'x1' }",
+    'vicinity': "{ label: 'Sheet target', source: 'vicinity', id: 'v1' }",
+    'grid': "{ alt: 300, dist: 700, label: 'Sheet target', source: 'grid' }",
+}
+SHEET_FILES = {'subfind': 'pilot-subfind.js', 'goto': 'pilot-goto.js', 'repd': 'pilot-repd.js', 'ukpn': 'pilot-ukpn.js',
+               'vicinity': 'pilot-vicinity.js', 'grid': 'pilot-grid.js'}
+BUS = """(() => { window._bus = {}; ['navigate:start', 'navigate:arrive', 'navigate:abort', 'hyperjump:start', 'hyperjump:arrive'].forEach(n =>
+  PILOT.on(n, d => { (window._bus[n] = window._bus[n] || []).push(d); })); return 0; })()"""
+FLY = """async ([lat, lon, opts]) => {
+  const tr = []; const off = PILOT.onFrame(() => { const c = PILOT.camLL(); tr.push([performance.now(), c.lat, c.lon, c.alt]); });
+  const o = (new Function('return ' + opts))(); let code = null;
+  const t0 = performance.now(); try { await PILOT.flyTo(lat, lon, o); } catch (e) { code = String(e && e.message || e); }
+  off(); return { code, ms: performance.now() - t0, tr, cam: PILOT.camLL() };
+}"""
+
+
+def _counts(pg):
+    return pg.evaluate("Object.fromEntries(Object.entries(window._bus).map(([k, v]) => [k, v.length]))")
+
+
+def test_one_clock_sheets_take_the_navigate_time(scratch, browser):
+    """Each sheet's PILOT.flyTo option set, about 300 km: the navigate profile and clock (tolerance 1.0 s wall time on a
+    loaded machine; planned durations equal), above Mach 1, the four events once each on the PILOT bus."""
+    ctx, pg, errs = _open(browser, scratch['integrated'], graph=False)
+    t = _north(300)
+    ref = pg.evaluate(TRACE, [{'lat': t[0], 'lon': t[1]}, {'speed': 'hyper'}])
+    assert ref['code'] is None and ref['res']['arrival']['profile'] == 'supersonic'
+    planned = pg.evaluate(f"PILOT.hyperjump._t.clockMs({ref['res']['arrival']['distanceKm']}, 'hyper')")
+    for name, opts in SHEETS.items():
+        pg.evaluate(f"PILOT.flyTo({LONDON[0]}, {LONDON[1]}, {{ instant: true, dist: 600, hdg: 0 }})"); pg.wait_for_timeout(100)
+        pg.evaluate(BUS)
+        r = pg.evaluate(FLY, [t[0], t[1], opts])
+        assert r['code'] is None, (name, r['code'])
+        assert abs(r['ms'] - ref['ms']) < 1000 and r['ms'] < 7000, (name, r['ms'], ref['ms'])
+        assert max(_speeds(r['tr'])) > 1235 / 3.6, name
+        alts = [x[3] for x in r['tr']]; assert max(alts) > alts[0] + 10000, (name, max(alts))   # climbs (H21: peak >= 10 km)
+        c = _counts(pg)
+        assert c == {'navigate:start': 1, 'navigate:arrive': 1, 'hyperjump:start': 1, 'hyperjump:arrive': 1}, (name, c)
+        arr = pg.evaluate("window._bus['navigate:arrive'][0]")
+        assert arr['arrival']['profile'] == 'supersonic' and arr['source'] == name and abs(arr['arrival']['durationMs'] - planned) <= 2, (name, arr['arrival'])
+        assert abs(arr['lat'] - arr['record']['lat']) < 1e-9 and arr['record']['name'] == 'Sheet target'
+        hud = pg.evaluate("(() => { const e = document.querySelector('[data-key=hyperjump]'); return e && !e.hidden ? e.textContent : null; })()")
+        assert hud and hud.startswith('Sheet target') and hud.endswith(' away'), (name, hud)
+    for f in SHEET_FILES.values():   # the seam covers them: each calls PILOT.flyTo at call time, never a captured copy
+        assert 'P.flyTo(' in (SRC / f).read_text(encoding='utf-8'), f
+    assert not errs, errs
+    ctx.close()
+
+
+def test_one_clock_short_legs_cancel_and_events(scratch, browser):
+    ctx, pg, errs = _open(browser, scratch['integrated'])
+    pg.wait_for_function('PILOT.graph.ready', timeout=20000)
+    # 30 miles from a sheet: low, no climb
+    t = _north(30 * MILE_KM)
+    pg.evaluate(BUS)
+    r = pg.evaluate(FLY, [t[0], t[1], SHEETS['subfind']])
+    alts = [x[3] for x in r['tr']]
+    assert r['code'] is None and max(alts) <= max(alts[0], alts[-1]) + 50, (max(alts), alts[0], alts[-1])
+    assert pg.evaluate("window._bus['navigate:arrive'][0].arrival.profile") == 'low'
+    # a short Fly here hop: the core's own clock, unchanged (no duration passed; 2.2 s + 0.6 s per km, 2.2 to 5 s)
+    pg.evaluate("window._s = null; window._fh = PILOT.flyTo(PILOT.camLL().lat + 0.004, PILOT.camLL().lon, { label: 'Fly here', source: 'goto' }); 0")
+    pg.wait_for_timeout(150)
+    f = pg.evaluate('PILOT.debug().flight')
+    assert f and f['arc'] is False and abs(f['s'] - 2.2 - 0.6 * (0.004 * DEG_KM - 0)) < 0.35, f   # stand-off shortens the leg a little
+    pg.evaluate('window._fh')
+    # cancel by stick (a press on the view): hover where it is, one abort, no arrive
+    pg.evaluate(f"PILOT.flyTo({LONDON[0]}, {LONDON[1]}, {{ instant: true, dist: 600 }})"); pg.wait_for_timeout(100)
+    pg.evaluate(BUS)
+    g = _north(300)
+    pg.evaluate(f"window._p = PILOT.flyTo({g[0]}, {g[1]}, {SHEETS['vicinity']}).then(() => 'arrived', () => 'cancelled'); 0")
+    pg.wait_for_timeout(700)
+    pg.touchscreen.tap(195, 420)
+    assert pg.evaluate('window._p') == 'cancelled'
+    c1 = pg.evaluate('PILOT.camLL()'); pg.wait_for_timeout(300); c2 = pg.evaluate('PILOT.camLL()')
+    assert pg.evaluate('PILOT.debug().flight') is None and c1['speed'] == 0 and abs(c1['lat'] - c2['lat']) < 1e-6
+    c = _counts(pg); assert c.get('navigate:abort') == 1 and 'navigate:arrive' not in c and 'hyperjump:arrive' not in c, c
+    assert not pg.evaluate('PILOT.hyperjump.busy()')
+    # navigate along the network: still one start and one arrive on the PILOT bus per jump
+    elstree, harker = _nid(pg, 'Elstree', 400), _nid(pg, 'Harker', 400)
+    pg.evaluate(f"gridatlas.navigate('{elstree}', {{ instant: true }})")
+    pg.evaluate(BUS)
+    pg.evaluate(f"gridatlas.navigate('{harker}', {{ via: 'network', instant: true }})")
+    c = _counts(pg)
+    assert c == {'navigate:start': 1, 'navigate:arrive': 1, 'hyperjump:start': 1, 'hyperjump:arrive': 1}, c
+    # passed through untouched: instant, caller-set duration (zoom out / back down), SatNav legs
+    pg.evaluate(BUS)
+    pg.evaluate(f"PILOT.flyTo({LONDON[0]}, {LONDON[1]}, {{ instant: true }})")
+    pg.evaluate(f"PILOT.flyTo({LONDON[0] + 0.01}, {LONDON[1]}, {{ duration: 0.5, fast: false, source: 'overview' }})")
+    assert _counts(pg) == {}
+    assert not errs, errs
+    ctx.close()
+
+
+def test_speed_readout_true_and_readable(scratch, browser):
+    ctx, pg, errs = _open(browser, scratch['integrated'], graph=False)
+    pg.evaluate("window._hud = []; window._tel = []; window._t = setInterval(() => { const e = document.querySelector('[data-key=hyperjump]');"
+                " if (e && !e.hidden) window._hud.push(e.textContent); const m = PILOT.hyperjump.telemetry(); if (m) window._tel.push(m.speedMs); }, 100); 0")
+    r = pg.evaluate(TRACE, [{'lat': GLASGOW[0], 'lon': GLASGOW[1]}, {'speed': 'hyper'}])
+    pg.evaluate('clearInterval(window._t)')
+    assert r['code'] is None
+    hud, tel = pg.evaluate('window._hud'), pg.evaluate('window._tel')
+    warp = [h for h in hud if h.startswith('WARP')]
+    assert warp and all(' s left' in h and 'km to go' in h and 'HEIGHT' in h for h in warp), hud
+    assert not any('km/h' in h and h.startswith('WARP') for h in hud)            # no 700,000 km/h on screen
+    m = pg.evaluate('PILOT.hyperjump.telemetry()')
+    assert max(tel) > 100000 / 3.6 and m['peakSpeedMs'] >= max(tel) * 0.99, (max(tel), m)   # the true number is kept
     assert not errs, errs
     ctx.close()
 

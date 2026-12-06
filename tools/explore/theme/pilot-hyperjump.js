@@ -9,7 +9,18 @@
      hover at the arrival height; at or under 50 miles a low transit with no climb. arrival.profile 'supersonic' | 'low' |
      'cut'. While a jump flies, HUD row top:hyperjump shows true speed, height above sea level and distance left.
      The URL is written only with opts.updateUrl true, or by default once PILOT.fuse (which reads it on load) exists.
-   - Arc flight through the core PILOT.flyTo (never a fork). Duration GRIDNAV.flightDurationMs(km, speed) (hyper: London to
+   - One clock (WP12B, K08 "One clock"): this module wraps PILOT.flyTo, so every flight a user starts (the SUBS, GO,
+     REPD, UKPN, vicinity and line-card sheets, Fly here, Back, the GPS fly-to, landmark stops) takes the same profile and
+     clock as navigate: over 50 miles the supersonic arc at the navigate time (flight speed P.hyperjump.flySpeed, default
+     'hyper'), at or under 50 miles a low transit on the core's short-hop clock (a short Fly here hop is unchanged).
+     Passed through untouched: instant cuts, the first-arrival swoop, a caller-set duration (zoom out / back down), the
+     SatNav route legs (source 'nav') and this module's own legs. Each wrapped flight is a jump: navigate:start /
+     navigate:arrive / navigate:abort, the HUD line and highway:focus, exactly as from navigate.
+   - Events on the PILOT bus too (RELAY-1820): navigate:start, navigate:hop, navigate:arrive, navigate:abort, plus
+     hyperjump:start and hyperjump:arrive (same payload, with lat/lon of the target at the top), once per jump.
+   - Speed readout: true speed while it means something (km/h; MACH n up to Mach 10), beyond that WARP with km to go
+     and seconds left. The true numbers stay in P.hyperjump.telemetry() for the performance report.
+   - Arc flight through the core flyTo (never a fork). Duration GRIDNAV.flightDurationMs(km, speed) (hyper: London to
      Glasgow about 2.9 s; fast, the contract default, about 6 s), arc peak GRIDNAV.arcPeakAltitudeM(km) up to the core
      ceiling (PILOT.maxAlt, else 12 km). The core eases the whole flight in and out and turns the heading toward the course,
      then to the arrival heading (the travel direction, so you look along the highway).
@@ -49,6 +60,8 @@
   // under 50 miles is a low transit with no climb (addendum 9).
   var LONG_LEG_KM = 80.467;                  // 50 miles: the one threshold
   var MACH1_MS = 1235 / 3.6;                 // 1,235 km/h (sea level), m/s
+  var WARP_MACH = 10;                        // above Mach 10 the HUD says WARP (km to go, seconds left); the true number stays in telemetry()
+  var coreFly = P.flyTo;                     // the core flight, captured before the one-clock wrapper below
   var CRUISE_U = 0.22, EASE_D_CRUISE = 30 * CRUISE_U * CRUISE_U * (1 - CRUISE_U) * (1 - CRUISE_U);   // slowest point of the core's cruise
   var S = { busy: null, node: null, seq: 0, ts: null, focus: null };
   var RESOLVERS = {};
@@ -69,6 +82,11 @@
     if (reduced) return 0;
     var base = { hyper: 1200, fast: 2500, normal: 5000 }[speed] || 2500;
     return Math.round(Math.min(base * 3, base * (1 + Math.log(1 + Math.max(0, dkm)) / Math.LN10 / 2)));
+  }
+  function coreLowMs(dkm) { return Math.round(Math.min(5, Math.max(2.2, 2.2 + dkm * 0.6)) * 1000); }   // pilot.js flyTo, non-arc legs
+  function clockMs(dkm, speed, reduced) {   // THE clock: over 50 miles the navigate time, at or under it the core's short-hop time
+    if (reduced) return 0;
+    return dkm > LONG_LEG_KM ? durMs(dkm, speed, false) : coreLowMs(dkm);
   }
   function peakM(dkm) {
     var C = core(), p = C && C.arcPeakAltitudeM ? C.arcPeakAltitudeM(dkm) : Math.max(300, dkm * 350);
@@ -177,7 +195,14 @@
   function emit(n, d) {
     (bus[n] || []).slice().forEach(function (fn) { try { fn(d); } catch (e) { try { console.warn('gridatlas listener ' + n + ': ' + e.message); } catch (x) {} } });
     try { W.dispatchEvent(new CustomEvent('gridatlas:' + n, { detail: d })); } catch (e) {}
+    if (PBUS[n] && P.emit) {   // the arrival countdown and the offline pause listen on PILOT (RELAY-1820)
+      var r = d && d.record, pd = {}; Object.keys(d || {}).forEach(function (k) { pd[k] = d[k]; });
+      if (r && isFinite(r.lat)) { pd.lat = r.lat; pd.lon = r.lon; pd.node = r; }
+      P.emit(n, pd);
+      if (PBUS[n] !== true) P.emit(PBUS[n], pd);
+    }
   }
+  var PBUS = { 'navigate:start': 'hyperjump:start', 'navigate:arrive': 'hyperjump:arrive', 'navigate:abort': true, 'navigate:hop': true };
 
   // ------------------------------------------------------------ highway:focus on the PILOT bus (Drone View addition)
   function plain(r) { var o = {}; Object.keys(r).forEach(function (k) { if (k !== 'arrival') o[k] = r[k]; }); return frozen(o); }
@@ -213,7 +238,7 @@
     }
     job.km += dkm; job.ms += ms;
     if (!instant) hudOn(job, rec);
-    var p = instant ? cut(function () { return P.flyTo(rec.lat, rec.lon, fo); }) : P.flyTo(rec.lat, rec.lon, fo);
+    var p = instant ? cut(function () { return coreFly(rec.lat, rec.lon, fo); }) : coreFly(rec.lat, rec.lon, fo);
     return p.then(function (info) { restoreTime(); return info; }, function () {
       restoreTime();
       if (!job.dead) stopJob(job, 'user', false);   // the core cancelled the flight: the user took control (or another flight)
@@ -236,14 +261,25 @@
     hud.off = P.onFrame(function () {
       var j = hud.job; if (!j || j.dead) return;
       var now = Date.now(); if (now - t0 < 200) return; t0 = now;
-      var c = P.camLL(), v = +c.speed || 0, kmh = v * 3.6, left = km(c, j.record || hud.rec);
-      var sp = kmh >= 1235 ? 'MACH ' + (v / MACH1_MS).toFixed(1) + ' · ' + Math.round(kmh).toLocaleString('en-GB') + ' km/h' : Math.round(kmh) + ' km/h';
-      var hm = Math.round(c.alt), ht = hm >= 10000 ? (hm / 1000).toFixed(1) + ' km' : hm + ' m';
-      var t = sp + ' · HEIGHT ' + ht + ' above sea level · ' + (left >= 10 ? Math.round(left) : left.toFixed(1)) + ' km to go';
+      var m = telemetry(); if (!m) return;
+      var sp = m.mach > WARP_MACH ? 'WARP · ' + secs(m.secondsLeft) : m.kmh >= 1235 ? 'MACH ' + m.mach.toFixed(1) : Math.round(m.kmh) + ' km/h';
+      var hm = Math.round(m.heightM), ht = hm >= 10000 ? (hm / 1000).toFixed(1) + ' km' : hm + ' m';
+      var t = sp + ' · HEIGHT ' + ht + ' above sea level · ' + (m.kmLeft >= 10 ? Math.round(m.kmLeft) : m.kmLeft.toFixed(1)) + ' km to go';
       if (t !== hud.last) { hud.last = t; P.hud('top:hyperjump', '<span class="p-hj-hud" aria-live="off">' + P.esc(t) + '</span>'); }
     });
   }
 
+  function secs(x) { return x == null ? 'time left unknown' : (x < 10 ? x.toFixed(1) : Math.round(x)) + ' s left'; }
+  function telemetry() {   // true numbers of the jump in flight (the HUD rounds them; the performance report reads these)
+    var j = hud.job; if (!j || j.dead) return null;
+    var c = P.camLL(), v = +c.speed || 0, f = null;
+    try { f = P.debug ? P.debug().flight : null; } catch (e) { f = null; }
+    var out = { seq: j.seq, speedMs: v, kmh: v * 3.6, mach: v / MACH1_MS, heightM: c.alt, kmLeft: km(c, j.record || hud.rec),
+      secondsLeft: f && isFinite(f.u) && isFinite(f.s) ? Math.max(0, (1 - f.u) * f.s) : null, profile: j.profile || null };
+    if (!j.peakMs || v > j.peakMs) j.peakMs = v;
+    out.peakSpeedMs = j.peakMs; S.lastTel = out;
+    return out;
+  }
   function fmtKm(k) { return k < 1 ? Math.round(k * 1000) + ' m' : k < 10 ? k.toFixed(1) + ' km' : Math.round(k) + ' km'; }
   function hudArrived(rec) {   // on arrival: the target's name and its distance from the hover; cleared when you fly off
     if (!P.hud || !rec) return;
@@ -307,7 +343,7 @@
           }
           if (!plan.length) plan = [dst];
           var tot = 0, prev = start; plan.forEach(function (n) { tot += km(prev, n); prev = n; });
-          var total = durMs(tot, o.speed, reduced), budget = plan.length > 1 ? total * 2.5 : total;
+          var total = plan.length === 1 ? clockMs(tot, o.speed, reduced) : durMs(tot, o.speed, reduced), budget = plan.length > 1 ? total * 2.5 : total;
           var legsMs = [], pv = start;
           plan.forEach(function (n) {
             var d = km(pv, n); pv = n;
@@ -417,6 +453,51 @@
     P.key([',', '<'], 'previous node on the network', function () { stepUI(-1); }, { caps: ', or <', el: '#p-jump-prev', owner: 'hyperjump' });
   }
 
+  // ------------------------------------------------------------ one clock: every user flight through the same profile
+  function passThrough(o) {
+    return !o || o.instant || o._swoop || o.raw || (o.duration != null && isFinite(o.duration)) ||
+      o.source === 'hyperjump' || o.source === 'nav' || o.source === 'overview' || o.source === 'overview-back';
+  }
+  function flyRecord(lat, lon, o) {
+    var C = core(), nid = nidFor({ lat: lat, lon: lon, name: o.label || null }), g = nid && gRec(nid);
+    if (g) return g;
+    var r = { lat: lat, lon: lon, name: o.label ? String(o.label) : null, kind: 'point', source: o.source ? 'Drone View ' + o.source : null };
+    if (C && C.isNodeId && C.isNodeId(o.id)) r.id = o.id;
+    return C && C.nodeRecord ? C.nodeRecord(r) : r;
+  }
+  function oneClockFly(lat, lon, opts) {
+    var o = opts || {};
+    lat = +lat; lon = +lon;
+    if (passThrough(o) || !isFinite(lat) || !isFinite(lon)) return coreFly.call(P, lat, lon, opts);
+    var c = P.camLL(), dkm = km(c, { lat: lat, lon: lon }), arc = dkm > LONG_LEG_KM, speed = { hyper: 1, fast: 1, normal: 1 }[o.speed] ? o.speed : P.hyperjump.flySpeed;
+    var fo = {}; Object.keys(o).forEach(function (k) { fo[k] = o[k]; });
+    fo.fast = arc;
+    var ms = 0;
+    if (arc) { ms = Math.min(clockMs(dkm, speed, false), Math.floor(0.8 * EASE_D_CRUISE * dkm * 1000 / MACH1_MS * 1000)); fo.duration = ms / 1000; fo.peak = peakM(dkm); }
+    else ms = coreLowMs(dkm);   // short hops: the core's own clock, untouched (no duration passed)
+    if (P.reduced) ms = 0;   // the core cuts under reduced motion
+    var rec = null; try { rec = flyRecord(lat, lon, o); } catch (e) { rec = { id: null, name: o.label || null, kind: 'point', kv: null, lat: lat, lon: lon, neighbours: null, source: null }; }
+    if (S.busy) stopJob(S.busy, 'superseded', false);   // the core cancels the old flight itself
+    var job = { seq: ++S.seq, dead: null, km: dkm, ms: ms, source: String(o.source || 'flyTo'), record: rec, started: true, profile: P.reduced ? 'cut' : arc ? 'supersonic' : 'low' };
+    S.busy = job; D.body.classList.add('p-hj-busy');
+    emit('navigate:start', { seq: job.seq, target: { lat: lat, lon: lon, name: o.label || null }, record: rec, from: { lat: c.lat, lon: c.lon, alt: c.alt }, via: 'arc',
+      speed: speed, distanceKm: Math.round(dkm * 1000) / 1000, durationMs: ms, source: job.source });
+    hudOn(job, rec);
+    var p = coreFly.call(P, lat, lon, fo);
+    p.then(function () {
+      if (job.dead) return;
+      if (S.busy === job) { S.busy = null; D.body.classList.remove('p-hj-busy'); }
+      if (hud.job === job) hudOff();
+      S.node = rec;
+      var arrival = { via: 'arc', speed: speed, distanceKm: Math.round(dkm * 1000) / 1000, durationMs: ms, at: new Date().toISOString(), profile: job.profile };
+      hudArrived(rec);
+      var out = frozen(rec, arrival);
+      focus(out);
+      emit('navigate:arrive', { seq: job.seq, record: out, arrival: out.arrival, source: job.source });
+    }, function () { if (!job.dead) stopJob(job, 'user', false); });
+    return p;
+  }
+
   // ------------------------------------------------------------ id lookups registered by other modules
   function resolver(prefix, fn) {
     var pre = String(prefix == null ? '' : prefix).replace(/:$/, '');
@@ -437,7 +518,9 @@
     busy: function () { return !!S.busy; }, node: function () { return S.node; }, focus: function () { return S.focus; },
     controls: function () { return null; },   // shim: the step control is pilot-jump.js's; this module draws none
     resolver: resolver, note: NOTE,
-    _t: { durMs: durMs, peakM: peakM, coreSeconds: coreSeconds } };
+    flySpeed: 'hyper', telemetry: function () { return telemetry() || S.lastTel || null; }, coreFly: coreFly,
+    _t: { durMs: durMs, peakM: peakM, coreSeconds: coreSeconds, clockMs: clockMs, LONG_LEG_KM: LONG_LEG_KM } };
+  P.flyTo = oneClockFly;   // the one seam: every caller of PILOT.flyTo gets the navigate profile and clock
   var GA = W.gridatlas;
   if (GA && typeof GA === 'object' && GA.version && GA.version !== '1') {
     try { console.warn('gridatlas: window.gridatlas belongs to another script (version ' + GA.version + '); Drone View navigate stays at PILOT.hyperjump'); } catch (e) {}
