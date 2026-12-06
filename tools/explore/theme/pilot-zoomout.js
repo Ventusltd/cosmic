@@ -364,5 +364,5 @@
   }
 
   // ---- share link: #view=network opens on the whole network
-  if (/[#&?]view=network\b/.test(location.hash + location.search) && P.ready) P.ready(function () { setTimeout(function () { overview({ instant: true, save: false }); }, 50); });
+  if (/[#&?]view=network\b/.test(location.hash + location.search + ' ' + (P.startURL || '')) && P.ready) P.ready(function () { setTimeout(function () { overview({ instant: true, save: false }); }, 50); });
 })();
