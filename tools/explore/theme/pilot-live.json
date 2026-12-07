@@ -1,0 +1,311 @@
+{
+ "schema": "drone-view.current.v1",
+ "architecture": "IMMUTABLE_SHELL_PLUS_HASHED_CARTRIDGES",
+ "generation": "202612070045-05bac4e",
+ "previous_generation": null,
+ "live_route": "/explore-code/pilot/",
+ "generation_route": "/explore-code/pilot-202612070045-05bac4e/",
+ "commit": "05bac4ef0f3ac49b5d1987d63b8e8b8060e93c3d",
+ "manifest_sha256": "126dd387b68b767cbccc00529abc19dde99e728b46c7ad3cf3004d3b071b9ff9",
+ "about": "Drone View's live composition (GV1, PROTECT-1; GridAtlas atlas/current.json). explore-code/pilot/ serves the generation named here, and every file must match these SHA-256s or the deploy stops. Go live: drone_seal.py live. Roll back: drone_seal.py rollback (or the drone-view-rollback workflow).",
+ "shell": {
+  "id": "8dd0c581b38fc0d7",
+  "index_sha256": "d39de7fb8773a6f6983d5186b023cde799c3fe11a6c8d023e00405cc4a749b17",
+  "core": {
+   "gridnav-core.js": "7d9e1862ec8e914c77dd72813dcb8e7d72ed1509be27b482ef3f84912f68f5d5",
+   "pilot.css": "cafabaf738ce4d2a67187e44db15fb8d0a4f43f3de86d2124419be179b171fcd",
+   "pilot.js": "f408aeb864502c84eeee92b8b29a546bbc3a60e556a5d51963484b08f5656043"
+  }
+ },
+ "cartridge_order": [
+  "pilot-sheet.css",
+  "pilot-goto.css",
+  "pilot-modes.css",
+  "pilot-ukpn.css",
+  "pilot-grid.css",
+  "pilot-repd.css",
+  "pilot-vicinity.css",
+  "pilot-lightning.css",
+  "pilot-nav.css",
+  "pilot-dark.css",
+  "pilot-darkfx.css",
+  "pilot-highway.css",
+  "pilot-ticker.css",
+  "pilot-subfind.css",
+  "pilot-stick.css",
+  "pilot-opening.css",
+  "pilot-zoomout.css",
+  "pilot-inspect.css",
+  "pilot-legible.css",
+  "pilot-arrival.css",
+  "pilot-compass.css",
+  "pilot-offline.css",
+  "pilot-budget.js",
+  "pilot-sheet.js",
+  "pilot-estate.js",
+  "pilot-goto.js",
+  "pilot-modes.js",
+  "pilot-ukpn.js",
+  "pilot-grid.js",
+  "pilot-graph.js",
+  "pilot-lines3d.js",
+  "pilot-repd.js",
+  "pilot-vicinity.js",
+  "pilot-lightning.js",
+  "pilot-nav.js",
+  "pilot-lidar.js",
+  "pilot-horizon.js",
+  "pilot-dark.js",
+  "pilot-darkfx.js",
+  "pilot-highway.js",
+  "pilot-view.js",
+  "pilot-ticker.js",
+  "pilot-subfind.js",
+  "pilot-stick.js",
+  "pilot-opening.js",
+  "pilot-zoomout.js",
+  "pilot-inspect.js",
+  "pilot-hyperjump.js",
+  "pilot-arrival.js",
+  "pilot-back.js",
+  "pilot-compass.js",
+  "pilot-offline.js",
+  "pilot-stamp.js"
+ ],
+ "cartridges": {
+  "pilot-sheet.css": {
+   "sha256": "5dd1a05074325d5057372816ae1832155b95bb57af94ec5187dd32cb8fc72563",
+   "load": "eager"
+  },
+  "pilot-goto.css": {
+   "sha256": "0bd96425ef2770b9082d918cb82fa7ef7fc16aaccf79ee8fa9219cc461b8f58c",
+   "load": "eager"
+  },
+  "pilot-modes.css": {
+   "sha256": "9b784f141275821d3d610c72930b449ce899a6a2681014fdfbec7bad2514da69",
+   "load": "eager"
+  },
+  "pilot-ukpn.css": {
+   "sha256": "4daf6b8f20abd1f83132119c297a13a8a1ea28fd135c89748cefb9cd5dfcbe5e",
+   "load": "eager"
+  },
+  "pilot-grid.css": {
+   "sha256": "c08ece3ce3dd4dab35be7a16d1e7820a3c7ba2a574e60e1c27987ebf3c6fbd48",
+   "load": "eager"
+  },
+  "pilot-repd.css": {
+   "sha256": "281ead7d35f78440a71982971ceab0d221c99c14d9588b6aaf6a862cb358e86f",
+   "load": "eager"
+  },
+  "pilot-vicinity.css": {
+   "sha256": "cb2bc3a1caf5ef328dc6b23a133e9ccdd37f2865046cdaaf9545a01eddb7518c",
+   "load": "eager"
+  },
+  "pilot-lightning.css": {
+   "sha256": "994254a765e8f8cd045d1bc6c763b5be9c8ac76ac731bd3f15b5028b03cfda15",
+   "load": "eager"
+  },
+  "pilot-nav.css": {
+   "sha256": "49c143752da4d186dceb4ad8794e0960abd6b6a6d8f6c934d7cc4d469cee7eab",
+   "load": "eager"
+  },
+  "pilot-dark.css": {
+   "sha256": "4881fe46373056311927ba80833ea5b5210ae0696d832c00db1214e965a01247",
+   "load": "eager"
+  },
+  "pilot-darkfx.css": {
+   "sha256": "2db36f054274dc1b237c2a7e61ac9ba2f91e099e8b9ce6901ee9b659ae449579",
+   "load": "eager"
+  },
+  "pilot-highway.css": {
+   "sha256": "d0f3531a6794e011c9fdfa3f6bed71c9d2ba5435ee5fbbc036225ea576dea344",
+   "load": "eager"
+  },
+  "pilot-ticker.css": {
+   "sha256": "ad17c4d1d972aa49906a531264937d5020b7fa62bfdd74daab431bd3c56e2e43",
+   "load": "eager"
+  },
+  "pilot-subfind.css": {
+   "sha256": "da8dbf7badbce82ce7a3cf7867b1770d043b967e652df8565d5700bdfaef32d1",
+   "load": "eager"
+  },
+  "pilot-stick.css": {
+   "sha256": "725f2b8e9c7035b7343ffc7dee92d2478f5a4968b716f1f4ded7ff232bdab8e1",
+   "load": "eager"
+  },
+  "pilot-opening.css": {
+   "sha256": "f8fe342de9462cd38379e865e19de56e5c84b6632c50019bd388a398bc86d935",
+   "load": "eager"
+  },
+  "pilot-zoomout.css": {
+   "sha256": "a84400f2f2793b6efddd64ec944a7f49f556a71ae4b3368e65b0b55c9b06f64b",
+   "load": "eager"
+  },
+  "pilot-inspect.css": {
+   "sha256": "ec6f75cc0439ccb4a413f1ba61cc0a5b60d519bd47a9731e28cab7068171ed5a",
+   "load": "eager"
+  },
+  "pilot-legible.css": {
+   "sha256": "532d46b79b1263b1a52be187a76dec72003844dc034981cc2c156dead77ca949",
+   "load": "eager"
+  },
+  "pilot-arrival.css": {
+   "sha256": "281e348c17bb0f7108885cca68405df533fb199d58f0c4ea68a65a3682d4ecdf",
+   "load": "eager"
+  },
+  "pilot-compass.css": {
+   "sha256": "5916ab0583e9fed14be217b043a88b03bd3220c7fa3454a384b15562e8fdcae0",
+   "load": "eager"
+  },
+  "pilot-offline.css": {
+   "sha256": "551763d6c08a4f3975889ce5a2afd2f3c2f616e841337851502cf2d7d3bdb32d",
+   "load": "eager"
+  },
+  "pilot-budget.js": {
+   "sha256": "f3ba66f2f5bba9984dab7118154bdb763cbfcb312cfb4d64da960e6a4aae1234",
+   "load": "eager"
+  },
+  "pilot-sheet.js": {
+   "sha256": "a72f6fd165a9310aae640bc7ff9f9e0da52751b1ba2ff34a977c65540e5cf0c1",
+   "load": "eager"
+  },
+  "pilot-estate.js": {
+   "sha256": "db26d11e341d2349f7f026063a69be7b3be2a66227791a2070959e1890b21eb1",
+   "load": "eager"
+  },
+  "pilot-goto.js": {
+   "sha256": "d3652345219d5f7ec3602b87a2f307a60c5a2be5b6fcc79f66df4fbf54d87789",
+   "load": "eager"
+  },
+  "pilot-modes.js": {
+   "sha256": "e13fb080ac537e9831eb257f2622604c25fcf0e3b2fd9d2d7daeec44f4923ca0",
+   "load": "eager"
+  },
+  "pilot-ukpn.js": {
+   "sha256": "29b87409a761a8a20431b8bcceb7a51790452fe9a6830a640176a2816319a037",
+   "load": "eager"
+  },
+  "pilot-grid.js": {
+   "sha256": "e17cc0e4b2a2ada8a0ee53cb307be82ad8bf702fa15bd0eee30f9912d7e3e47f",
+   "load": "eager"
+  },
+  "pilot-graph.js": {
+   "sha256": "ca093605900217dc8c720b2a9108e8c7207373b94406aad9367c90d0ee027690",
+   "load": "eager"
+  },
+  "pilot-lines3d.js": {
+   "sha256": "cbfcb79c1a780b3959091992a039529185d6a97590716ecff899986f2da0f377",
+   "load": "eager"
+  },
+  "pilot-repd.js": {
+   "sha256": "19f2165f938de693fcf0c2c51596b6548048ab477a22b56da53069ef2b58e2ad",
+   "load": "eager"
+  },
+  "pilot-vicinity.js": {
+   "sha256": "dd1ea484aede841e983e63003487451a109664a2d1363757781180637a3f7de5",
+   "load": "eager"
+  },
+  "pilot-lightning.js": {
+   "sha256": "031bb197b92190ff5c4fd605c1df84ced305556fc85a4f7cdcbe87af71ad700d",
+   "load": "eager"
+  },
+  "pilot-nav.js": {
+   "sha256": "52cfd37e00b6fc9ccc85a510db3db033df87dff28bc36df192a12ded050986ad",
+   "load": "eager"
+  },
+  "pilot-lidar.js": {
+   "sha256": "ab9f7add3c9685c900636eda2994195f029ee0f0a03cc7f0a43a55204340fce6",
+   "load": "eager"
+  },
+  "pilot-horizon.js": {
+   "sha256": "fe38aeff1e7c72a1723f3aed7dde00a1d0f291e41536f9c565b12d5d34670e3e",
+   "load": "eager"
+  },
+  "pilot-dark.js": {
+   "sha256": "558bbae0cddf0c603dc4c4ff87d10631448013518e3f7e5a2978525c3b65bfde",
+   "load": "eager"
+  },
+  "pilot-darkfx.js": {
+   "sha256": "9fea5fd214bca03eef9b75c43ade181313bfaa69a731335f0786bf837284eb54",
+   "load": "eager"
+  },
+  "pilot-highway.js": {
+   "sha256": "cabae0d96e80a4018e1a260222deb39c34e26254b86f91315914fd539fe7e11a",
+   "load": "eager"
+  },
+  "pilot-view.js": {
+   "sha256": "1f85a24e44ecc976ca7ceef4b955f32b279b537178a512177979f41b51d85c60",
+   "load": "eager"
+  },
+  "pilot-ticker.js": {
+   "sha256": "fd293a34657b4bd5b1f040f98a14c0982a2971290dc89f132b14e8010bb29df1",
+   "load": "eager"
+  },
+  "pilot-subfind.js": {
+   "sha256": "d636e397fb8f2079a56f79791b90268ce3b350ce1a693118a0cdba86849db513",
+   "load": "eager"
+  },
+  "pilot-stick.js": {
+   "sha256": "5316f399bc022b7d80893b448fe2624556d150cdd741235790ac2a678ba4cbe2",
+   "load": "eager"
+  },
+  "pilot-opening.js": {
+   "sha256": "288a783953fc16e9a3e0f3d26f3b65c1dffc8fd5e5e62edd6826a8737654bbef",
+   "load": "eager"
+  },
+  "pilot-zoomout.js": {
+   "sha256": "faa4da2f8823021bb6689e2111487a9befb541372c8b44ac7d95812078a4c189",
+   "load": "eager"
+  },
+  "pilot-inspect.js": {
+   "sha256": "256e3485e994cace8a6f92ef091b66af9665f52679a0cd663e41d24a1a19742d",
+   "load": "eager"
+  },
+  "pilot-hyperjump.js": {
+   "sha256": "80c8754e832a59e748d997688724054c3e97d1e89659c8969ca078ff206590c9",
+   "load": "eager"
+  },
+  "pilot-arrival.js": {
+   "sha256": "904c5e116b5ac928775400779a702e4756c2dba0a182894a256f250acf044849",
+   "load": "eager"
+  },
+  "pilot-back.js": {
+   "sha256": "b8fbc132f067d64e1f6343793c7bbf8a02dc101208ea9d01dd89c76ce3c9ba6c",
+   "load": "eager"
+  },
+  "pilot-compass.js": {
+   "sha256": "e158c24da608032ce2ca77756ac364b2b8921cdd8ec1ef7e91e66b09c83d7505",
+   "load": "eager"
+  },
+  "pilot-offline.js": {
+   "sha256": "76323ec95ab6f72d86f5bb0d109975cb05e948ab22bb98e0ee2083d0c19a3afa",
+   "load": "eager"
+  },
+  "pilot-stamp.js": {
+   "sha256": "b59df7b14735466405d994a87690d5756987930d4a79213b698c456c18bbe2e8",
+   "load": "eager"
+  }
+ },
+ "checks": {
+  "202612070045-05bac4e": {
+   "chromium_mobile": {
+    "engine": "chromium",
+    "result": "pass",
+    "source": "GitHub Actions run 47724064287, job 146324554534 (preview-check, on the deployed site), log line \"drone_preview: 202612070045-05bac4e chromium_mobile: pass\" at 2026-12-07T01:01:32Z. The job's own record (artifact drone-view-check, check-202612070045-05bac4e.json) cannot be downloaded through this sandbox's proxy, so this entry is copied from the log by IG6.",
+    "url": "https://code.globalgrid2050.com/explore-code/pilot-202612070045-05bac4e/index.html",
+    "utc": "2026-12-07T01:01:32Z",
+    "viewport": "390x844 touch"
+   },
+   "manifest_sha256": "126dd387b68b767cbccc00529abc19dde99e728b46c7ad3cf3004d3b071b9ff9",
+   "manifest_sha256_how": "SHA-256 of the generation's manifest.json, from IG6's byte-for-byte rebuild of the generation (folder digest 3c1b20c79989b9484b71c45cdc9a1ab4bf2cb5a34289b8699f0850816c0a3121 equals the live pilot-generations.json entry; generation, commit, shell id, index and pilot.js SHA-256 and the build.json SHA-256 equal the live manifest read back at 01:13Z)",
+   "webkit": {
+    "engine": "webkit",
+    "result": "pass",
+    "source": "GitHub Actions run 47724064287, job 146324554534 (preview-check, on the deployed site), log line \"drone_preview: 202612070045-05bac4e webkit: pass\" at 2026-12-07T01:01:32Z. The job's own record (artifact drone-view-check, check-202612070045-05bac4e.json) cannot be downloaded through this sandbox's proxy, so this entry is copied from the log by IG6.",
+    "url": "https://code.globalgrid2050.com/explore-code/pilot-202612070045-05bac4e/index.html",
+    "utc": "2026-12-07T01:01:32Z",
+    "viewport": "390x844 touch"
+   }
+  }
+ }
+}
