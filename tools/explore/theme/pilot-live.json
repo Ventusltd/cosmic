@@ -1,20 +1,20 @@
 {
  "schema": "drone-view.current.v1",
  "architecture": "IMMUTABLE_SHELL_PLUS_HASHED_CARTRIDGES",
- "generation": "202612070045-05bac4e",
- "previous_generation": null,
+ "generation": "202612070246-a6ce9a7",
+ "previous_generation": "202612070045-05bac4e",
  "live_route": "/explore-code/pilot/",
- "generation_route": "/explore-code/pilot-202612070045-05bac4e/",
- "commit": "05bac4ef0f3ac49b5d1987d63b8e8b8060e93c3d",
- "manifest_sha256": "126dd387b68b767cbccc00529abc19dde99e728b46c7ad3cf3004d3b071b9ff9",
+ "generation_route": "/explore-code/pilot-202612070246-a6ce9a7/",
+ "commit": "a6ce9a739a184d70d378fa8ceec50c76c4462a72",
+ "manifest_sha256": "830407ed90646400bdbce620c7513b3a55b4f0c69dcc470c5753a2f3c2de0695",
  "about": "Drone View's live composition (GV1, PROTECT-1; GridAtlas atlas/current.json). explore-code/pilot/ serves the generation named here, and every file must match these SHA-256s or the deploy stops. Go live: drone_seal.py live. Roll back: drone_seal.py rollback (or the drone-view-rollback workflow).",
  "shell": {
-  "id": "8dd0c581b38fc0d7",
-  "index_sha256": "d39de7fb8773a6f6983d5186b023cde799c3fe11a6c8d023e00405cc4a749b17",
+  "id": "863dadc67001c95d",
+  "index_sha256": "ad41cfcf3d80d598250f8595e2033972b52931997377ce367a3c10e8fc8545d3",
   "core": {
    "gridnav-core.js": "7d9e1862ec8e914c77dd72813dcb8e7d72ed1509be27b482ef3f84912f68f5d5",
-   "pilot.css": "cafabaf738ce4d2a67187e44db15fb8d0a4f43f3de86d2124419be179b171fcd",
-   "pilot.js": "f408aeb864502c84eeee92b8b29a546bbc3a60e556a5d51963484b08f5656043"
+   "pilot.css": "d5d38a2d6754b083d8ac4231efdc7c94203a1ec30c0cda02846d1958deedc436",
+   "pilot.js": "a4e714ff105bd33e8395cd9eb6d5c08e909cf70c007780f7ded1b2b24071bf8d"
   }
  },
  "cartridge_order": [
@@ -41,6 +41,7 @@
   "pilot-compass.css",
   "pilot-offline.css",
   "pilot-budget.js",
+  "pilot-need.js",
   "pilot-sheet.js",
   "pilot-estate.js",
   "pilot-goto.js",
@@ -69,88 +70,92 @@
   "pilot-arrival.js",
   "pilot-back.js",
   "pilot-compass.js",
+  "pilot-fuse.js",
   "pilot-offline.js",
-  "pilot-stamp.js"
+  "pilot-stamp.js",
+  "pilot-pylons.js",
+  "pilot-ground.js",
+  "pilot-walkhere.js"
  ],
  "cartridges": {
   "pilot-sheet.css": {
-   "sha256": "5dd1a05074325d5057372816ae1832155b95bb57af94ec5187dd32cb8fc72563",
+   "sha256": "5e8d01593c8f4af3a975d5a50cbb401cf3e8dae68d0635d0385c0d5d0f67b98f",
    "load": "eager"
   },
   "pilot-goto.css": {
-   "sha256": "0bd96425ef2770b9082d918cb82fa7ef7fc16aaccf79ee8fa9219cc461b8f58c",
+   "sha256": "57d8835720937f225f2382c43bd8f4ede07f95152ab752ec0cd1d0f89a15bc60",
    "load": "eager"
   },
   "pilot-modes.css": {
-   "sha256": "9b784f141275821d3d610c72930b449ce899a6a2681014fdfbec7bad2514da69",
+   "sha256": "4319e564e67196551c8722ac2ac5e9f17fada7e449b80ddb2f8d0d5cce8702ae",
    "load": "eager"
   },
   "pilot-ukpn.css": {
-   "sha256": "4daf6b8f20abd1f83132119c297a13a8a1ea28fd135c89748cefb9cd5dfcbe5e",
+   "sha256": "f92016b3e902388fd8bcf7b8ad60f4fbcb61686fb99a833dfaa73059ffc48bfa",
    "load": "eager"
   },
   "pilot-grid.css": {
-   "sha256": "c08ece3ce3dd4dab35be7a16d1e7820a3c7ba2a574e60e1c27987ebf3c6fbd48",
+   "sha256": "b621715859ae1a4e088dc6cf53ae180dc97bbc61b435242c41b78a69de5d49c0",
    "load": "eager"
   },
   "pilot-repd.css": {
-   "sha256": "281ead7d35f78440a71982971ceab0d221c99c14d9588b6aaf6a862cb358e86f",
+   "sha256": "9a1e808e534f2a8641981a7433fc40e65708d3f9a108a8db3032ec1023237769",
    "load": "eager"
   },
   "pilot-vicinity.css": {
-   "sha256": "cb2bc3a1caf5ef328dc6b23a133e9ccdd37f2865046cdaaf9545a01eddb7518c",
+   "sha256": "ba5c2c7b54b48cccd05a7a4a061811d09c580905b63d8941ab449a6f86030931",
    "load": "eager"
   },
   "pilot-lightning.css": {
-   "sha256": "994254a765e8f8cd045d1bc6c763b5be9c8ac76ac731bd3f15b5028b03cfda15",
+   "sha256": "7ba2bee57ca1a60d45193e5b889cc2f70c6abfcbfd025506f73eb81d5797facc",
    "load": "eager"
   },
   "pilot-nav.css": {
-   "sha256": "49c143752da4d186dceb4ad8794e0960abd6b6a6d8f6c934d7cc4d469cee7eab",
+   "sha256": "b7423733d06bf9deef6821a2adb6af7776c7cd18f0cacd3b4807a17dbf9c2e9b",
    "load": "eager"
   },
   "pilot-dark.css": {
-   "sha256": "4881fe46373056311927ba80833ea5b5210ae0696d832c00db1214e965a01247",
+   "sha256": "a4a3d225d5ce313f82d73568b64b77a7e4898a3039fc0f5f08e4fa3cfc0dbf9b",
    "load": "eager"
   },
   "pilot-darkfx.css": {
-   "sha256": "2db36f054274dc1b237c2a7e61ac9ba2f91e099e8b9ce6901ee9b659ae449579",
+   "sha256": "ffd190dfba68151ca497414a48eb8f0212dd09c2cfb2c03c1550663cf5666dd4",
    "load": "eager"
   },
   "pilot-highway.css": {
-   "sha256": "d0f3531a6794e011c9fdfa3f6bed71c9d2ba5435ee5fbbc036225ea576dea344",
+   "sha256": "5dfca1128688da29b636d0033d8b670d7b028f1ac66a165bffc209cede3f54cf",
    "load": "eager"
   },
   "pilot-ticker.css": {
-   "sha256": "ad17c4d1d972aa49906a531264937d5020b7fa62bfdd74daab431bd3c56e2e43",
+   "sha256": "583e68514704440878f806ff6f0b39a41e65511c3a0a41083d39b1152f5c2937",
    "load": "eager"
   },
   "pilot-subfind.css": {
-   "sha256": "da8dbf7badbce82ce7a3cf7867b1770d043b967e652df8565d5700bdfaef32d1",
+   "sha256": "74459e0c594d152c5de0c789040c78beb68b6ab7de5888de28f20b876d5c888b",
    "load": "eager"
   },
   "pilot-stick.css": {
-   "sha256": "725f2b8e9c7035b7343ffc7dee92d2478f5a4968b716f1f4ded7ff232bdab8e1",
+   "sha256": "4772a4171c5a7254e36e8cd3fbf857d5bcd26cf0efc14608ca6521f2c6ed1db7",
    "load": "eager"
   },
   "pilot-opening.css": {
-   "sha256": "f8fe342de9462cd38379e865e19de56e5c84b6632c50019bd388a398bc86d935",
+   "sha256": "f2a09b38c2f90505eeced6391169e662cb40acf423cbb66dcc8cc9fefd9e5403",
    "load": "eager"
   },
   "pilot-zoomout.css": {
-   "sha256": "a84400f2f2793b6efddd64ec944a7f49f556a71ae4b3368e65b0b55c9b06f64b",
+   "sha256": "8804c15ce647df0f8c95c81de63e2629d1d9e1471af9373b7fc6539e4727e6ed",
    "load": "eager"
   },
   "pilot-inspect.css": {
-   "sha256": "ec6f75cc0439ccb4a413f1ba61cc0a5b60d519bd47a9731e28cab7068171ed5a",
+   "sha256": "e9d24def2ba0ea83527716a9398e2df4a8ae38aba04a1fbe190dbcc64cdc0495",
    "load": "eager"
   },
   "pilot-legible.css": {
-   "sha256": "532d46b79b1263b1a52be187a76dec72003844dc034981cc2c156dead77ca949",
+   "sha256": "3979b22be33911c6a4e4f01c7e547b11e48076b662614fe6901783b34a55200b",
    "load": "eager"
   },
   "pilot-arrival.css": {
-   "sha256": "281e348c17bb0f7108885cca68405df533fb199d58f0c4ea68a65a3682d4ecdf",
+   "sha256": "e6613d741e903d676c2c993c835aa956ccb0c55d1d8cdbfd6ee768edc60e8183",
    "load": "eager"
   },
   "pilot-compass.css": {
@@ -158,15 +163,19 @@
    "load": "eager"
   },
   "pilot-offline.css": {
-   "sha256": "551763d6c08a4f3975889ce5a2afd2f3c2f616e841337851502cf2d7d3bdb32d",
+   "sha256": "4e07b43d5259f9de0f5a80434efbe180329f6acacac5f5225bec61eeb6e9b18b",
    "load": "eager"
   },
   "pilot-budget.js": {
-   "sha256": "f3ba66f2f5bba9984dab7118154bdb763cbfcb312cfb4d64da960e6a4aae1234",
+   "sha256": "c74e759cd9f510223708b9537630fc762aad3cf32431cb954d13ef8bad52d8b9",
+   "load": "eager"
+  },
+  "pilot-need.js": {
+   "sha256": "1dc953f81909fd1bdac149ef26118eabefdf595d888d957de65ccf7eb4e271fe",
    "load": "eager"
   },
   "pilot-sheet.js": {
-   "sha256": "a72f6fd165a9310aae640bc7ff9f9e0da52751b1ba2ff34a977c65540e5cf0c1",
+   "sha256": "59743fa47a85eb5166de41ee02f0d2c5ab1ee72885a5b8e3de913f7424965666",
    "load": "eager"
   },
   "pilot-estate.js": {
@@ -174,31 +183,31 @@
    "load": "eager"
   },
   "pilot-goto.js": {
-   "sha256": "d3652345219d5f7ec3602b87a2f307a60c5a2be5b6fcc79f66df4fbf54d87789",
+   "sha256": "787ecff204e179bf14dc2d784fc542bc600dfe8e20557c4c255fb4bfe513bc17",
    "load": "eager"
   },
   "pilot-modes.js": {
-   "sha256": "e13fb080ac537e9831eb257f2622604c25fcf0e3b2fd9d2d7daeec44f4923ca0",
+   "sha256": "9302c9556212d428510e9d9d1e3203e9036b52418c227a0f69a8c1008f912689",
    "load": "eager"
   },
   "pilot-ukpn.js": {
-   "sha256": "29b87409a761a8a20431b8bcceb7a51790452fe9a6830a640176a2816319a037",
+   "sha256": "ab769465f356238293bdf4d8216f935e0da9d3fa5ab71b89dcafa29152537233",
    "load": "eager"
   },
   "pilot-grid.js": {
-   "sha256": "e17cc0e4b2a2ada8a0ee53cb307be82ad8bf702fa15bd0eee30f9912d7e3e47f",
+   "sha256": "22ec66cb82890c3553ac6cdb1a2d57bd27c37b857c3aab68d97449786a6b7296",
    "load": "eager"
   },
   "pilot-graph.js": {
-   "sha256": "ca093605900217dc8c720b2a9108e8c7207373b94406aad9367c90d0ee027690",
+   "sha256": "cf8e9e522bcbb99c2382357ef4f2a68efc1a86324ad0e1206781c838d7b7b967",
    "load": "eager"
   },
   "pilot-lines3d.js": {
-   "sha256": "cbfcb79c1a780b3959091992a039529185d6a97590716ecff899986f2da0f377",
+   "sha256": "59aa402361ec02a0591af38328c787da2b22fae74990fb7afbd98fc02623fcd4",
    "load": "eager"
   },
   "pilot-repd.js": {
-   "sha256": "19f2165f938de693fcf0c2c51596b6548048ab477a22b56da53069ef2b58e2ad",
+   "sha256": "a704fd2534513a928b8bde991f38367ad75de9416cc008ce02d4853c687b3421",
    "load": "eager"
   },
   "pilot-vicinity.js": {
@@ -210,15 +219,15 @@
    "load": "eager"
   },
   "pilot-nav.js": {
-   "sha256": "52cfd37e00b6fc9ccc85a510db3db033df87dff28bc36df192a12ded050986ad",
+   "sha256": "f606a85c379099083f9b4b2eeeb34c101f044fb7a2e4db1493b96aa33272eed2",
    "load": "eager"
   },
   "pilot-lidar.js": {
-   "sha256": "ab9f7add3c9685c900636eda2994195f029ee0f0a03cc7f0a43a55204340fce6",
+   "sha256": "709cf40d6f639b05aecf1b8720d55def14f643202a35f0a37f7ada9d6e53c35e",
    "load": "eager"
   },
   "pilot-horizon.js": {
-   "sha256": "fe38aeff1e7c72a1723f3aed7dde00a1d0f291e41536f9c565b12d5d34670e3e",
+   "sha256": "4b4fd7feb28421138d02db965899b88e5bf46a9f7f6c1620029e0eb727496c33",
    "load": "eager"
   },
   "pilot-dark.js": {
@@ -226,23 +235,23 @@
    "load": "eager"
   },
   "pilot-darkfx.js": {
-   "sha256": "9fea5fd214bca03eef9b75c43ade181313bfaa69a731335f0786bf837284eb54",
+   "sha256": "92ea5f316526ce5a24d04f3bc46777b2d3812a0e6ededf14eb2713d6242bb182",
    "load": "eager"
   },
   "pilot-highway.js": {
-   "sha256": "cabae0d96e80a4018e1a260222deb39c34e26254b86f91315914fd539fe7e11a",
+   "sha256": "8922c6d8c6f4377c3aa84d96978ecdef658853ffc6e7ff0f8ade2df7b8ded866",
    "load": "eager"
   },
   "pilot-view.js": {
-   "sha256": "1f85a24e44ecc976ca7ceef4b955f32b279b537178a512177979f41b51d85c60",
+   "sha256": "23b64641ea9f92f4f4b24f1b9e750fb32a70c888fbffe6ae7bb7348c5b505fee",
    "load": "eager"
   },
   "pilot-ticker.js": {
-   "sha256": "fd293a34657b4bd5b1f040f98a14c0982a2971290dc89f132b14e8010bb29df1",
+   "sha256": "2fc09535ef3f84913e2251161833cfdf3a04e616ab100f9a2cd90c57871ebb4d",
    "load": "eager"
   },
   "pilot-subfind.js": {
-   "sha256": "d636e397fb8f2079a56f79791b90268ce3b350ce1a693118a0cdba86849db513",
+   "sha256": "c3686358b6321f25b8aab91271b7f96cfb1c816943df314998123a801023f0ae",
    "load": "eager"
   },
   "pilot-stick.js": {
@@ -250,40 +259,56 @@
    "load": "eager"
   },
   "pilot-opening.js": {
-   "sha256": "288a783953fc16e9a3e0f3d26f3b65c1dffc8fd5e5e62edd6826a8737654bbef",
+   "sha256": "a12f54984926ddd688b7242269aa9931a166b7a706b2d4c0739215512ed682a9",
    "load": "eager"
   },
   "pilot-zoomout.js": {
-   "sha256": "faa4da2f8823021bb6689e2111487a9befb541372c8b44ac7d95812078a4c189",
+   "sha256": "e8e0a39fce87024e0af94f6a0091bfdf8385a377ae993b3fbcd193cb02b9c87a",
    "load": "eager"
   },
   "pilot-inspect.js": {
-   "sha256": "256e3485e994cace8a6f92ef091b66af9665f52679a0cd663e41d24a1a19742d",
+   "sha256": "f588e4f5d2d5def06440cfc925148ecdd274b9ae4639ce50e52eb6f7bff0a4e9",
    "load": "eager"
   },
   "pilot-hyperjump.js": {
-   "sha256": "80c8754e832a59e748d997688724054c3e97d1e89659c8969ca078ff206590c9",
+   "sha256": "9130a6993a9708e262ed590e6a93fcc00b7ec084af70500d2ef241dbbcbc84bc",
    "load": "eager"
   },
   "pilot-arrival.js": {
-   "sha256": "904c5e116b5ac928775400779a702e4756c2dba0a182894a256f250acf044849",
+   "sha256": "4aef17a05478c248f6e64ef30e296526ede7e06b984d4dddc47bf7f024dc9957",
    "load": "eager"
   },
   "pilot-back.js": {
-   "sha256": "b8fbc132f067d64e1f6343793c7bbf8a02dc101208ea9d01dd89c76ce3c9ba6c",
+   "sha256": "6576f0497022a74dd73361c91ab207d7ec42e450a247b8682142dbf141f8263a",
    "load": "eager"
   },
   "pilot-compass.js": {
    "sha256": "e158c24da608032ce2ca77756ac364b2b8921cdd8ec1ef7e91e66b09c83d7505",
    "load": "eager"
   },
+  "pilot-fuse.js": {
+   "sha256": "ceef10bad7bf232b200dfeab85b9f54654285fb11f241b59875ec67b001a898c",
+   "load": "eager"
+  },
   "pilot-offline.js": {
-   "sha256": "76323ec95ab6f72d86f5bb0d109975cb05e948ab22bb98e0ee2083d0c19a3afa",
+   "sha256": "73c237fb09998b40ed13584e9ef8f9d4264d845376fb0b6e88ea8989232d013f",
    "load": "eager"
   },
   "pilot-stamp.js": {
-   "sha256": "b59df7b14735466405d994a87690d5756987930d4a79213b698c456c18bbe2e8",
+   "sha256": "783c71bbcd136b05f007531c885f54a6b4c4a0f249f58e02752c0f3d4f80f3e6",
    "load": "eager"
+  },
+  "pilot-pylons.js": {
+   "sha256": "4f654cb0a03f7a5c61c8ae2e2bd725bac471193ea41bd77070a0914d14eee9c1",
+   "load": "on-demand"
+  },
+  "pilot-ground.js": {
+   "sha256": "7ea2fa919a9b43875d46deec19312b59679bc58dfbce346e3cae72fdfeda9da6",
+   "load": "on-demand"
+  },
+  "pilot-walkhere.js": {
+   "sha256": "94baa96c8c3fcedf1e87e5377702f5ce5e120ef95b28692d6da2a32e3f5828cb",
+   "load": "on-demand"
   }
  },
  "checks": {
@@ -304,6 +329,29 @@
     "source": "GitHub Actions run 47724064287, job 146324554534 (preview-check, on the deployed site), log line \"drone_preview: 202612070045-05bac4e webkit: pass\" at 2026-12-07T01:01:32Z. The job's own record (artifact drone-view-check, check-202612070045-05bac4e.json) cannot be downloaded through this sandbox's proxy, so this entry is copied from the log by IG6.",
     "url": "https://code.globalgrid2050.com/explore-code/pilot-202612070045-05bac4e/index.html",
     "utc": "2026-12-07T01:01:32Z",
+    "viewport": "390x844 touch"
+   }
+  },
+  "202612070246-a6ce9a7": {
+   "chromium_mobile": {
+    "engine": "chromium",
+    "errors": [],
+    "result": "pass",
+    "seal": "ok",
+    "shell": "863dadc67001c95d",
+    "url": "https://code.globalgrid2050.com/explore-code/pilot-202612070246-a6ce9a7/index.html",
+    "utc": "2026-12-07T03:01:03Z",
+    "viewport": "390x844 touch"
+   },
+   "manifest_sha256": "830407ed90646400bdbce620c7513b3a55b4f0c69dcc470c5753a2f3c2de0695",
+   "webkit": {
+    "engine": "webkit",
+    "errors": [],
+    "result": "pass",
+    "seal": "ok",
+    "shell": "863dadc67001c95d",
+    "url": "https://code.globalgrid2050.com/explore-code/pilot-202612070246-a6ce9a7/index.html",
+    "utc": "2026-12-07T03:01:07Z",
     "viewport": "390x844 touch"
    }
   }
