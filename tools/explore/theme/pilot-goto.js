@@ -284,8 +284,12 @@
     form.addEventListener('submit', function (e) { e.preventDefault(); run(q.value); });
     mapb.addEventListener('click', function () { if (P.closePanel) P.closePanel(); openOverview(); });   // the picker takes the screen: the sheet steps aside
     here.addEventListener('click', function () {
-      var c = P.camLL(), gr = refOf(c.lat, c.lon, 10);
-      st.textContent = 'You are at ' + fmtLL(c.lat, c.lon) + (gr ? ' · ' + gr : '') + ' · ' + (P.fmtHeight ? P.fmtHeight(c.agl) : Math.round(c.agl) + ' m') + ' above ground.';   // B04: km once high (R3 item 4)
+      var c = P.camLL(), gr = refOf(c.lat, c.lon, 10), fh = function (m) { return P.fmtHeight ? P.fmtHeight(m) : Math.round(m) + ' m'; };   // B04: km once high (R3 item 4)
+      // the ground is unknown where the terrain has no height here: then camLL's agl is built on a guess (0 or the last tile),
+      // so say the height above sea level and that the ground is unknown, as the core's readout does (TF20; unknown is never zero)
+      var gk = typeof P.groundKnown !== 'function' || P.groundKnown(c.lat, c.lon);
+      st.textContent = 'You are at ' + fmtLL(c.lat, c.lon) + (gr ? ' · ' + gr : '') + ' · ' +
+        (gk ? fh(c.agl) + ' above ground.' : 'about ' + fh(c.alt) + ' above sea level; ground height unknown (terrain not loaded here).');
     });
     renderRecent();
   }
