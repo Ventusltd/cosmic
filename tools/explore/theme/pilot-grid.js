@@ -454,8 +454,9 @@
   function flyBtn(lat, lon, label, c, extra, text) {   // text: 'Fly there' for a named place in a list; the card's own button says Fly here
     return '<button type="button" class="p-grid-btn" data-p-grid-fly="' + lat.toFixed(6) + ',' + lon.toFixed(6) + ',' + c + (extra || '') + '" data-p-grid-label="' + esc(label) + '">' + (text || 'Fly here') + '</button>';
   }
-  // the same words as the whole-country card (pilot-zoomout.js): the card seen at every lower height says it too (TF20)
-  function srcLine(kind) { return '<p class="p-grid-src">Source: GridAtlas atlas-v9 ' + esc(K[kind].file) + ' · Data © ' + OSM_LINK + ' (ODbL). Illustrative public-data model; not live.</p>'; }
+  // the owner's two honesty labels, "illustrative public data, not live" and "not a connection study", on the card seen at
+  // every height below the whole country (the whole-country card, pilot-zoomout.js, says the first) (TF20)
+  function srcLine(kind) { return '<p class="p-grid-src">Source: GridAtlas atlas-v9 ' + esc(K[kind].file) + ' · Data © ' + OSM_LINK + ' (ODbL). Illustrative public-data model; not live; not a connection study.</p>'; }
   function subCard(i) {
     var S = SB, c = S.cls[i], u = S.unk[i];
     P.emit('grid:select', { name: S.name[i], kv: u ? null : c, lat: S.lat[i], lon: S.lon[i] });
