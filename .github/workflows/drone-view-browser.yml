@@ -20,7 +20,7 @@
 # browser suites (test_grid_engine*, test_engine*, test_pilot_pylons.py) are found by the plan like every other suite
 # and wake this workflow when they change. Walk: Grid Explorer's walk mode lives in Ventusltd/globalgrid2050
 # (energy-transition-simulator/<dated build>), whose pushes cannot wake a workflow here; the walk job runs it beside
-# every push and pull request run here, and on demand (no schedule: CVAA self-terminating-loops) (Run workflow: what = walk,
+# every push and pull request run here, and on demand (no timer trigger, per CVAA self-terminating-loops) (Run workflow: what = walk,
 # drone or both; walk_build = latest or a dated build):
 # one phone journey per engine at 390x844 (load, ground drawn, Walk, thumbstick, arrow key, stop, first-person eye
 # height where that module is wired, back to Map, no page errors), with real network, pictures uploaded.
