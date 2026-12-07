@@ -196,4 +196,4 @@ t.ok(`at the governor's lowest step (q3) the frame's strokes stay <= ${STROKES_M
 });
 t.ok('the pages reported no problems', () => assert.deepEqual(probs, []));
 for (const r of poses) t.note(`${pp(r)}: tier ${r.lod}, ${r.segs} segments stroked at q${r.q1} (pylons ${r.pylonsSegs}), ${r.q3.segs} at q3, granted ${r.pr.length ? r.pr[r.pr.length - 1].given + '/' + r.pr[r.pr.length - 1].seg : '-'} tower ${r.pr.length ? r.pr[r.pr.length - 1].tower + '/' + r.pr[r.pr.length - 1].towerSeg : '-'}, heap ${r.heap != null ? MB(r.heap) : '-'}`);
-await t.done();
+try { await t.done(); } finally { fs.rmSync(LP, { recursive: true, force: true }); }   // the pinned files read for this run
