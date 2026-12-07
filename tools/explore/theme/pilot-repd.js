@@ -88,16 +88,24 @@
   }
 
   // ---- S04 pack into typed arrays + cell index
+  // D5 (RELAY-2032, owner rule "unknown, never zero"): the registry gives 0.0 MW for projects whose capacity is blank in
+  // the register's own file, so 0 (and anything not a positive number) is NOT STATED, the same as a missing value.
+  // MWPURE-BEGIN (pure, no closure state; test_pilot_repd_mw.py runs these in node)
+  function mwOf(v) { var m = (v == null || v === '') ? NaN : +v; return isFinite(m) && m > 0 ? m : NaN; }
+  function radiusOf(m) { return Math.max(3.5, Math.min(13, 3 + (m === m ? Math.sqrt(m) * 0.9 : 0))); }   // not stated: the smallest pin
+  function byMWDesc(a, b) { var x = a === a, y = b === b; return x && y ? b - a : x ? -1 : y ? 1 : 0; }    // not stated: after every stated one
+  // MWPURE-END
+  var NOMW = 0;   // projects whose capacity is not stated (counted at pack, said in the panel)
   function okUK(la, lo) { return isFinite(la) && isFinite(lo) && la > 49.0 && la < 61.5 && lo > -9.0 && lo < 2.5; }
   function pack(reg) {
-    REG = reg; var R = reg.records; recs = []; byRef = {}; cells = {}; skipped = 0;
+    REG = reg; var R = reg.records; recs = []; byRef = {}; cells = {}; skipped = 0; NOMW = 0;
     var n = R.length; LAT = new Float64Array(n); LON = new Float64Array(n); MW = new Float32Array(n); TC = new Uint8Array(n); SC = new Uint8Array(n);
     for (var k = 0; k < n; k++) {
       var r = R[k], la = +r.latitude, lo = +r.longitude;
       if (r.latitude == null || r.longitude == null || !okUK(la, lo)) { skipped++; continue; }
       var i = recs.length; recs.push(r);
       LAT[i] = la; LON[i] = lo;
-      MW[i] = (r.capacity_mw == null || r.capacity_mw === '' || !isFinite(+r.capacity_mw)) ? NaN : +r.capacity_mw;
+      MW[i] = mwOf(r.capacity_mw); if (MW[i] !== MW[i]) NOMW++;
       var t = TKEYS.indexOf(r.technology); TC[i] = t < 0 ? TKEYS.indexOf('other') : t;
       var s = SKEYS.indexOf(r.status); SC[i] = s < 0 ? 255 : s;
       byRef[String(r.repd_ref)] = i;
@@ -133,13 +141,15 @@
   var CAP = 1500;
 
   // ---- S06 draw
-  function radius(i) { var m = MW[i]; return Math.max(3.5, Math.min(13, 3 + (m === m ? Math.sqrt(m) * 0.9 : 0))); }
+  function radius(i) { return radiusOf(MW[i]); }
   function draw(g, v) {
     drawn = [];
     if (state !== 'ready' || !v.bbox) return;
     var b = v.bbox, cand = inBox(b.s, b.w, b.n, b.e), minMW = lodMinMW(v.lod || 0), list = [];
-    for (var k = 0; k < cand.length; k++) { var i = cand[k]; if (!passes(i)) continue; if (minMW && !(MW[i] >= minMW)) continue; list.push(i); }
-    if (list.length > CAP) { list.sort(function (a, c) { return (MW[c] || 0) - (MW[a] || 0); }); list.length = CAP; }
+    // from height only sites of a minimum STATED size are drawn; a capacity not stated is unknown, not small, so it stays
+    // drawn (R3's rule in train 5; owner: unknown is never zero, and never hidden as small) (TF20 on train 4c)
+    for (var k = 0; k < cand.length; k++) { var i = cand[k]; if (!passes(i)) continue; if (minMW && MW[i] === MW[i] && !(MW[i] >= minMW)) continue; list.push(i); }
+    if (list.length > CAP) { list.sort(function (a, c) { return byMWDesc(MW[a], MW[c]); }); list.length = CAP; }   // largest first; not stated last
     g.save();
     g.lineWidth = 1.5;
     for (k = 0; k < list.length; k++) {
@@ -343,7 +353,7 @@
     els.tRes = el('button', 'p-repd-chip', 'Search results', { type: 'button' }); els.tNear = el('button', 'p-repd-chip', 'Nearest to me', { type: 'button' });
     tabs.appendChild(els.tRes); tabs.appendChild(els.tNear);
     els.list = el('ol', 'p-repd-list', null, { 'aria-label': 'REPD sites' });
-    var legend = el('p', 'p-repd-small', 'Filled dot: operational. Dashed ring: under construction. Ring: consented. Thin ring: application submitted. Colour: technology; size: capacity.');
+    var legend = el('p', 'p-repd-small', 'Filled dot: operational. Dashed ring: under construction. Ring: consented. Thin ring: application submitted. Colour: technology; size: capacity (smallest when not stated).');
     els.credit = el('p', 'p-repd-small');
     [tog, els.state, els.retry, els.q, els.tchips, els.schips, tabs, els.list, legend, el('p', 'p-repd-small', TRUTH), els.credit].forEach(function (x) { w.appendChild(x); });
     body.appendChild(w);
@@ -365,7 +375,8 @@
     ui.state = function () {
       var t = state === 'idle' ? 'Not loaded yet. The register (about 1.7 MB) loads when you switch the layer on or search.'
         : state === 'loading' ? 'Loading the REPD register from GridAtlas…'
-        : state === 'ready' ? N.toLocaleString() + ' REPD sites ready' + (skipped ? ' (' + skipped + ' without usable coordinates left out)' : '') + '.'
+        : state === 'ready' ? N.toLocaleString() + ' REPD sites ready' + (skipped ? ' (' + skipped + ' without usable coordinates left out)' : '') + '.' +
+          (NOMW ? ' ' + NOMW.toLocaleString() + ' with capacity not stated: smallest pins, left out of any capacity order.' : '')
         : err;
       els.state.textContent = t; els.retry.hidden = state !== 'failed' || !!P.offline;
       els.credit.textContent = layer.credit || CREDIT0;
@@ -426,7 +437,7 @@
   var layer = { id: 'repd', title: 'REPD sites', order: 50, visible: false, credit: CREDIT0, draw: draw, pick: pick };
   layer = P.addLayer(layer) || layer;
   layer._api = { src: function () { return SRC; }, safeSrc: safeSrc, load: load, pack: pack, inBox: inBox, search: search, nearest: nearest, brief: brief,
-    cardOf: cardOf, byRef: function (r) { return byRef[String(r)]; }, rec: function (i) { return recs[i]; }, count: function () { return N; }, skipped: function () { return skipped; },
+    cardOf: cardOf, byRef: function (r) { return byRef[String(r)]; }, rec: function (i) { return recs[i]; }, count: function () { return N; }, skipped: function () { return skipped; }, notStated: function () { return NOMW; },
     state: function () { return state; }, setFilter: setFilter, passes: passes, lodMinMW: lodMinMW, TECH: TECH, STATUS: STATUS, show: show, nextFrom: nextFrom };
 
   // ---- S10 card actions (delegated: the card html is inserted by core)
