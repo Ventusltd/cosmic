@@ -1,0 +1,488 @@
+# Drone View browser suites on GitHub's runners (lane IG5; ChatGPT review 2, item 4; owner addendum 34).
+#
+# What it does. On every push and pull request that touches Drone View (tools/explore/theme/pilot*, its browser tests,
+# the page builder or this file), it runs Drone View's Playwright suites twice on the same commit: mobile Chromium
+# (phone-sized cases, 390x844 with touch where a test names no size) and WebKit (the iPhone engine, the same cases).
+# The suites are split into shards that run in parallel; each suite runs on its own and its failed tests are run once
+# more alone. A test that fails and then passes alone is reported FLAKY, by name, never as passed: the suites have
+# many fixed waits (wait_for_timeout, time.sleep), counted per suite in the summary. Logs, junit files and a
+# screenshot of every open page at a failure are uploaded; the run's summary lists passed / FLAKY / FAILED by suite.
+#
+# What it does not do. It never blocks or slows the Pages deploy (explore-code.yml) and needs no secrets. A red shard
+# means a suite failed twice in that engine; the deploy goes on regardless. The build machine's browser slot
+# (brun.sh, conftest.py) is not involved: here every job has its own browser, and conftest.py does nothing on CI.
+#
+# The tests are not changed for WebKit: a small pytest plugin (dv.py, written by the plan job and handed to the
+# other jobs as an artifact) puts WebKit behind p.chromium and drops Chromium-only launch options. A test that uses a
+# Chromium-only API (a CDP session) fails in WebKit; the summary marks it "Chromium-only API seen".
+#
+# The way back: delete this file (git rm .github/workflows/drone-view-browser.yml). Nothing else depends on it.
+
+name: drone-view-browser
+
+on:
+  push:
+    paths:
+      - 'tools/explore/theme/pilot*'
+      - 'tools/explore/theme/test_pilot_*'
+      - 'tools/explore/theme/test_gridnav_parity.py'
+      - 'tools/explore/theme/test_highway_rules.py'
+      - 'tools/explore/theme/gridnav-*'
+      - 'tools/explore/theme/inject.py'
+      - 'tools/explore/theme/conftest.py'
+      - '.github/workflows/drone-view-browser.yml'
+  pull_request:
+    paths:
+      - 'tools/explore/theme/pilot*'
+      - 'tools/explore/theme/test_pilot_*'
+      - 'tools/explore/theme/test_gridnav_parity.py'
+      - 'tools/explore/theme/test_highway_rules.py'
+      - 'tools/explore/theme/gridnav-*'
+      - 'tools/explore/theme/inject.py'
+      - 'tools/explore/theme/conftest.py'
+      - '.github/workflows/drone-view-browser.yml'
+  workflow_dispatch:
+    inputs:
+      shards:
+        description: 'Parallel jobs per engine'
+        default: '6'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: drone-view-browser-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PW_VERSION: '1.63.0'              # the build machine's Playwright, so a red here and a red there mean the same thing
+  DV_SUITE_TIMEOUT: '900'           # seconds per suite; a timeout is a failure, not a retry (RULES.md)
+  DV_EXCLUDE: ''                    # suites left out, space-separated, each with its reason in the commit that adds it
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      shards: ${{ steps.plan.outputs.shards }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Write the runner (dv.py)
+        run: |
+          mkdir -p "$RUNNER_TEMP/dv"
+          cat > "$RUNNER_TEMP/dv/dv.py" <<'PY'
+          """Drone View browser suites on GitHub's runners (lane IG5). One file, three commands and a pytest plugin.
+
+            python dv.py plan    THEME_DIR SHARDS     -> JSON list of shards [{"n": 1, "suites": "test_a.py test_b.py"}, ...]
+            python dv.py run     THEME_DIR OUT_DIR SUITE...   (runs each suite on its own, re-runs only the failed tests once)
+            python dv.py summary RESULTS_DIR          -> Markdown table: suite by engine, passed / FLAKY / FAILED
+            pytest -p dv ...                          (plugin: DV_ENGINE=webkit puts WebKit behind p.chromium; DV_MOBILE=1 keeps
+                                                       the phone-sized cases, 390x844 with touch for contexts that name no size,
+                                                       and leaves out cases parametrised wider than 900 px; a screenshot of every
+                                                       open page when a test fails)
+
+          A suite whose tests fail and then pass when only those tests are run again is reported FLAKY, by name, test by test;
+          it is never folded into "passed". The fixed waits (wait_for_timeout, time.sleep) in each suite are counted and shown
+          beside it, because those are where timing-dependent failures live.
+          """
+          import json
+          import os
+          import re
+          import subprocess
+          import sys
+          import time
+          import xml.etree.ElementTree as ET
+          from pathlib import Path
+
+          # Seconds per suite measured on the build machine (RULES.md, locks/browser-runs.tsv); unknown suites count 45.
+          # Used only to balance the shards; a wrong number makes a shard slower, never wrong.
+          TIMES = {'test_highway_rules.py': 250, 'test_pilot_declutter.py': 165, 'test_pilot_stick.py': 150,
+                   'test_pilot_hyperjump.py': 55, 'test_pilot_zoomout.py': 50, 'test_pilot_hwy_perf.py': 60,
+                   'test_pilot_sheet.py': 40, 'test_pilot_flyhere.py': 36, 'test_pilot_arrival.py': 28,
+                   'test_gridnav_parity.py': 25, 'test_pilot_lines3d.py': 20, 'test_pilot_offline.py': 16,
+                   'test_pilot_horizon.py': 12, 'test_pilot_compass.py': 11, 'test_pilot_darkfx.py': 90,
+                   'test_pilot_dark.py': 70, 'test_pilot_inspect.py': 90, 'test_pilot_v2_guard.py': 80}
+          WAITS = re.compile(r'wait_for_timeout\(|time\.sleep\(')
+          ENGINE_LIMIT = re.compile(r'CDP session is only available in Chromium|new_cdp_session|Unknown command', re.I)
+          SUITE_TIMEOUT = int(os.environ.get('DV_SUITE_TIMEOUT', '900'))
+
+
+          def browser_suites(theme):
+              theme = Path(theme)
+              names = sorted({p.name for p in theme.glob('test_pilot_*.py')} | {'test_gridnav_parity.py', 'test_highway_rules.py'})
+              skip = set(os.environ.get('DV_EXCLUDE', '').split())
+              out = []
+              for n in names:
+                  p = theme / n
+                  if n in skip or not p.is_file():
+                      continue
+                  if re.search(r'sync_playwright\(\)', p.read_text(encoding='utf-8', errors='replace')):
+                      out.append(n)
+              return out
+
+
+          def plan(theme, shards):
+              suites = browser_suites(theme)
+              shards = max(1, min(int(shards), len(suites) or 1))
+              bins = [[0, []] for _ in range(shards)]
+              for s in sorted(suites, key=lambda s: (-TIMES.get(s, 45), s)):
+                  b = min(bins, key=lambda b: b[0])
+                  b[0] += TIMES.get(s, 45) + 5
+                  b[1].append(s)
+              return [{'n': i + 1, 'suites': ' '.join(sorted(b[1])), 'est_s': b[0]} for i, b in enumerate(bins) if b[1]]
+
+
+          def _junit(path):
+              """(counts, failed test ids) from a junit xml; empty when pytest wrote none."""
+              c = {'tests': 0, 'failures': 0, 'errors': 0, 'skipped': 0}
+              failed = []
+              try:
+                  root = ET.parse(path).getroot()
+              except (OSError, ET.ParseError):
+                  return c, failed
+              for tc in root.iter('testcase'):
+                  c['tests'] += 1
+                  tid = '%s::%s' % (tc.get('classname', '').rsplit('.', 1)[-1], tc.get('name', ''))
+                  if tc.find('failure') is not None:
+                      c['failures'] += 1; failed.append(tid)
+                  elif tc.find('error') is not None:
+                      c['errors'] += 1; failed.append(tid)
+                  elif tc.find('skipped') is not None:
+                      c['skipped'] += 1
+              return c, failed
+
+
+          def _pytest(theme, out, suite, tag, extra):
+              log = out / 'logs' / ('%s%s.log' % (suite, tag))
+              xml = out / 'junit' / ('%s%s.xml' % (suite, tag))
+              env = dict(os.environ, DV_SHOTS=str(out / 'shots' / suite), DV_DESELECT_LOG=str(out / 'deselected' / (suite + '.txt')))
+              for k in ('PILOT_SHOTS', 'HWY_SHOTS', 'DARK_SHOTS', 'QA_SHOTS', 'QA_OUT'):
+                  env[k] = str(out / 'shots' / suite / k.lower())
+              cmd = [sys.executable, '-m', 'pytest', '-q', '-p', 'dv', '-rfEs', '-o', 'cache_dir=%s' % (out / 'cache' / suite),
+                     '--junitxml', str(xml), str(Path(theme) / suite)] + extra
+              t0 = time.time()
+              with open(log, 'w') as f:
+                  f.write('$ %s\n' % ' '.join(cmd)); f.flush()
+                  try:
+                      rc = subprocess.run(cmd, stdout=f, stderr=subprocess.STDOUT, env=env, timeout=SUITE_TIMEOUT).returncode
+                  except subprocess.TimeoutExpired:
+                      rc = 124
+                      f.write('\nIG5: timed out after %d s (a failure, not a retry)\n' % SUITE_TIMEOUT)
+              return rc, round(time.time() - t0, 1), log, xml
+
+
+          def run(theme, out, suites):
+              out = Path(out)
+              for d in ('logs', 'junit', 'shots', 'results', 'deselected', 'cache'):
+                  (out / d).mkdir(parents=True, exist_ok=True)
+              engine = os.environ.get('DV_LEG', os.environ.get('DV_ENGINE', 'chromium'))
+              bad = 0
+              for suite in suites:
+                  src = (Path(theme) / suite).read_text(encoding='utf-8', errors='replace')
+                  rc, secs, log, xml = _pytest(theme, out, suite, '', [])
+                  counts, failed = _junit(xml)
+                  rerun_failed, flaky, rerun_secs = [], [], 0
+                  if rc == 0:
+                      status = 'passed'
+                  elif rc == 5:
+                      status = 'none'               # nothing ran here (every case left out or skipped at collection)
+                  elif rc == 124:
+                      status = 'timeout'
+                  elif rc == 1 and failed:
+                      rc2, rerun_secs, log2, xml2 = _pytest(theme, out, suite, '.rerun', ['--lf'])
+                      _, rerun_failed = _junit(xml2)
+                      if rc2 == 0:
+                          rerun_failed = []
+                      flaky = [t for t in failed if t not in rerun_failed]
+                      status = 'flaky' if rc2 == 0 else 'failed'
+                  else:
+                      status = 'error'              # collection error, usage error or internal error (exit %d)
+                  logtxt = log.read_text(errors='replace')
+                  res = {'suite': suite, 'leg': engine, 'status': status, 'exit': rc, 'seconds': secs, 'rerun_seconds': rerun_secs,
+                         'counts': counts, 'failed_first': failed, 'failed': rerun_failed if status == 'failed' else ([] if status == 'flaky' else failed),
+                         'flaky': flaky, 'fixed_waits': len(WAITS.findall(src)),
+                         'deselected': len((out / 'deselected' / (suite + '.txt')).read_text().split('\n')) - 1
+                         if (out / 'deselected' / (suite + '.txt')).is_file() else 0,
+                         'engine_limit': bool(ENGINE_LIMIT.search(logtxt)) and engine != 'chromium-mobile',
+                         'last_line': (logtxt.strip().splitlines() or [''])[-1][:200]}
+                  (out / 'results' / (suite + '.json')).write_text(json.dumps(res, indent=1))
+                  print('IG5-DV %s %s %s tests=%d failed=%d skipped=%d deselected=%d flaky=%d waits=%d s=%.0f | %s' % (
+                      engine, suite, status.upper(), counts['tests'], counts['failures'] + counts['errors'], counts['skipped'],
+                      res['deselected'], len(flaky), res['fixed_waits'], secs + rerun_secs, res['last_line']), flush=True)
+                  if status in ('failed', 'timeout', 'error'):
+                      bad += 1
+                      print('::error title=%s on %s::%s %s (%s)' % (suite, engine, suite, status, ', '.join(res['failed'][:5]) or res['last_line']))
+                  elif status == 'flaky':
+                      print('::warning title=%s flaky on %s::failed then passed when re-run alone: %s (fixed waits in suite: %d)' % (
+                          suite, engine, ', '.join(flaky[:5]), res['fixed_waits']))
+              return 1 if bad else 0
+
+
+          def summary(results):
+              rows, legs = {}, set()
+              for p in sorted(Path(results).rglob('results/*.json')):
+                  r = json.loads(p.read_text())
+                  rows.setdefault(r['suite'], {})[r['leg']] = r
+                  legs.add(r['leg'])
+              legs = sorted(legs)
+              word = {'passed': 'passed', 'flaky': 'FLAKY', 'failed': 'FAILED', 'timeout': 'TIMEOUT', 'error': 'ERROR', 'none': 'nothing ran'}
+              L = ['## Drone View browser suites (IG5)', '',
+                   'Same commit, one job per shard; each suite run on its own, failed tests re-run once alone. '
+                   '**FLAKY** = failed, then passed alone (named below, never counted as passed). '
+                   'Both legs run phone-sized cases only: 390x844 with touch where a test names no size; cases parametrised wider than 900 px are left out (counted per suite in the logs).', '',
+                   '| Suite | fixed waits | ' + ' | '.join(legs) + ' |', '|---|---|' + '---|' * len(legs)]
+              tally = {l: {} for l in legs}
+              for s in sorted(rows):
+                  cells = []
+                  waits = max(r['fixed_waits'] for r in rows[s].values())
+                  for l in legs:
+                      r = rows[s].get(l)
+                      if not r:
+                          cells.append('-'); continue
+                      tally[l][r['status']] = tally[l].get(r['status'], 0) + 1
+                      c = r['counts']
+                      cell = '%s %d/%d' % (word.get(r['status'], r['status']), c['tests'] - c['failures'] - c['errors'] - c['skipped'], c['tests'])
+                      if c['skipped']:
+                          cell += ', %d skipped' % c['skipped']
+                      if r.get('engine_limit'):
+                          cell += ' (Chromium-only API seen)'
+                      cells.append(cell)
+                  L.append('| %s | %d | %s |' % (s, waits, ' | '.join(cells)))
+              L.append('')
+              for l in legs:
+                  L.append('**%s**: %s' % (l, ', '.join('%d %s' % (n, k) for k, n in sorted(tally[l].items()))))
+              L.append('')
+              for kind, key in (('Failed tests', 'failed'), ('Flaky tests (failed, then passed alone)', 'flaky')):
+                  items = ['- %s, %s: `%s`' % (l, s, t) for s in sorted(rows) for l in legs if rows[s].get(l) for t in rows[s][l][key]]
+                  if items:
+                      L += ['### ' + kind, ''] + items[:200] + ['']
+              print('IG5-DV SUMMARY ' + '; '.join('%s: %s' % (l, ', '.join('%d %s' % (n, k) for k, n in sorted(tally[l].items()))) for l in legs),
+                    file=sys.stderr)
+              return '\n'.join(L) + '\n'
+
+
+          # ---------------------------------------------------------------- pytest plugin (loaded with -p dv)
+          _launched = []
+          _CHROMIUM_ONLY = ('executable_path', 'channel', 'args', 'ignore_default_args', 'chromium_sandbox')
+
+
+          def pytest_configure(config):
+              try:
+                  from playwright.sync_api import _generated as g
+              except Exception:
+                  return
+              if getattr(g, '_dv_patched', False):
+                  return
+              g._dv_patched = True
+              if os.environ.get('DV_ENGINE') == 'webkit':
+                  g.Playwright.chromium = property(lambda self: self.webkit)
+              launch0 = g.BrowserType.launch
+
+              def launch(self, *a, **kw):
+                  if self.name != 'chromium':
+                      for k in _CHROMIUM_ONLY:
+                          kw.pop(k, None)
+                  b = launch0(self, *a, **kw)
+                  _launched.append(b)
+                  return b
+              g.BrowserType.launch = launch
+              if os.environ.get('DV_MOBILE') == '1':
+                  for name in ('new_context', 'new_page'):
+                      def wrap(inner):
+                          def call(self, *a, **kw):
+                              if 'viewport' not in kw and not kw.get('no_viewport'):
+                                  kw['viewport'] = {'width': 390, 'height': 844}
+                                  kw.setdefault('has_touch', True)
+                                  kw.setdefault('is_mobile', True)
+                              return inner(self, *a, **kw)
+                          return call
+                      setattr(g.Browser, name, wrap(getattr(g.Browser, name)))
+
+
+          def _width(item):
+              cs = getattr(item, 'callspec', None)
+              if not cs:
+                  return None
+              for k in ('w', 'width', 'W'):
+                  v = cs.params.get(k)
+                  if isinstance(v, (int, float)):
+                      return v
+              for k in ('size', 'vp', 'viewport'):
+                  v = cs.params.get(k)
+                  if isinstance(v, (tuple, list)) and v and isinstance(v[0], (int, float)):
+                      return v[0]
+                  if isinstance(v, str) and re.match(r'^\d+x\d+$', v):
+                      return int(v.split('x')[0])
+              return None
+
+
+          def pytest_collection_modifyitems(config, items):
+              if os.environ.get('DV_MOBILE') != '1':
+                  return
+              keep, drop = [], []
+              for it in items:
+                  w = _width(it)
+                  (drop if w is not None and w >= 900 else keep).append(it)
+              if drop:
+                  config.hook.pytest_deselected(items=drop)
+                  items[:] = keep
+                  log = os.environ.get('DV_DESELECT_LOG')
+                  if log:
+                      Path(log).parent.mkdir(parents=True, exist_ok=True)
+                      with open(log, 'a') as f:
+                          f.writelines(it.nodeid + '\n' for it in drop)
+
+
+          def _shoot(nodeid):
+              d = os.environ.get('DV_SHOTS')
+              if not d:
+                  return
+              safe = re.sub(r'[^A-Za-z0-9_.-]+', '_', nodeid.split('::', 1)[-1])[:120]
+              n = 0
+              for b in list(_launched):
+                  try:
+                      if not b.is_connected():
+                          continue
+                      for ctx in b.contexts:
+                          for pg in ctx.pages:
+                              n += 1
+                              Path(d).mkdir(parents=True, exist_ok=True)
+                              pg.screenshot(path=str(Path(d) / ('FAIL-%s-%d.png' % (safe, n))), timeout=5000)
+                  except Exception:
+                      pass
+
+
+          try:
+              import pytest
+
+              @pytest.hookimpl(hookwrapper=True)
+              def pytest_runtest_makereport(item, call):
+                  outcome = yield
+                  rep = outcome.get_result()
+                  if rep.when == 'call' and rep.failed:
+                      _shoot(item.nodeid)
+          except ImportError:
+              pass
+
+
+          if __name__ == '__main__':
+              cmd, args = sys.argv[1], sys.argv[2:]
+              if cmd == 'plan':
+                  print(json.dumps(plan(args[0], args[1])))
+              elif cmd == 'run':
+                  sys.exit(run(args[0], args[1], args[2:]))
+              elif cmd == 'summary':
+                  sys.stdout.write(summary(args[0]))
+              else:
+                  sys.exit('usage: dv.py plan|run|summary ...')
+          PY
+          python -m py_compile "$RUNNER_TEMP/dv/dv.py"
+      - name: Shards (browser suites present in this commit, balanced by measured time)
+        id: plan
+        run: |
+          S=$(python "$RUNNER_TEMP/dv/dv.py" plan tools/explore/theme "${{ inputs.shards || '6' }}")
+          echo "$S" | python -m json.tool
+          echo "shards=$S" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dv-tool
+          path: ${{ runner.temp }}/dv/dv.py
+          retention-days: 1
+
+  browser:
+    needs: plan
+    if: needs.plan.outputs.shards != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        leg:
+          - { name: chromium-mobile, browser: chromium, engine: chromium }
+          - { name: webkit, browser: webkit, engine: webkit }
+        shard: ${{ fromJSON(needs.plan.outputs.shards) }}
+    name: ${{ matrix.leg.name }} ${{ matrix.shard.n }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: GridAtlas (the atlas folder; served to the suites that compare against it)
+        continue-on-error: true
+        uses: actions/checkout@v4
+        with:
+          repository: Ventusltd/gridatlas
+          path: gridatlas
+          sparse-checkout: atlas
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Playwright browsers cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: pw-${{ runner.os }}-${{ env.PW_VERSION }}-${{ matrix.leg.browser }}
+
+      - run: pip install pytest playwright==${{ env.PW_VERSION }} && python -m playwright install --with-deps ${{ matrix.leg.browser }}
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: dv-tool
+          path: ${{ runner.temp }}/dv
+
+      - name: Suites (${{ matrix.shard.suites }})
+        env:
+          PYTHONPATH: ${{ runner.temp }}/dv
+          DV_ENGINE: ${{ matrix.leg.engine }}
+          DV_LEG: ${{ matrix.leg.name }}
+          DV_MOBILE: '1'
+          PILOT_THEME: ${{ github.workspace }}/tools/explore/theme
+          HWY_THEME: ${{ github.workspace }}/tools/explore/theme
+          HWY_PILOT_THEME: ${{ github.workspace }}/tools/explore/theme
+          GRIDATLAS: ${{ github.workspace }}/gridatlas
+          GRIDATLAS_DIR: ${{ github.workspace }}/gridatlas
+          HWY_GA_DIR: ${{ github.workspace }}/gridatlas
+          HWY_GA_ROOT: ${{ github.workspace }}/gridatlas
+          GA_DATA: ${{ github.workspace }}/gridatlas/atlas/releases/202608300453-atlas-v9/data
+          SUITES: ${{ matrix.shard.suites }}
+        run: |
+          # shellcheck disable=SC2086
+          python "$RUNNER_TEMP/dv/dv.py" run tools/explore/theme dv-out $SUITES
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dv-${{ matrix.leg.name }}-${{ matrix.shard.n }}
+          path: |
+            dv-out/results
+            dv-out/logs
+            dv-out/junit
+            dv-out/shots
+            dv-out/deselected
+          if-no-files-found: ignore
+          retention-days: 14
+
+  summary:
+    needs: [plan, browser]
+    if: always() && needs.plan.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dv-all
+      - name: Passed / FLAKY / FAILED by suite
+        run: |
+          python dv-all/dv-tool/dv.py summary dv-all > dv-summary.md
+          cat dv-summary.md >> "$GITHUB_STEP_SUMMARY"
+          cat dv-summary.md
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dv-summary
+          path: dv-summary.md
