@@ -16,6 +16,15 @@
 # other jobs as an artifact) puts WebKit behind p.chromium and drops Chromium-only launch options. A test that uses a
 # Chromium-only API (a CDP session) fails in WebKit; the summary marks it "Chromium-only API seen".
 #
+# VR-1 (owner addendum 59): the engine and walk previews in WebKit and Chromium. Engine: grid-engine.mjs and its
+# browser suites (test_grid_engine*, test_engine*, test_pilot_pylons.py) are found by the plan like every other suite
+# and wake this workflow when they change. Walk: Grid Explorer's walk mode lives in Ventusltd/globalgrid2050
+# (energy-transition-simulator/<dated build>), whose pushes cannot wake a workflow here; the walk job runs it every
+# two hours on a schedule, beside every push and pull request run here, and on demand (Run workflow: what = walk,
+# drone or both; walk_build = latest or a dated build):
+# one phone journey per engine at 390x844 (load, ground drawn, Walk, thumbstick, arrow key, stop, first-person eye
+# height where that module is wired, back to Map, no page errors), with real network, pictures uploaded.
+#
 # Actions are pinned by commit (the GridAtlas way: a mutable tag could run code inside a check everyone trusts).
 #
 # The way back: delete this file (git rm .github/workflows/drone-view-browser.yml). Nothing else depends on it.
@@ -32,6 +41,11 @@ on:
       - 'tools/explore/theme/gridnav-*'
       - 'tools/explore/theme/inject.py'
       - 'tools/explore/theme/conftest.py'
+      - 'tools/explore/theme/grid-engine*'
+      - 'tools/explore/theme/headless/**'
+      - 'tools/explore/theme/test_grid_engine*'
+      - 'tools/explore/theme/test_engine*'
+      - 'tools/explore/theme/test_*walk*'
       - '.github/workflows/drone-view-browser.yml'
   pull_request:
     paths:
@@ -42,9 +56,24 @@ on:
       - 'tools/explore/theme/gridnav-*'
       - 'tools/explore/theme/inject.py'
       - 'tools/explore/theme/conftest.py'
+      - 'tools/explore/theme/grid-engine*'
+      - 'tools/explore/theme/headless/**'
+      - 'tools/explore/theme/test_grid_engine*'
+      - 'tools/explore/theme/test_engine*'
+      - 'tools/explore/theme/test_*walk*'
       - '.github/workflows/drone-view-browser.yml'
+  schedule:
+    - cron: '23 */2 * * *'          # the walk previews only (their repository cannot wake this workflow)
   workflow_dispatch:
     inputs:
+      what:
+        description: 'drone (Drone View and engine suites), walk (Grid Explorer walk previews) or both'
+        type: choice
+        options: [both, drone, walk]
+        default: both
+      walk_build:
+        description: 'Grid Explorer build for the walk journey: latest, or a dated build such as 202612062324'
+        default: latest
       shards:
         description: 'Parallel jobs per engine'
         default: '6'
@@ -59,9 +88,9 @@ concurrency:
 env:
   PW_VERSION: '1.63.0'              # the build machine's Playwright, so a red here and a red there mean the same thing
   DV_SUITE_TIMEOUT: '900'           # seconds per suite; a timeout is a failure, not a retry (RULES.md)
-  # Suites left out, space-separated, each with its reason. test_pilot_pylons.py: the blocking pilot-mobile gate in
-  # explore-code.yml runs it in Chromium and WebKit before every deploy; running it here too would only duplicate it.
-  DV_EXCLUDE: 'test_pilot_pylons.py'
+  # Suites left out, space-separated, each with its reason. The plan adds test_pilot_pylons.py by itself when
+  # explore-code.yml has the blocking pilot-mobile gate that runs it in Chromium and WebKit (not run twice).
+  DV_EXCLUDE: ''
   # Single tests left out, one per line with the reason; listed in the logs as "left out", never counted as passed.
   DV_DESELECT: |
     test_highway_rules.py::test_h37_the_go_no_go_checklist_names_real_tests  looks for named tests in /tmp/vk/build/bin, which exists only on the build machine
@@ -72,6 +101,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       shards: ${{ steps.plan.outputs.shards }}
+      walk: ${{ steps.plan.outputs.walk }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -88,6 +118,8 @@ jobs:
             python dv.py plan    THEME_DIR SHARDS     -> JSON list of shards [{"n": 1, "suites": "test_a.py test_b.py"}, ...]
             python dv.py run     THEME_DIR OUT_DIR SUITE...   (runs each suite on its own, re-runs only the failed tests once)
             python dv.py summary RESULTS_DIR          -> Markdown table: suite by engine, passed / FLAKY / FAILED
+            python dv.py walk    SITE_ROOT BUILD OUT LEG  (Grid Explorer walk mode at 390x844: load, ground, Walk, thumbstick, keys,
+                                                       stop, leave; BUILD 'latest' follows energy-transition-simulator/latest)
             pytest -p dv ...                          (plugin: DV_ENGINE=webkit puts WebKit behind p.chromium; DV_MOBILE=1 keeps
                                                        the phone-sized cases, 390x844 with touch for contexts that name no size,
                                                        and leaves out cases parametrised wider than 900 px; a screenshot of every
@@ -121,7 +153,8 @@ jobs:
 
           def browser_suites(theme):
               theme = Path(theme)
-              names = sorted({p.name for p in theme.glob('test_pilot_*.py')} | {'test_gridnav_parity.py', 'test_highway_rules.py'})
+              names = sorted({p.name for pat in ('test_pilot_*.py', 'test_grid_engine*.py', 'test_engine*.py', 'test_*walk*.py')
+                              for p in theme.glob(pat)} | {'test_gridnav_parity.py', 'test_highway_rules.py'})
               skip = set(os.environ.get('DV_EXCLUDE', '').split())
               out = []
               for n in names:
@@ -295,6 +328,130 @@ jobs:
               return '\n'.join(L) + '\n'
 
 
+          # ---------------------------------------------------------------- walk previews (Grid Explorer, VR-1 C)
+          WALK_JS = r"""(() => { const S = window.SIM, m = S && S.map; if (!m) return null; const c = m.getCenter(), w = document.getElementById('walk');
+            return { lon: c.lng, lat: c.lat, pitch: m.getPitch(), zoom: m.getZoom(), bearing: m.getBearing(), loaded: !!(m.loaded && m.loaded()),
+                     walkOn: !!(w && w.classList.contains('on')), fps: window.walkFps ? window.walkFps.state() : null }; })()"""
+
+
+          def _metres(a, b):
+              import math
+              k = 111320.0
+              return math.hypot((b['lat'] - a['lat']) * k, (b['lon'] - a['lon']) * k * math.cos(math.radians(a['lat'])))
+
+
+          def _lit(png):
+              """Share of pixels that are not near-black (a black frame is a failure, VR-1)."""
+              try:
+                  from PIL import Image
+                  import io
+                  im = Image.open(io.BytesIO(png)).convert('L').resize((97, 211))
+                  px = list(im.getdata())
+                  return round(sum(1 for v in px if v > 24) / len(px), 3)
+              except Exception:
+                  return None
+
+
+          def walk(site_root, build, out, leg):
+              """Grid Explorer's walk mode at 390x844 in one engine: load, ground drawn, Walk, thumbstick, keys, stop, leave."""
+              import functools, http.server, socketserver, threading
+              from playwright.sync_api import sync_playwright
+              out = Path(out); (out / 'shots').mkdir(parents=True, exist_ok=True)
+              root = Path(site_root)
+              ets = root / 'energy-transition-simulator'
+              if build == 'latest':
+                  m = re.search(r'\.\./(\d{12})/overlay\.html', (ets / 'latest' / 'index.html').read_text(errors='replace'))
+                  build = m.group(1) if m else sorted(p.name for p in ets.iterdir() if re.fullmatch(r'\d{12}', p.name))[-1]
+              h = functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(root))
+              h.log_message = lambda *a, **k: None
+              srv = socketserver.ThreadingTCPServer(('127.0.0.1', 0), h); srv.daemon_threads = True
+              threading.Thread(target=srv.serve_forever, daemon=True).start()
+              url = 'http://127.0.0.1:%d/energy-transition-simulator/%s/overlay.html' % (srv.server_address[1], build)
+              checks, errs, failed_req = [], [], []
+
+              def chk(name, ok, **d):
+                  checks.append({'check': name, 'ok': bool(ok), **d})
+                  print('IG5-WALK %s %s %s %s' % (leg, 'PASS' if ok else 'FAIL', name, json.dumps(d)[:300]), flush=True)
+
+              with sync_playwright() as p:
+                  bt = p.webkit if leg == 'webkit' else p.chromium
+                  b = bt.launch()
+                  ctx = b.new_context(viewport={'width': 390, 'height': 844}, has_touch=True, is_mobile=True, device_scale_factor=2)
+                  pg = ctx.new_page()
+                  pg.on('pageerror', lambda e: errs.append(str(e)[:300]))
+                  pg.on('requestfailed', lambda r: failed_req.append(r.url[:160]))
+                  mirror = os.environ.get('DV_CDN_MIRROR')      # optional: a local copy of the npm packages the page takes from jsDelivr
+                  if mirror:
+                      def from_mirror(route):
+                          m = re.search(r'/npm/([^/@]+)@[^/]+/(.*)$', route.request.url)
+                          f = Path(mirror) / m.group(1) / m.group(2) if m else None
+                          return route.fulfill(path=str(f)) if f and f.is_file() else route.continue_()
+                      pg.route('https://cdn.jsdelivr.net/**', from_mirror)
+                  st = lambda: pg.evaluate(WALK_JS)
+                  shot = lambda n: pg.screenshot(path=str(out / 'shots' / ('walk-%s-%s.png' % (leg, n))))
+                  try:
+                      pg.goto(url, wait_until='load', timeout=60000)
+                      pg.wait_for_function('window.SIM && window.SIM.map', timeout=45000)
+                      try:
+                          pg.wait_for_function('window.SIM.map.loaded()', timeout=60000)
+                      except Exception:
+                          pass
+                      pg.wait_for_timeout(1500)
+                      s0 = st(); lit = _lit(pg.screenshot()); shot('1-loaded')
+                      chk('page loads, SIM.map ready, map loaded', s0 and s0['loaded'], build=build, state=s0)
+                      chk('ground drawn at start (not a black frame)', lit is not None and lit > 0.2, lit=lit)
+                      wb = pg.query_selector('#walk')
+                      box = wb.bounding_box() if wb else None
+                      chk('Walk button on screen at 390x844', box and box['x'] >= 0 and box['x'] + box['width'] <= 390 and box['y'] + box['height'] <= 844, box=box)
+                      if wb:
+                          wb.tap(); pg.wait_for_timeout(1500)
+                      s1 = st(); shot('2-walk')
+                      chk('Walk: button on, camera tilted to eye level', s1 and s1['walkOn'] and s1['pitch'] >= 75 and s1['zoom'] >= 18, state=s1)
+                      lit = _lit(pg.screenshot())
+                      chk('ground drawn in Walk (not a black frame)', lit is not None and lit > 0.2, lit=lit)
+                      j = pg.query_selector('#joy'); jb = j.bounding_box() if j else None
+                      if jb:
+                          cx, cy = jb['x'] + jb['width'] / 2, jb['y'] + jb['height'] / 2
+                          a = st(); pg.mouse.move(cx, cy); pg.mouse.down(); pg.mouse.move(cx, cy - 45, steps=4)
+                          pg.wait_for_timeout(2000); bb = st(); pg.mouse.up(); pg.wait_for_timeout(300)
+                          d = _metres(a, bb)
+                          chk('thumbstick forward moves the walker', d > 2, metres=round(d, 1), metres_per_s=round(d / 2, 1))
+                          c1 = st(); pg.wait_for_timeout(600); c2 = st()
+                          chk('let go: the walker stops', _metres(c1, c2) < 0.5, drift_m=round(_metres(c1, c2), 2))
+                      else:
+                          chk('thumbstick present (#joy)', False)
+                      a = st(); pg.keyboard.down('ArrowUp'); pg.wait_for_timeout(1000); pg.keyboard.up('ArrowUp'); pg.wait_for_timeout(200)
+                      d = _metres(a, st())
+                      chk('arrow key forward moves the walker', d > 1, metres=round(d, 1)); shot('3-walked')
+                      if s1 and s1.get('fps') is not None:
+                          pg.evaluate('window.walkFps.enter()'); pg.wait_for_timeout(1500); f = st()['fps']
+                          eye = (f['eyeZ'] - f['ground']) if f and f.get('eyeZ') is not None and f.get('ground') is not None else None
+                          chk('first-person walk: eye about 1.7 m above the ground', eye is not None and abs(eye - 1.7) < 0.6, eye_m=eye)
+                          pg.evaluate('window.walkFps.leave()'); pg.wait_for_timeout(900)
+                      m2 = pg.query_selector('#map2d')
+                      if m2:
+                          m2.tap(); pg.wait_for_timeout(1500)
+                      s3 = st(); shot('4-left')
+                      chk('leave Walk (Map): camera back to a map view', s3 and not s3['walkOn'] and s3['pitch'] < 10, state=s3)
+                  except Exception as e:
+                      chk('walk journey ran to the end', False, error=str(e)[:300])
+                      try:
+                          shot('9-error')
+                      except Exception:
+                          pass
+                  chk('no page errors', not errs, errors=errs[:10])
+                  b.close()
+              srv.shutdown()
+              bad = [c for c in checks if not c['ok']]
+              res = {'suite': 'walk:' + build, 'leg': leg, 'status': 'failed' if bad else 'passed', 'checks': checks,
+                     'failed_requests': failed_req[:40], 'counts': {'tests': len(checks), 'failures': len(bad), 'errors': 0, 'skipped': 0},
+                     'failed': [c['check'] for c in bad], 'flaky': [], 'fixed_waits': 0, 'left_out': []}
+              (out / 'results').mkdir(parents=True, exist_ok=True)
+              (out / 'results' / ('walk-%s.json' % build)).write_text(json.dumps(res, indent=1))
+              print('IG5-DV %s walk:%s %s checks=%d failed=%d failed_requests=%d' % (leg, build, res['status'].upper(), len(checks), len(bad), len(failed_req)))
+              return 1 if bad else 0
+
+
           # ---------------------------------------------------------------- pytest plugin (loaded with -p dv)
           _launched = []
           _CHROMIUM_ONLY = ('executable_path', 'channel', 'args', 'ignore_default_args', 'chromium_sandbox')
@@ -421,6 +578,8 @@ jobs:
                   print(json.dumps(plan(args[0], args[1])))
               elif cmd == 'run':
                   sys.exit(run(args[0], args[1], args[2:]))
+              elif cmd == 'walk':
+                  sys.exit(walk(args[0], args[1], args[2], args[3]))
               elif cmd == 'summary':
                   sys.stdout.write(summary(args[0]))
               else:
@@ -429,10 +588,19 @@ jobs:
           python -m py_compile "$RUNNER_TEMP/dv/dv.py"
       - name: Shards (browser suites present in this commit, balanced by measured time)
         id: plan
+        env:
+          WHAT: ${{ inputs.what || (github.event_name == 'schedule' && 'walk' || 'both') }}
+          SHARDS: ${{ inputs.shards || '6' }}
         run: |
-          S=$(python "$RUNNER_TEMP/dv/dv.py" plan tools/explore/theme "${{ inputs.shards || '6' }}")
+          if grep -q '^  pilot-mobile:' .github/workflows/explore-code.yml 2>/dev/null; then
+            DV_EXCLUDE="$DV_EXCLUDE test_pilot_pylons.py"; export DV_EXCLUDE
+            echo "test_pilot_pylons.py runs in explore-code.yml's blocking pilot-mobile gate: not run twice here"
+          fi
+          S='[]'
+          if [ "$WHAT" != walk ]; then S=$(python "$RUNNER_TEMP/dv/dv.py" plan tools/explore/theme "$SHARDS"); fi
           echo "$S" | python -m json.tool
           echo "shards=$S" >> "$GITHUB_OUTPUT"
+          if [ "$WHAT" != drone ]; then echo "walk=true" >> "$GITHUB_OUTPUT"; else echo "walk=false" >> "$GITHUB_OUTPUT"; fi
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: dv-tool
@@ -519,8 +687,57 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+  walk:
+    needs: plan
+    if: needs.plan.outputs.walk == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        leg:
+          - { name: chromium-mobile, browser: chromium }
+          - { name: webkit, browser: webkit }
+    name: walk ${{ matrix.leg.name }}
+    steps:
+      - name: Grid Explorer (energy-transition-simulator only)
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          repository: Ventusltd/globalgrid2050
+          path: gg
+          sparse-checkout: energy-transition-simulator
+          filter: blob:none
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: '3.12'
+      - name: Playwright browsers cache
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: ~/.cache/ms-playwright
+          key: pw-${{ runner.os }}-${{ env.PW_VERSION }}-${{ matrix.leg.browser }}
+      - run: pip install pytest pillow playwright==${{ env.PW_VERSION }} && python -m playwright install --with-deps ${{ matrix.leg.browser }}
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: dv-tool
+          path: ${{ runner.temp }}/dv
+      - name: Walk journey at 390x844 (${{ inputs.walk_build || 'latest' }})
+        env:
+          BUILD: ${{ inputs.walk_build || 'latest' }}
+          LEG: ${{ matrix.leg.name }}
+        run: |
+          git -C gg log -1 --format='globalgrid2050 %h %cI %s' -- energy-transition-simulator
+          python "$RUNNER_TEMP/dv/dv.py" walk gg "$BUILD" dv-out "$LEG"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: dv-walk-${{ matrix.leg.name }}
+          path: dv-out
+          if-no-files-found: ignore
+          retention-days: 14
+
   summary:
-    needs: [plan, browser]
+    needs: [plan, browser, walk]
     if: always() && needs.plan.result == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
