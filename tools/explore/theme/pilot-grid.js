@@ -541,7 +541,21 @@
       return '<li><button type="button" class="p-grid-row" role="switch" aria-checked="' + !!on[k] + '" data-p-grid-on="' + k + '">' +
         '<i class="p-grid-sw' + (k === 'subs' ? ' p-grid-sq' : '') + '" style="background:' + m.col + '"></i><span>' + esc(m.title) + '</span><small>' + esc(txt) + '</small>' + nt + '</button>' +
         (s.state === 'failed' ? '<button type="button" class="p-grid-btn p-grid-retry" data-p-grid-retry="' + k + '">Retry</button>' : '') + '</li>';
-    }).join('');
+    }).join('') + pylonsRow();
+  }
+  // "Pylons" (owner addendum 62; H3): on by default; off hides the pylon layer through the core's own switch
+  // (PILOT.setLayerVisible), so the stylised grid of the owner's 00:51 picture comes back exactly. One storage key,
+  // 'p-pylons-on', which pilot-pylons.js reads when it loads (it loads lazily, below 5,000 m).
+  function pylonsOn() { try { return W.localStorage.getItem('p-pylons-on') !== '0'; } catch (e) { return true; } }
+  function pylonsRow() {
+    var v = pylonsOn();
+    return '<li><button type="button" class="p-grid-row" role="switch" aria-checked="' + v + '" data-p-grid-pylons="1">' +
+      '<i class="p-grid-sw" style="background:#9cdbff"></i><span>Pylons</span><small>' + (v ? 'estimated positions at mapped points; below 2,500 m' : 'off') + '</small></button></li>';
+  }
+  function setPylons(v) {
+    try { W.localStorage.setItem('p-pylons-on', v ? '1' : '0'); } catch (e) { /* private mode: for this visit only */ }
+    if (P.setLayerVisible) P.setLayerVisible('pylons', v);   // null while the module has not loaded: it reads the key when it does
+    renderToggles();
   }
   function setOn(k, val) {
     on[k] = val; save();
@@ -564,6 +578,7 @@
         if (tab !== 'layers') load('subs').catch(function () {});
         if (tab === 'find') refreshFind();
       } else if (t.hasAttribute('data-p-grid-on')) { var k = t.getAttribute('data-p-grid-on'); setOn(k, !on[k]); }
+      else if (t.hasAttribute('data-p-grid-pylons')) { setPylons(!pylonsOn()); }
       else if (t.hasAttribute('data-p-grid-retry')) { var r = t.getAttribute('data-p-grid-retry'); load(r, true).catch(function () {}); }
       else if (t.hasAttribute('data-p-grid-cls')) { var c = t.getAttribute('data-p-grid-cls'); clsOn[c] = !clsOn[c]; t.setAttribute('aria-pressed', String(!!clsOn[c])); if (what === 'lines' && clsOn[c] && K[c]) load(c).catch(function () {}); refreshFind(); }
       else if (t.hasAttribute('data-p-grid-what')) {
