@@ -25,6 +25,10 @@
 # one phone journey per engine at 390x844 (load, ground drawn, Walk, thumbstick, arrow key, stop, first-person eye
 # height where that module is wired, back to Map, no page errors), with real network, pictures uploaded.
 #
+# Live: the public Drone View (explore-code/pilot/) opened at 390x844 in both engines whenever the walk job runs: Esri
+# imagery tiles counted (HTTP status, image type, by zoom), the credit line must name Esri and never say "Imagery
+# offline", the picture must not be black, no page errors; the live build.json says which version was checked.
+#
 # Actions are pinned by commit (the GridAtlas way: a mutable tag could run code inside a check everyone trusts).
 #
 # The way back: delete this file (git rm .github/workflows/drone-view-browser.yml). Nothing else depends on it.
@@ -74,6 +78,9 @@ on:
       walk_build:
         description: 'Grid Explorer build for the walk journey: latest, or a dated build such as 202612062324'
         default: latest
+      live_url:
+        description: 'Drone View page for the live imagery check (runs with walk)'
+        default: 'https://code.globalgrid2050.com/explore-code/pilot/'
       shards:
         description: 'Parallel jobs per engine'
         default: '6'
@@ -120,6 +127,7 @@ jobs:
             python dv.py summary RESULTS_DIR          -> Markdown table: suite by engine, passed / FLAKY / FAILED
             python dv.py walk    SITE_ROOT BUILD OUT LEG  (Grid Explorer walk mode at 390x844: load, ground, Walk, thumbstick, keys,
                                                        stop, leave; BUILD 'latest' follows energy-transition-simulator/latest)
+            python dv.py live    URL OUT LEG          (public Drone View: Esri tiles counted, credit names Esri, never 'Imagery offline')
             pytest -p dv ...                          (plugin: DV_ENGINE=webkit puts WebKit behind p.chromium; DV_MOBILE=1 keeps
                                                        the phone-sized cases, 390x844 with touch for contexts that name no size,
                                                        and leaves out cases parametrised wider than 900 px; a screenshot of every
@@ -312,6 +320,8 @@ jobs:
                           cell += ', %d skipped' % c['skipped']
                       if r.get('engine_limit'):
                           cell += ' (Chromium-only API seen)'
+                      if r.get('tiles'):
+                          cell += ', %d Esri tiles, %d failed' % (r['tiles']['ok'], r['tiles']['failed'] + r['tiles']['http_error'])
                       cells.append(cell)
                   L.append('| %s | %d | %s |' % (s, waits, ' | '.join(cells)))
               L.append('')
@@ -452,6 +462,96 @@ jobs:
               return 1 if bad else 0
 
 
+          # ---------------------------------------------------------------- live Drone View: does the satellite picture load?
+          ESRI = re.compile(r'^https://server\.arcgisonline\.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/\d+/\d+/\d+')
+
+
+          def live(url, out, leg, settle_s=25):
+              """The public Drone View at 390x844 in one engine: Esri imagery tiles loaded (counted), the credit line names Esri
+              and never says 'Imagery offline', the picture is not black, no page errors. Reads the live build.json first."""
+              from playwright.sync_api import sync_playwright
+              out = Path(out); (out / 'shots').mkdir(parents=True, exist_ok=True)
+              checks, errs = [], []
+              t = {'ok': 0, 'http_error': 0, 'failed': 0, 'not_image': 0, 'bytes': 0, 'statuses': {}, 'zooms': {}}
+
+              def chk(name, ok, **d):
+                  checks.append({'check': name, 'ok': bool(ok), **d})
+                  print('IG5-LIVE %s %s %s %s' % (leg, 'PASS' if ok else 'FAIL', name, json.dumps(d)[:400]), flush=True)
+
+              def on_resp(r):
+                  if not ESRI.match(r.url):
+                      return
+                  st = r.status
+                  t['statuses'][str(st)] = t['statuses'].get(str(st), 0) + 1
+                  z = r.url.split('/tile/', 1)[1].split('/', 1)[0]
+                  if 200 <= st < 300:
+                      ct = (r.headers.get('content-type') or '')
+                      if ct.startswith('image/'):
+                          t['ok'] += 1; t['zooms'][z] = t['zooms'].get(z, 0) + 1
+                          try:
+                              t['bytes'] += int(r.headers.get('content-length') or 0)
+                          except ValueError:
+                              pass
+                      else:
+                          t['not_image'] += 1
+                  else:
+                      t['http_error'] += 1
+
+              def on_fail(r):
+                  if ESRI.match(r.url):
+                      t['failed'] += 1
+
+              with sync_playwright() as p:
+                  b = (p.webkit if leg == 'webkit' else p.chromium).launch()
+                  ctx = b.new_context(viewport={'width': 390, 'height': 844}, has_touch=True, is_mobile=True, device_scale_factor=3)
+                  pg = ctx.new_page()
+                  pg.on('pageerror', lambda e: errs.append(str(e)[:300]))
+                  pg.on('response', on_resp)
+                  pg.on('requestfailed', on_fail)
+                  build = {}
+                  try:
+                      r = pg.request.get(url.rsplit('/', 1)[0] + '/build.json', headers={'Cache-Control': 'no-cache'})
+                      build = r.json() if r.ok else {'status': r.status}
+                  except Exception as e:
+                      build = {'error': str(e)[:120]}
+                  print('IG5-LIVE %s live build.json: sha=%s built=%s release=%s' % (leg, build.get('sha'), build.get('built_utc'),
+                        (build.get('release') or {}).get('mode')), flush=True)
+                  credit, mode = '', None
+                  try:
+                      pg.goto(url, wait_until='load', timeout=60000)
+                      pg.wait_for_function('!!window.PILOT', timeout=45000)
+                      t0 = time.time()
+                      while time.time() - t0 < settle_s:
+                          pg.wait_for_timeout(1000)
+                          credit = pg.evaluate("(document.getElementById('credit') || {}).textContent || ''")
+                          if t['ok'] >= 12 and 'Imagery: Esri' in credit:
+                              break
+                      pg.wait_for_timeout(1500)
+                      credit = pg.evaluate("(document.getElementById('credit') || {}).textContent || ''")
+                      mode = pg.evaluate("window.PILOT && PILOT.mode ? PILOT.mode() : null")
+                      png = pg.screenshot(path=str(out / 'shots' / ('live-%s.png' % leg)))
+                      lit = _lit(png)
+                      chk('Esri imagery tiles load on live Drone View', t['ok'] > 0, tiles_loaded=t['ok'], by_zoom=t['zooms'],
+                          http_statuses=t['statuses'], failed=t['failed'], not_image=t['not_image'], bytes=t['bytes'], seconds=round(time.time() - t0, 1))
+                      chk('credit line names the imagery (Esri)', 'Imagery: Esri' in credit, credit=credit[:240], view=mode)
+                      chk('no "Imagery offline" in the credit line', 'Imagery offline' not in credit, credit=credit[:240])
+                      chk('picture not black (share of lit pixels)', lit is not None and lit > 0.2, lit=lit)
+                  except Exception as e:
+                      chk('live page ran to the end', False, error=str(e)[:300])
+                  chk('no page errors', not errs, errors=errs[:10])
+                  b.close()
+              bad = [c for c in checks if not c['ok']]
+              res = {'suite': 'live:pilot', 'leg': leg, 'status': 'failed' if bad else 'passed', 'checks': checks, 'url': url,
+                     'build': {k: build.get(k) for k in ('sha', 'built_utc', 'release', 'generation') if k in build}, 'tiles': t,
+                     'counts': {'tests': len(checks), 'failures': len(bad), 'errors': 0, 'skipped': 0},
+                     'failed': [c['check'] for c in bad], 'flaky': [], 'fixed_waits': 0, 'left_out': []}
+              (out / 'results').mkdir(parents=True, exist_ok=True)
+              (out / 'results' / 'live-pilot.json').write_text(json.dumps(res, indent=1))
+              print('IG5-DV %s live:pilot %s esri_tiles=%d failed=%d credit=%r sha=%s' % (leg, res['status'].upper(), t['ok'], t['failed'],
+                    credit[:120], build.get('sha')), flush=True)
+              return 1 if bad else 0
+
+
           # ---------------------------------------------------------------- pytest plugin (loaded with -p dv)
           _launched = []
           _CHROMIUM_ONLY = ('executable_path', 'channel', 'args', 'ignore_default_args', 'chromium_sandbox')
@@ -580,6 +680,8 @@ jobs:
                   sys.exit(run(args[0], args[1], args[2:]))
               elif cmd == 'walk':
                   sys.exit(walk(args[0], args[1], args[2], args[3]))
+              elif cmd == 'live':
+                  sys.exit(live(args[0], args[1], args[2]))
               elif cmd == 'summary':
                   sys.stdout.write(summary(args[0]))
               else:
@@ -736,8 +838,47 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+  live:
+    needs: plan
+    if: needs.plan.outputs.walk == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        leg:
+          - { name: chromium-mobile, browser: chromium }
+          - { name: webkit, browser: webkit }
+    name: live ${{ matrix.leg.name }}
+    steps:
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: '3.12'
+      - name: Playwright browsers cache
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: ~/.cache/ms-playwright
+          key: pw-${{ runner.os }}-${{ env.PW_VERSION }}-${{ matrix.leg.browser }}
+      - run: pip install pillow playwright==${{ env.PW_VERSION }} && python -m playwright install --with-deps ${{ matrix.leg.browser }}
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: dv-tool
+          path: ${{ runner.temp }}/dv
+      - name: Live Drone View imagery at 390x844
+        env:
+          URL: ${{ inputs.live_url || 'https://code.globalgrid2050.com/explore-code/pilot/' }}
+          LEG: ${{ matrix.leg.name }}
+        run: python "$RUNNER_TEMP/dv/dv.py" live "$URL" dv-out "$LEG"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: dv-live-${{ matrix.leg.name }}
+          path: dv-out
+          if-no-files-found: ignore
+          retention-days: 14
+
   summary:
-    needs: [plan, browser, walk]
+    needs: [plan, browser, walk, live]
     if: always() && needs.plan.result == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
