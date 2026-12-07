@@ -51,6 +51,20 @@ With no pointer file (as now) the newest build is live, as before, but it is sea
 
 A generation can be live again only if it is still published and its manifest is the one that was checked.
 
+## A shell change is an event (SHELL-1 c)
+
+The shell is the page and the core: index.html, pilot.js, pilot.css and gridnav-core.js. Its id is in every generation's
+manifest. A pointer move to a generation with a different shell id is refused unless it carries a "shell change" record:
+
+    python3 tools/explore/ci/drone_seal.py live --generation <ID> --check <record> \
+        --shell-change "what changes in the shell and why" --ruling-by coordinator [--ruling-note "the ruling"]
+
+The record (from, to, kind, reason, ruling) goes into pilot-live.json, and pilot-state.md shows it. A cartridge change
+(pilot-<name>.js / .css) needs no record. A rollback to the generation live just before writes its own record (kind
+"rollback"), because it returns to a shell that already passed this rule. At deploy time the gate checks the record
+against the previous generation's own manifest, so a hand-edited pointer cannot drop it.
+Tests: python3 -m pytest -q tools/explore/ci/test_drone_shell_gate.py (6 tests; 5 fail on the code before this).
+
 ## How to roll this package back
 
 `git revert <this commit>`. drone_fast.py goes back to IG6's version (generations still published, unsealed; pilot/
