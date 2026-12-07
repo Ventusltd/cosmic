@@ -132,6 +132,34 @@ def _page(browser, map_page=None):
     return ctx, pg, errs, left_for
 
 
+FRAMES = "(n) => new Promise(r => { const s = () => (--n > 0 ? requestAnimationFrame(s) : r(true)); requestAnimationFrame(s); })"
+STILL = """(sel) => new Promise(r => { let last = '', same = 0, n = 0;
+  const s = () => { const e = document.querySelector(sel), b = e ? e.getBoundingClientRect() : null;
+    const k = b ? [b.top, b.left, b.width, b.height].map(Math.round).join() : 'none';
+    same = k === last ? same + 1 : 0; last = k; if (same >= 3 || ++n > 240) r(same >= 3); else requestAnimationFrame(s); };
+  requestAnimationFrame(s); })"""
+HOVER = "() => window.PILOT && PILOT.camLL && PILOT.camLL().speed === 0 && !PILOT.debug().flight"
+
+
+def _frames(pg, n=2):
+    """Wait until the page has drawn n more frames (a condition on its own frame loop, not a time)."""
+    return pg.evaluate(FRAMES, n)
+
+
+def _still(pg, sel):
+    """Wait until an element's box has stopped moving (the same for three frames running): a sheet or card has finished opening or scrolling."""
+    return pg.evaluate(STILL, sel)
+
+
+def _until(pg, js, timeout_ms=5000, arg=None):
+    """Wait on a page condition, at most timeout_ms; a timeout is not raised: the assertion after it says what was found."""
+    try:
+        pg.wait_for_function(js, arg=arg, timeout=timeout_ms, polling=50)
+        return True
+    except Exception:
+        return False
+
+
 BOX = "(e) => { const r = e.getBoundingClientRect(), s = getComputedStyle(e); return { w: r.width, h: r.height, top: r.top, bottom: r.bottom, left: r.left, right: r.right, shown: r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none' }; }"
 
 
@@ -141,7 +169,7 @@ def test_way_out_row_card_link_and_back(browser, served):
     pg.goto(start, wait_until='load')
     pg.wait_for_function('window.PILOT && PILOT.handoff && PILOT.sheet && document.getElementById("p-cat-go") && document.body.classList.contains("ready")')
     pg.wait_for_function(f'Math.abs(PILOT.camLL().lat - {TM[0]}) < 0.02 && Math.abs(PILOT.camLL().alt - 230) < 5')
-    pg.wait_for_timeout(600)
+    _until(pg, HOVER, 10000); _frames(pg, 3)   # arrived and hovering
 
     # ---- at rest: nothing of this module on screen; the address bar is as the page wrote it
     rest = pg.evaluate("() => Array.from(document.querySelectorAll('[data-p-fuse]')).map(" + BOX + ")")
@@ -159,13 +187,14 @@ def test_way_out_row_card_link_and_back(browser, served):
     _measured('place_at_rest', {'by': aim['by'], 'metres_from_the_target': _metres((aim['lat'], aim['lon']), TM), 'range_m': aim['rangeM']})
 
     # ---- GO: one row, 44 px, in the sheet, naming the place the camera looks at
-    pg.locator('#p-cat-go').tap(); pg.wait_for_timeout(400)
+    pg.locator('#p-cat-go').tap()
+    _until(pg, "() => !!document.querySelector('#p-sheet [data-p-fuse=go]')", 5000); _still(pg, '#p-sheet')   # the sheet is open and still
     row = pg.locator('#p-sheet [data-p-fuse="go"]')
     assert row.count() == 1
     first = row.evaluate(BOX)
     sheet = pg.locator('#p-sheet').evaluate(BOX)
     in_sheet = lambda b: b['top'] >= sheet['top'] - 1 and b['bottom'] <= sheet['bottom'] + 1 and b['left'] >= sheet['left'] - 1 and b['right'] <= sheet['right'] + 1
-    row.scroll_into_view_if_needed(); pg.wait_for_timeout(100)
+    row.scroll_into_view_if_needed(); _still(pg, '#p-sheet [data-p-fuse="go"]')
     box = row.evaluate(BOX)
     _measured('go_row', {'box': box, 'sheet': sheet, 'seen_without_scrolling': in_sheet(first)})
     assert box['shown'] and box['h'] >= 44 and in_sheet(box), (box, sheet)
@@ -182,21 +211,22 @@ def test_way_out_row_card_link_and_back(browser, served):
     _shot(pg, 'go-row-390')
 
     # ---- the place card: tap the ground, Fly here on the chip, then the card with the link beside its own Fly here
-    pg.locator('#p-cat-go').tap(); pg.wait_for_timeout(400)          # close the sheet
+    pg.locator('#p-cat-go').tap()          # close the sheet
+    _until(pg, "() => !(PILOT.openPanelName && PILOT.openPanelName())", 5000); _still(pg, '#p-sheet')
     assert pg.evaluate("PILOT.openPanelName && PILOT.openPanelName()") in (None, '')
     pg.touchscreen.tap(W // 2, int(H * 0.62))
     pg.wait_for_selector('.p-goto-chip .p-goto-fly', state='visible', timeout=10000)
     chip = pg.locator('.p-goto-chip .p-goto-fly')
     assert chip.count() == 1, 'the tap chip did not appear'
     chip.tap()
-    pg.wait_for_selector('#card [data-p-fuse="card"]', state='visible', timeout=10000); pg.wait_for_timeout(300)
+    pg.wait_for_selector('#card [data-p-fuse="card"]', state='visible', timeout=10000); _still(pg, '#card')
     link = pg.locator('#card [data-p-fuse="card"]')
     assert link.count() == 1
     lb = link.evaluate(BOX)
     card = pg.locator('#card').evaluate(BOX)
     in_card = lambda b: b['top'] >= card['top'] - 1 and b['bottom'] <= card['bottom'] + 1
     seen_first = in_card(lb)                                         # the card scrolls on a phone: is the link on its first screen?
-    link.scroll_into_view_if_needed(); pg.wait_for_timeout(100)
+    link.scroll_into_view_if_needed(); _still(pg, '#card [data-p-fuse="card"]')
     lb = link.evaluate(BOX)
     assert lb['shown'] and lb['h'] >= 44 and lb['w'] >= 44 and lb['left'] >= 0 and lb['right'] <= W and in_card(lb), (lb, card)
     assert link.inner_text().strip() == 'Open in GridAtlas (2D map)'
@@ -214,23 +244,25 @@ def test_way_out_row_card_link_and_back(browser, served):
     # ---- nothing of a card's title reaches the address; a card with no place, and the tour's own card, get no link
     private = '12 Example Road, SW1A 1AA (my house)'
     pg.evaluate("(t) => { PILOT.card({ cap: 'GO TO', title: t, lat: 51.5, lon: -0.12, html: '<p>Location only</p>' }); }", private)
-    pg.wait_for_timeout(150)
+    _frames(pg, 2)   # pilot-fuse.js dresses the card from a MutationObserver: within the same task as the card
     link = pg.locator('#card [data-p-fuse="card"]')
     assert link.count() == 1
     link.dispatch_event('pointerdown')
     h2 = link.get_attribute('href')
     assert 'latitude=51.50000&longitude=-0.12000' in h2 and not any(w in h2 for w in ('Example', 'SW1A', 'house', 'Road'))
-    pg.evaluate("() => { PILOT.card({ cap: 'MARKET', title: 'GB system sell price', html: '<p>no place</p>' }); }"); pg.wait_for_timeout(150)
+    pg.evaluate("() => { PILOT.card({ cap: 'MARKET', title: 'GB system sell price', html: '<p>no place</p>' }); }"); _frames(pg, 2)
     assert pg.locator('#card [data-p-fuse="card"]').count() == 0
-    pg.evaluate("() => { PILOT.card({ cap: 'GO TO', title: 'x', lat: 51.5, lon: -0.12 }); PILOT.card(null); }"); pg.wait_for_timeout(150)
+    pg.evaluate("() => { PILOT.card({ cap: 'GO TO', title: 'x', lat: 51.5, lon: -0.12 }); PILOT.card(null); }"); _frames(pg, 2)
     assert pg.locator('#card [data-p-fuse="card"]').count() == 0 and pg.evaluate("PILOT.cardMode()") == 'place'
     if pg.evaluate("!document.body.classList.contains('p-card-off')"):       # the card closes by its own cross, as a visitor closes it
-        pg.locator('#c-close').tap(); pg.wait_for_timeout(200)
+        pg.locator('#c-close').tap(); _until(pg, "() => document.body.classList.contains('p-card-off')", 5000)
     assert pg.evaluate("document.body.classList.contains('p-card-off')")
 
     # ---- the way out and the way home: tap the row, land on the GridAtlas address, Back returns to Drone View
-    pg.evaluate(f"PILOT.flyTo({TM[0]}, {TM[1]}, {{ alt: 1250, instant: true, source: 'test' }})"); pg.wait_for_timeout(300)
-    pg.locator('#p-cat-go').tap(); pg.wait_for_timeout(400)
+    pg.evaluate(f"PILOT.flyTo({TM[0]}, {TM[1]}, {{ alt: 1250, instant: true, source: 'test' }})")
+    _until(pg, "() => Math.abs(PILOT.camLL().agl - 1250) < 5", 5000); _frames(pg, 2)
+    pg.locator('#p-cat-go').tap()
+    _until(pg, "() => !!document.querySelector('#p-sheet [data-p-fuse=go]')", 5000); _still(pg, '#p-sheet')
     row = pg.locator('#p-sheet [data-p-fuse="go"]')
     want = pg.evaluate("PILOT.handoff.gridatlasURL()")
     high = pg.evaluate("PILOT.camLL()")
@@ -243,7 +275,7 @@ def test_way_out_row_card_link_and_back(browser, served):
     assert pg.title() == 'GridAtlas stand-in'
     pg.go_back(wait_until='load')
     pg.wait_for_function('window.PILOT && PILOT.handoff && document.body.classList.contains("ready")', timeout=20000)
-    pg.wait_for_timeout(500)
+    _until(pg, HOVER, 10000); _frames(pg, 3)   # back, arrived and hovering
     back = pg.evaluate("PILOT.camLL()")
     assert _metres((back['lat'], back['lon']), TM) < 2000, back      # Drone View again, at the same place
     assert not errs, errs
@@ -263,7 +295,7 @@ def test_lands_by_a_gridatlas_form_link_and_back_returns_to_the_map(browser, ser
     pg.wait_for_function('window.PILOT && PILOT.handoff && PILOT.handoff.landed() && document.body.classList.contains("ready")', timeout=30000)
     # a probe layer reads where the linked point is on the screen, from the core's own projection, every frame
     pg.evaluate("([la, lo]) => { PILOT.addLayer({ id: 't-fuse-probe', title: 'probe', order: 999, visible: true, draw: function (g, v) { var p = v.project(la, lo, null); window.__site = p ? { x: p.x, y: p.y, w: v.w, h: v.h } : null; } }); }", list(CLEVE_HILL))
-    pg.wait_for_function('window.__site !== undefined'); pg.wait_for_timeout(1200)
+    pg.wait_for_function('window.__site !== undefined'); pg.wait_for_timeout(1200)   # fixed-wait: 1.2 s after the landing no flight has started: the hover holds (the check below)
     site, cam, dbg = pg.evaluate('window.__site'), pg.evaluate('PILOT.camLL()'), pg.evaluate('PILOT.debug()')
     assert pg.evaluate('!!(PILOT.fuse && PILOT.fuse.flyOpts)')
     assert cam['speed'] == 0 and dbg['flight'] is None                                    # a hover, and no flight on the way
