@@ -75,9 +75,12 @@ def test_one_key_one_writer():
 
 def test_views_styles_and_sources():
     s = src()
-    assert "VIEWS = ['sat', 'highway', 'map'], STYLES = ['dark', 'light']" in s
-    assert "LABEL = { sat: 'Satellite', highway: 'Grid Highway', map: 'Map' }" in s
-    assert "SUB = { sat: 'default', highway: 'dark wireframe', map: 'CARTO' }" in s, 'the dark wireframe is named plainly'
+    assert "VIEWS = ['sat', 'highway', 'map', 'nav', 'slate'], STYLES = ['dark', 'light']" in s
+    assert "LABEL = { sat: 'Satellite', highway: 'Grid Highway', map: 'Map', nav: 'Dark navigator', slate: 'Slate ground' }" in s
+    assert "SUB = { sat: 'default', highway: 'dark wireframe', map: 'CARTO', nav: 'stylised grid, no imagery', slate: 'procedural, horizon haze' }" in s, 'the dark wireframe is named plainly'
+    # TF1 (owner 00:51 and 00:53, 7 December 2026): the Dark navigator and the Slate ground draw no imagery; the words are TF20's
+    assert "NO_IMAGERY = { nav: 1, slate: 1 }" in s and 'Dark navigator: stylised grid on procedural ground, no imagery; the offline default.' in s
+    assert 'Slate ground: procedural surface with horizon haze, on the terrain model (not LiDAR).' in s
     assert "STYLE_MODE = { dark: 'map', light: 'light' }" in s, 'Map styles are CARTO only: no street style'
     modes = (HERE / 'pilot-modes.js').read_text()
     assert "url: 'https://basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png'" in modes, 'the URL GridAtlas uses (map-view.mjs)'
@@ -228,8 +231,9 @@ def test_fresh_profile_satellite_one_control_and_choice_sticks(served, browser):
                old: document.querySelectorAll('[data-p-highway-toggle], .p-arrival-views').length,
                labels: [...document.querySelectorAll('[data-p-view-row] [data-p-view]')].map(b => b.textContent.trim()),
                checked: [...document.querySelectorAll('[data-p-view][aria-checked="true"]')].map(b => b.dataset.pView) }; }""")
-    assert one == {'groups': 1, 'radios': 3, 'modeBtns': 0, 'old': 0,
-                   'labels': ['Satellitedefault', 'Grid Highwaydark wireframe', 'MapCARTO'], 'checked': ['sat']}, one
+    assert one == {'groups': 1, 'radios': 5, 'modeBtns': 0, 'old': 0,
+                   'labels': ['Satellitedefault', 'Grid Highwaydark wireframe', 'MapCARTO', 'Dark navigatorstylised grid, no imagery',
+                              'Slate groundprocedural, horizon haze'], 'checked': ['sat']}, one
     for b in pg.locator('[data-p-view]').all():
         assert b.bounding_box()['height'] >= 44
     assert pg.evaluate('document.documentElement.scrollWidth <= innerWidth')
@@ -265,7 +269,7 @@ def test_non_persistent_set_key_y_and_mode_from_elsewhere(served, browser):
     seen = []
     for _ in range(3):
         pg.keyboard.press('y'); pg.wait_for_timeout(150); seen.append(_vs(pg)['view'])
-    assert seen == ['map', 'sat', 'highway'], seen
+    assert seen == ['map', 'nav', 'slate'], seen   # TF1: Y now also reaches the Dark navigator and the Slate ground
     pg.evaluate("PILOT.setMode('light')"); pg.wait_for_timeout(150)   # key M of pilot-modes.js
     st = _vs(pg)
     assert st['view'] == 'map' and st['style'] == 'light' and st['stored'] == 'map;map=light', st

@@ -258,6 +258,9 @@
       var hz = FE.h[o];
       if (proj(K, FE.x[o], FE.y[o], (hz === hz ? hz - m : 0) - K.zd)) { FE.sx[o] = PXY[0]; FE.sy[o] = PXY[1]; FE.ok[o] = 1; } else FE.ok[o] = 0;
     }
+    // the feather blends the imagery into the ground around it: near-black on the stylised grid (the default, unchanged),
+    // the core's slate gradient when the slate ground view is chosen (TF1)
+    var gf = P.groundFill ? P.groundFill() : null;
     for (var r = 0; r < FEATHER.length; r++) {
       var jo = (FEATHER.length - r - 1) * 4, ji = (FEATHER.length - r) * 4;
       g.beginPath();
@@ -267,7 +270,7 @@
         g.moveTo(FE.sx[p0], FE.sy[p0]); g.lineTo(FE.sx[p1], FE.sy[p1]); g.lineTo(FE.sx[q1], FE.sy[q1]); g.lineTo(FE.sx[q0], FE.sy[q0]); g.closePath();
         quads++;
       }
-      g.fillStyle = FSTYLE[r]; g.fill();
+      if (gf) { g.globalAlpha = FEATHER[r]; g.fillStyle = gf; g.fill(); g.globalAlpha = 1; } else { g.fillStyle = FSTYLE[r]; g.fill(); }
     }
     S.stat.feather = quads;
   }
