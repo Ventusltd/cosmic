@@ -162,6 +162,10 @@ jobs:
           python3 cosmic/tools/explore/ci/drone_fast.py publish --site _site/explore-code --prev _prev/explore-code \
             --pointer cosmic/tools/explore/theme/pilot-live.json --sha "$GITHUB_SHA" --built "$PILOT_BUILT_UTC"
           rm -rf _prev
+      - name: Preserve Google Search Console verification for Kuiper
+        run: |
+          mkdir -p _site/explore-code/kuiper
+          printf '%s' 'google-site-verification: google29cc373b53236207.html' > _site/explore-code/kuiper/google29cc373b53236207.html
       - uses: actions/upload-pages-artifact@v3
         with:
           path: _site
@@ -324,6 +328,10 @@ jobs:
             --pointer cosmic/tools/explore/theme/pilot-live.json --sha "$GITHUB_SHA" --built "$PILOT_BUILT_UTC"
           rm -rf _prev
 
+      - name: Preserve Google Search Console verification for Kuiper
+        run: |
+          mkdir -p _site/explore-code/kuiper
+          printf '%s' 'google-site-verification: google29cc373b53236207.html' > _site/explore-code/kuiper/google29cc373b53236207.html
       - uses: actions/upload-pages-artifact@v3
         with:
           path: _site
