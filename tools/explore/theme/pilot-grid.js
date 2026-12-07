@@ -32,7 +32,10 @@
   var CLS_COL = { 400: '#0054ff', 275: '#ff0000', 132: '#00cc00', 66: '#b200ff', 33: '#d9d9d9' };
   var UNK_COL = '#6f7782';  // LINES3D (lead decision 7): voltage not mapped draws neutral grey, never the 33 kV class
   var CELL = 10;            // index cells of 0.1 degree
-  var COARSE_M = 450;       // vertex spacing kept at high LOD
+  // the copy drawn from 2,500 m up (TF2, VR-1 placement): the mapped vertices that keep the line within COARSE_TOL_M
+  // of its mapped route (Douglas-Peucker), with no chord longer than COARSE_MAX_M. It had been every vertex 450 m on
+  // from the last kept one, which cut bends: drawn up to 135 m (28 px at 2,500 m) beside the route the imagery shows.
+  var COARSE_TOL_M = 15, COARSE_MAX_M = 1500;
   var SEG_CAP = [14000, 10000, 7000, 5000];   // segments per frame by v.lod
   var esc = P.esc || function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); };
   var rad = Math.PI / 180;
@@ -80,8 +83,26 @@
     return t.length ? t.join(' / ') + ' kV' : 'voltage not stated';
   }
   function approxM(la1, lo1, la2, lo2) { var x = (lo2 - lo1) * Math.cos((la1 + la2) * 0.5 * rad) * 111320, y = (la2 - la1) * 111320; return Math.sqrt(x * x + y * y); }
+  // the vertices of one mapped run (c: [[lon, lat], ...]) kept in the coarse copy, in order: first and last always, and
+  // between them the farthest vertex from the chord while it is more than COARSE_TOL_M off, or the middle one while the
+  // chord is longer than COARSE_MAX_M (local flat metres; a stack, no recursion)
+  function coarseKeep(c) {
+    var n = c.length, keep = new Uint8Array(n), st = [0, n - 1], kx = Math.cos(c[0][1] * rad) * 111320, ky = 111320;
+    keep[0] = keep[n - 1] = 1;
+    while (st.length) {
+      var b = st.pop(), a = st.pop(); if (b - a < 2) continue;
+      var bx = (c[b][0] - c[a][0]) * kx, by = (c[b][1] - c[a][1]) * ky, L2 = bx * bx + by * by, best = -1, bi = -1;
+      for (var i = a + 1; i < b; i++) {
+        var px = (c[i][0] - c[a][0]) * kx, py = (c[i][1] - c[a][1]) * ky, t = L2 > 0 ? Math.max(0, Math.min(1, (px * bx + py * by) / L2)) : 0;
+        var dx = px - t * bx, dy = py - t * by, d = dx * dx + dy * dy; if (d > best) { best = d; bi = i; }
+      }
+      if (best <= COARSE_TOL_M * COARSE_TOL_M) { if (L2 <= COARSE_MAX_M * COARSE_MAX_M) continue; bi = (a + b) >> 1; }
+      keep[bi] = 1; st.push(a, bi, bi, b);
+    }
+    return keep;
+  }
 
-  // ---- S04 pack lines (fine index on every segment, coarse copy with ~450 m vertex spacing)
+  // ---- S04 pack lines (fine index on every segment, coarse copy within COARSE_TOL_M of the mapped route)
   function packLines(kind, gj) {
     var fs = (gj && gj.features) || [], lines = [], tot = 0;
     fs.forEach(function (f) { var g = f.geometry; if (!g) return; if (g.type === 'LineString') tot += g.coordinates.length; else if (g.type === 'MultiLineString') g.coordinates.forEach(function (c) { tot += c.length; }); });
@@ -103,11 +124,11 @@
           if (i) { var a = at - 1, k1 = ckey(ll[a * 2], ll[a * 2 + 1]), k2 = ckey(ll[at * 2], ll[at * 2 + 1]); addCell(fine, k1, a); if (k2 !== k1) addCell(fine, k2, a); }
           at++;
         }
-        // coarse: first, every vertex >= COARSE_M from the last kept one, last
-        var lastLa = c[0][1], lastLo = c[0][0]; cll.push(lastLa, lastLo); L.cn = 1;
+        // coarse: the mapped vertices that keep the drawn line within COARSE_TOL_M of the route (coarseKeep)
+        var kept = coarseKeep(c), lastLa = c[0][1], lastLo = c[0][0]; cll.push(lastLa, lastLo); L.cn = 1;
         for (i = 1; i < c.length; i++) {
           var la = c[i][1], lo = c[i][0];
-          if (i === c.length - 1 || approxM(lastLa, lastLo, la, lo) >= COARSE_M) {
+          if (kept[i]) {
             var ci = cll.length / 2; cll.push(la, lo); L.cn++;
             var k3 = ckey(lastLa, lastLo), k4 = ckey(la, lo); addCell(coarse, k3, ci - 1); if (k4 !== k3) addCell(coarse, k4, ci - 1);
             cseg[ci - 1] = 1; lastLa = la; lastLo = lo;
@@ -197,7 +218,7 @@
   }
   // Level of detail for lines (owner addenda 21 and 23; design K05; relays 1841 and 1935). With the law in
   // PILOT.budget (lane A7: seenSegLL, takeEvenN, thinRuns) the pool is charged to what is on screen, every switched-on
-  // voltage shares one ratio, and a short grant goes to the 450 m copy and then to whole runs in fewer strokes before
+  // voltage shares one ratio, and a short grant goes to the route copy and then to whole runs in fewer strokes before
   // any gap. Without the law the pool is charged for the data box as before, 400 kV first, and the voltages the old
   // table never asked for at this height take what is left: nothing that was drawn before is lost.
   var EV_ID = { '400': 'grid-400', '275': 'grid-275', '132': 'grid-132', '66': 'grid-66' };
@@ -243,7 +264,7 @@
         });
         return segs;
       };
-      var jobs = [], wants = {}, grants = {}, drawn = {}, step = useCoarse ? '450 m' : 'mapped';
+      var jobs = [], wants = {}, grants = {}, drawn = {}, step = useCoarse ? 'route copy (15 m)' : 'mapped';
       if (law) {
         var all = function (coarse) {
           var t = 0; jobs = kinds.map(function (k) { var sg = gather(k, coarse); t += sg.length; return { k: k, segs: sg, coarse: coarse, thin: !!isThin[k], ends: null }; });
@@ -251,10 +272,10 @@
         };
         var tot = all(useCoarse);
         if (!useCoarse) {
-          // mapped vertices do not fit: every voltage goes to the 450 m copy together, and comes back only when the
+          // mapped vertices do not fit: every voltage goes to the route copy together, and comes back only when the
           // mapped vertices have fitted with a tenth to spare for 30 frames, so the picture does not flicker
           var calm = B.steady ? B.steady('grid-mapped', tot <= B.left() * 0.9) : 30;
-          if (tot > B.left() || (self._coarse && calm < 30)) { self._coarse = true; step = '450 m'; tot = all(true); } else self._coarse = false;
+          if (tot > B.left() || (self._coarse && calm < 30)) { self._coarse = true; step = 'route copy (15 m)'; tot = all(true); } else self._coarse = false;
         } else self._coarse = false;
         for (var q = 0; q < jobs.length; q++) EV_W[q] = jobs[q].segs.length;
         B.takeEvenN('grid', EV_W, jobs.length, EV_G);   // one ratio for every voltage; a voltage that wants never gets 0 while any is left
@@ -262,7 +283,7 @@
           var want = jb.segs.length, gk = EV_G[q], n = want, note = '';
           wants[jb.k] = want; grants[jb.k] = gk;
           if (gk < want) {
-            // still short on the 450 m copy: whole runs in fewer strokes, never single segments with gaps between them
+            // still short on the route copy: whole runs in fewer strokes, never single segments with gaps between them
             var own = LN[jb.k].cowner, runs = 0, ps = -2, po = -1, i, s;
             if (!jb.coarse) { jb.coarse = true; jb.segs = gather(jb.k, true); want = jb.segs.length; }
             jb.segs.sort(numUp);
@@ -306,7 +327,7 @@
         // chords come back for taps. Without the module the lines are drawn flat below.
         var L3 = !jb.thin && P.lines3d && P.lines3d.active() ? P.lines3d : null;
         if (L3) {
-          // WP15B: the points of the 450 m copy are not the source way's own nodes, so no tower marker is ever asked
+          // WP15B: the points of the route copy are not the source way's own nodes, so no tower marker is ever asked
           // for on it (bit 64 cleared), however this voltage came to that copy: by height, or by the law when the
           // mapped vertices do not fit. Lk.endv (N4): landed ends of the mapped copy, no marker there. jb.ends: the far end
           // of each stroke when the law drew a run in fewer strokes.
