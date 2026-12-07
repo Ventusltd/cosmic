@@ -63,7 +63,12 @@ The record (from, to, kind, reason, ruling) goes into pilot-live.json, and pilot
 (pilot-<name>.js / .css) needs no record. A rollback to the generation live just before writes its own record (kind
 "rollback"), because it returns to a shell that already passed this rule. At deploy time the gate checks the record
 against the previous generation's own manifest, so a hand-edited pointer cannot drop it.
-Tests: python3 -m pytest -q tools/explore/ci/test_drone_shell_gate.py (6 tests; 5 fail on the code before this).
+A pointer written before this rule (no `previous_shell` key; Drone View 5's pointer, made on main before this lands, is one)
+is read as it was made: the deploy gate does not ask it for a record, and rolling back from it records itself (kind
+"rollback"), so neither the deploy that lands this rule nor the way back can stop on it. The first move made under the
+rule needs the record. A pointer edited by hand to drop both keys reads like such a pointer; the commit's diff shows it.
+Tests: python3 -m pytest -q tools/explore/ci/test_drone_shell_gate.py (9 tests; 5 fail on the code before this, and 2 of
+the 3 for pointers made before the rule, that it deploys and that it rolls back, fail on the first cut of this rule).
 
 ## How to roll this package back
 

@@ -123,3 +123,35 @@ def test_a_hand_edited_pointer_without_the_record_is_refused(world):
     ptr.write_text(json.dumps(p))
     # (the pointer alone can no longer tell; the deploy gate reads the site)
     assert any('shell changed' in x for x in ds.gate(ptr, site))    # the previous generation's own manifest decides
+
+
+# ---- pointers written before this rule (SHELL-2, on Drone View 5). Drone View 5's pointer is made on main by the drone_seal.py
+# without this package, and Drone View 5 changes the shell (pilot.js), so the live pointer this package meets carries neither
+# previous_shell nor shell_change. The deploy that lands the package must not stop on it, and the way back from it must work.
+def made_before_the_rule(ptr: Path, site: Path) -> None:
+    ds.move(ptr, G['b'], str(site), check(site, G['b']), 'the move', 'coordinator')
+    p = json.loads(ptr.read_text())
+    del p['previous_shell'], p['shell_change']           # what drone_seal.py wrote before SHELL-1 c
+    ptr.write_text(json.dumps(p))
+
+
+def test_a_pointer_made_before_the_rule_still_deploys(world):
+    ptr, site = world
+    made_before_the_rule(ptr, site)
+    assert ds.gate(ptr, site) == []
+
+
+def test_a_pointer_made_before_the_rule_rolls_back_without_a_ruling(world):
+    ptr, site = world
+    made_before_the_rule(ptr, site)
+    r = ds.move(ptr, None, str(site))
+    assert r['generation'] == G['a'] and r['shell_change']['kind'] == 'rollback' and ds.gate(ptr, site) == []
+
+
+def test_the_first_move_under_the_rule_needs_the_record(world):
+    ptr, site = world
+    made_before_the_rule(ptr, site)                      # live: G[b]; G[c] has G[a]'s shell, so going there changes the shell
+    with pytest.raises(SystemExit, match='changes the shell'):
+        ds.move(ptr, G['c'], str(site), check(site, G['c']))
+    p = ds.move(ptr, G['c'], str(site), check(site, G['c']), 'back to the earlier shell', 'owner')
+    assert p['shell_change']['from'] == shell_of(site, 'b') and p['previous_shell'] == shell_of(site, 'b') and ds.gate(ptr, site) == []

@@ -386,7 +386,8 @@ def gate(pointer: Path, site: Path | None = None) -> list[str]:
         pshell = ((read_manifest(site / (GEN_PREFIX + prev)) or {}).get('shell') or {}).get('id')
         if pshell and p.get('previous_shell') and p['previous_shell'] != pshell:
             out.append(f'previous_shell {p["previous_shell"]} is not the shell of previous_generation {prev} ({pshell})')
-        elif pshell:
+        elif pshell and 'previous_shell' in p:   # written under the rule (move always writes the key, null at first); a
+            # pointer written before the rule has no such key and is read as it was made (the deploy that lands it must not stop)
             out += [x for x in shell_change_problems(p, pshell) if x not in out]
     return out
 
@@ -438,8 +439,11 @@ def move(path: Path, generation: str | None, source: str, check: dict | None = N
     p = composition(m, msha) | {'previous_generation': old.get('generation'), 'checks': checks}
     old_shell, new_shell = (old.get('shell') or {}).get('id'), p['shell']['id']
     record = None
+    # a pointer written before this rule has no previous_shell key: its previous_generation was still the generation live
+    # just before it, so going back to it is a rollback like any other and never needs a ruling
+    before_rule = 'previous_shell' not in old
     if old_shell and new_shell != old_shell:
-        if rolling_back and new_shell == old.get('previous_shell'):
+        if rolling_back and (new_shell == old.get('previous_shell') or before_rule):
             record = {'from': old_shell, 'to': new_shell, 'kind': 'rollback',
                       'reason': f'rollback to {generation}, live before {old.get("generation")}; its shell was live then',
                       'ruling': {'by': (ruling_by or '').strip() or 'rollback'}}
