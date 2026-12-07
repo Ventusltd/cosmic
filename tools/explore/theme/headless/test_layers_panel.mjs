@@ -147,6 +147,10 @@ if (fs.existsSync(MODULE)) {
     if (!loaded0) t.ok('pylons not loaded high up: the row says when they load, and its switch shows on', () => { assert.equal(r0.state, 'not-loaded'); assert.equal(r0.checked, 'true'); assert.match(r0.text, /loads when you first come below 5,000 m/); });
     const gridRow = () => q.eval(() => { const b = document.querySelector('[data-p-grid-pylons]'); return b ? b.getAttribute('aria-checked') : null; });
     const hasGridRow = gridRow() !== null;
+    // one VISIBLE Pylons row (coordinator's ruling for Drone View 6, option a): while GRID's own row (ART-1) is on the page
+    // the panel's row carries hidden (still in the list and still its proxy, as the checks below drive it); without that row it shows
+    const proxyHidden = () => q.eval(() => { const b = document.querySelector('[data-p-layers] [data-p-layer="pylons"]'); return b ? b.hasAttribute('hidden') : null; });
+    t.ok('one visible Pylons row: the panel\'s row is hidden while GRID\'s own Pylons row is on the page, shown when it is not', () => assert.equal(proxyHidden(), hasGridRow));
     q.click('[data-p-layer="pylons"]'); q.run(300); r0 = row(q.eval(ROWS), 'pylons');
     t.ok('a tap turns pylons off (kept if they have not loaded yet)', () => { assert.equal(r0.state, 'off', r0.text); assert.equal(r0.checked, 'false'); });
     if (hasGridRow) t.ok('one Pylons switch: the tap went through GRID\'s own Pylons row (ART-1), which follows and stores it', () => {
@@ -156,6 +160,7 @@ if (fs.existsSync(MODULE)) {
     t.ok('once the pylons load they stay off: the layer itself is hidden (PILOT.setLayerVisible)', () => assert.equal(q.eval(() => PILOT.layer('pylons').visible), false));
     q.click('[data-p-layer="pylons"]'); q.run(300);
     t.ok('and a tap shows them again, the same switch', () => { assert.equal(q.eval(() => PILOT.layer('pylons').visible), true); assert.equal(row(q.eval(ROWS), 'pylons').checked, 'true'); if (hasGridRow) assert.equal(gridRow(), 'true'); });
+    t.ok('still one visible Pylons row after the switch was used', () => assert.equal(proxyHidden(), hasGridRow));
     await t.done(q);
   }
 

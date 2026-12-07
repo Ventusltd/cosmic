@@ -6,6 +6,9 @@
    Neural school/GA-LAYERS.md.
    - Added, never swapped: no existing row, section or switch is moved, hidden, restyled or reworded. The VIEW radio,
      GRID's own rows and every module panel stay as they are; a row here forwards to the same implementation they use.
+   - One visible Pylons row (coordinator's ruling for Drone View 6, option a): while GRID's own Pylons row (ART-1,
+     [data-p-grid-pylons]) is on the page, this section's Pylons row stays in the list but carries `hidden`; it is still
+     the proxy of that row (same switch, same stored choice), and shows again only if that row is not there.
    - Unloaded is said as unloaded (GridAtlas unloaded-layer-reported-as-unloaded): a layer whose data has not arrived
      reads "not loaded", with its size where it is known; never a count of 0. Could not load says so, with Retry.
    - The catalogue is ENGINE-1's (grid-engine.mjs 0.1.2, pkg/ENGINE-1 1db60d3): catalogue() -> { grounds, layers } with
@@ -262,7 +265,7 @@
     var says = e.says || '', head = says && says.indexOf(e.title + ':') === 0;   // what it is made of, verbatim (TF20)
     var main = head ? says : e.title, sub = (says && !head ? says + ' · ' : '') + stateWords(e);
     return '<button type="button" class="p-sheet-row p-sheet-sw" role="switch" aria-checked="' + on + '" ' + attr +
-      ' data-p-state="' + dataState(e) + '"' + (fixed ? ' aria-disabled="true"' : '') + ' aria-label="' + esc(main + ', ' + (head ? '' : (says ? says + ', ' : '')) + stateWords(e)) + '">' +
+      ' data-p-state="' + dataState(e) + '"' + (fixed ? ' aria-disabled="true"' : '') + (kind === 'layer' && e.id === 'pylons' && gridRowOf('data-p-grid-pylons') ? ' hidden' : '') + ' aria-label="' + esc(main + ', ' + (head ? '' : (says ? says + ', ' : '')) + stateWords(e)) + '">' +
       '<span class="p-sheet-row-t">' + esc(main) + ' <small>' + esc(sub) + '</small></span>' +
       '<i class="p-sheet-sw-k" aria-hidden="true"></i></button>' +
       (e.retry ? '<button type="button" class="p-sheet-row" data-p-layers-retry="' + esc(e.id) + '"><span class="p-sheet-row-t">Retry ' + esc(e.title) + '</span></button>' : '');
