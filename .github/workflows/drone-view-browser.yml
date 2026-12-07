@@ -16,6 +16,29 @@
 # other jobs as an artifact) puts WebKit behind p.chromium and drops Chromium-only launch options. A test that uses a
 # Chromium-only API (a CDP session) fails in WebKit; the summary marks it "Chromium-only API seen".
 #
+# VR-1 (owner addendum 59): the engine and walk previews in WebKit and Chromium. Engine: grid-engine.mjs and its
+# browser suites (test_grid_engine*, test_engine*, test_pilot_pylons.py) are found by the plan like every other suite
+# and wake this workflow when they change. Walk: Grid Explorer's walk mode lives in Ventusltd/globalgrid2050
+# (energy-transition-simulator/<dated build>), whose pushes cannot wake a workflow here; the walk job runs it beside
+# every push and pull request run here, and on demand (no timer trigger, per CVAA self-terminating-loops) (Run workflow: what = walk,
+# drone or both; walk_build = latest or a dated build):
+# one phone journey per engine at 390x844 (load, ground drawn, Walk, thumbstick, arrow key, stop, first-person eye
+# height where that module is wired, back to Map, no page errors), with real network, pictures uploaded.
+#
+# Live: the public Drone View (explore-code/pilot/) opened at 390x844 in both engines whenever the walk job runs: Esri
+# imagery tiles counted (HTTP status, image type, by zoom), the credit line must name Esri and never say "Imagery
+# offline", the picture must not be black, no page errors; the live build.json says which version was checked.
+#
+# Sheet: the satellite column of the picture sheet, at the same fixed poses as ART-1's and TF8's benches (Thorpe Marsh,
+# Abham, Cleve Hill, the 275 kV line west of Thorpe Marsh; the dark view 233 m at tilt 12, 500 m and 2.5 km at tilt 35;
+# ART-1's camera, PILOT.flyTo instant, and its grid switches), with real Esri imagery, which the build machine's benches
+# refuse. Targets are label=spec: a page URL, gen:<generation id> (or gen:preview, gen:newest from
+# pilot-generations.json), or ref:<git ref of this repository> (built here with that tree's own inject.py). A push or
+# pull request pictures its own commit and the live page; Run workflow (what = sheet or both) takes sheet_targets.
+# Cells (PNG), one contact sheet per target and engine, and per-cell tile counts (log lines IG5-SHEET) are uploaded.
+#
+# Actions are pinned by commit (the GridAtlas way: a mutable tag could run code inside a check everyone trusts).
+#
 # The way back: delete this file (git rm .github/workflows/drone-view-browser.yml). Nothing else depends on it.
 
 name: drone-view-browser
@@ -30,6 +53,11 @@ on:
       - 'tools/explore/theme/gridnav-*'
       - 'tools/explore/theme/inject.py'
       - 'tools/explore/theme/conftest.py'
+      - 'tools/explore/theme/grid-engine*'
+      - 'tools/explore/theme/headless/**'
+      - 'tools/explore/theme/test_grid_engine*'
+      - 'tools/explore/theme/test_engine*'
+      - 'tools/explore/theme/test_*walk*'
       - '.github/workflows/drone-view-browser.yml'
   pull_request:
     paths:
@@ -40,9 +68,34 @@ on:
       - 'tools/explore/theme/gridnav-*'
       - 'tools/explore/theme/inject.py'
       - 'tools/explore/theme/conftest.py'
+      - 'tools/explore/theme/grid-engine*'
+      - 'tools/explore/theme/headless/**'
+      - 'tools/explore/theme/test_grid_engine*'
+      - 'tools/explore/theme/test_engine*'
+      - 'tools/explore/theme/test_*walk*'
       - '.github/workflows/drone-view-browser.yml'
   workflow_dispatch:
     inputs:
+      what:
+        description: 'both (everything), drone (Drone View and engine suites), walk (walk previews and the live imagery check), sheet (satellite picture sheet)'
+        type: choice
+        options: [both, drone, walk, sheet]
+        default: both
+      walk_build:
+        description: 'Grid Explorer build for the walk journey: latest, or a dated build such as 202612062324'
+        default: latest
+      live_url:
+        description: 'Drone View page for the live imagery check (runs with walk)'
+        default: 'https://code.globalgrid2050.com/explore-code/pilot/'
+      sheet_targets:
+        description: 'Picture sheet targets, label=spec separated by spaces; spec = URL | gen:<id> | gen:preview | gen:newest | ref:<branch, tag or sha>'
+        default: 'live=https://code.globalgrid2050.com/explore-code/pilot/ preview=gen:preview'
+      sheet_poses:
+        description: 'Poses, height:tilt separated by commas (ART-1 and TF8: the dark view 233:12, then 500:35 and 2500:35)'
+        default: '233:12,500:35,2500:35'
+      sheet_sites:
+        description: 'Sites: thorpe, abham, clevehill, l275'
+        default: 'thorpe,abham,clevehill,l275'
       shards:
         description: 'Parallel jobs per engine'
         default: '6'
@@ -57,17 +110,26 @@ concurrency:
 env:
   PW_VERSION: '1.63.0'              # the build machine's Playwright, so a red here and a red there mean the same thing
   DV_SUITE_TIMEOUT: '900'           # seconds per suite; a timeout is a failure, not a retry (RULES.md)
-  DV_EXCLUDE: ''                    # suites left out, space-separated, each with its reason in the commit that adds it
+  # Suites left out, space-separated, each with its reason. The plan adds test_pilot_pylons.py by itself when
+  # explore-code.yml has the blocking pilot-mobile gate that runs it in Chromium and WebKit (not run twice).
+  DV_EXCLUDE: ''
+  # Single tests left out, one per line with the reason; listed in the logs as "left out", never counted as passed.
+  DV_DESELECT: |
+    test_highway_rules.py::test_h37_the_go_no_go_checklist_names_real_tests  looks for named tests in /tmp/vk/build/bin, which exists only on the build machine
 
 jobs:
   plan:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
       shards: ${{ steps.plan.outputs.shards }}
+      walk: ${{ steps.plan.outputs.walk }}
+      sheet: ${{ steps.plan.outputs.sheet }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: '3.12'
       - name: Write the runner (dv.py)
@@ -79,6 +141,11 @@ jobs:
             python dv.py plan    THEME_DIR SHARDS     -> JSON list of shards [{"n": 1, "suites": "test_a.py test_b.py"}, ...]
             python dv.py run     THEME_DIR OUT_DIR SUITE...   (runs each suite on its own, re-runs only the failed tests once)
             python dv.py summary RESULTS_DIR          -> Markdown table: suite by engine, passed / FLAKY / FAILED
+            python dv.py walk    SITE_ROOT BUILD OUT LEG  (Grid Explorer walk mode at 390x844: load, ground, Walk, thumbstick, keys,
+                                                       stop, leave; BUILD 'latest' follows energy-transition-simulator/latest)
+            python dv.py live    URL OUT LEG          (public Drone View: Esri tiles counted, credit names Esri, never 'Imagery offline')
+            python dv.py sheet   TARGETS OUT LEG [POSES [SITES]]  (satellite column of the picture sheet at ART-1/TF8's poses;
+                                                       TARGETS 'label=spec ...', spec = https://... | gen:<id>|preview|newest | ref:<git ref>)
             pytest -p dv ...                          (plugin: DV_ENGINE=webkit puts WebKit behind p.chromium; DV_MOBILE=1 keeps
                                                        the phone-sized cases, 390x844 with touch for contexts that name no size,
                                                        and leaves out cases parametrised wider than 900 px; a screenshot of every
@@ -88,6 +155,7 @@ jobs:
           it is never folded into "passed". The fixed waits (wait_for_timeout, time.sleep) in each suite are counted and shown
           beside it, because those are where timing-dependent failures live.
           """
+          import io
           import json
           import os
           import re
@@ -112,7 +180,8 @@ jobs:
 
           def browser_suites(theme):
               theme = Path(theme)
-              names = sorted({p.name for p in theme.glob('test_pilot_*.py')} | {'test_gridnav_parity.py', 'test_highway_rules.py'})
+              names = sorted({p.name for pat in ('test_pilot_*.py', 'test_grid_engine*.py', 'test_engine*.py', 'test_*walk*.py')
+                              for p in theme.glob(pat)} | {'test_gridnav_parity.py', 'test_highway_rules.py'})
               skip = set(os.environ.get('DV_EXCLUDE', '').split())
               out = []
               for n in names:
@@ -174,6 +243,23 @@ jobs:
               return rc, round(time.time() - t0, 1), log, xml
 
 
+          def _echo_failures(log, suite, engine, limit=160):
+              """The failure part of a suite's log, into the job log itself (artifacts are not readable from everywhere)."""
+              lines = log.read_text(errors='replace').splitlines()
+              keep, on = [], False
+              for ln in lines:
+                  if re.match(r'^=+ (FAILURES|ERRORS) =+$', ln):
+                      on = True
+                  if re.match(r'^=+ (short test summary info|warnings summary) =+$', ln):
+                      on = False
+                  if on and (ln.startswith(('E ', '___', '> ')) or re.match(r'^\S+\.py:\d+:', ln)):
+                      keep.append(ln)
+              keep += [ln for ln in lines if ln.startswith(('FAILED ', 'ERROR '))]
+              print('::group::%s on %s: failures (from %s)' % (suite, engine, log.name))
+              print('\n'.join(keep[-limit:]) or '\n'.join(lines[-40:]))
+              print('::endgroup::', flush=True)
+
+
           def run(theme, out, suites):
               out = Path(out)
               for d in ('logs', 'junit', 'shots', 'results', 'deselected', 'cache'):
@@ -201,17 +287,21 @@ jobs:
                   else:
                       status = 'error'              # collection error, usage error or internal error (exit %d)
                   logtxt = log.read_text(errors='replace')
+                  dsel = out / 'deselected' / (suite + '.txt')
+                  dlines = [l.split('\t', 1) for l in dsel.read_text().splitlines() if l] if dsel.is_file() else []
+                  named = ['%s (%s)' % (x[0].split('::', 1)[-1], x[1]) for x in dlines if len(x) == 2 and x[1] != 'wider than 900 px']
                   res = {'suite': suite, 'leg': engine, 'status': status, 'exit': rc, 'seconds': secs, 'rerun_seconds': rerun_secs,
                          'counts': counts, 'failed_first': failed, 'failed': rerun_failed if status == 'failed' else ([] if status == 'flaky' else failed),
                          'flaky': flaky, 'fixed_waits': len(WAITS.findall(src)),
-                         'deselected': len((out / 'deselected' / (suite + '.txt')).read_text().split('\n')) - 1
-                         if (out / 'deselected' / (suite + '.txt')).is_file() else 0,
+                         'deselected': len(dlines), 'left_out': named,
                          'engine_limit': bool(ENGINE_LIMIT.search(logtxt)) and engine != 'chromium-mobile',
                          'last_line': (logtxt.strip().splitlines() or [''])[-1][:200]}
                   (out / 'results' / (suite + '.json')).write_text(json.dumps(res, indent=1))
                   print('IG5-DV %s %s %s tests=%d failed=%d skipped=%d deselected=%d flaky=%d waits=%d s=%.0f | %s' % (
                       engine, suite, status.upper(), counts['tests'], counts['failures'] + counts['errors'], counts['skipped'],
                       res['deselected'], len(flaky), res['fixed_waits'], secs + rerun_secs, res['last_line']), flush=True)
+                  if status in ('failed', 'timeout', 'error', 'flaky'):
+                      _echo_failures(log, suite, engine)
                   if status in ('failed', 'timeout', 'error'):
                       bad += 1
                       print('::error title=%s on %s::%s %s (%s)' % (suite, engine, suite, status, ', '.join(res['failed'][:5]) or res['last_line']))
@@ -249,19 +339,442 @@ jobs:
                           cell += ', %d skipped' % c['skipped']
                       if r.get('engine_limit'):
                           cell += ' (Chromium-only API seen)'
+                      if r.get('tiles'):
+                          cell += ', %d Esri tiles, %d failed' % (r['tiles']['ok'], r['tiles']['failed'] + r['tiles']['http_error'])
                       cells.append(cell)
                   L.append('| %s | %d | %s |' % (s, waits, ' | '.join(cells)))
               L.append('')
               for l in legs:
                   L.append('**%s**: %s' % (l, ', '.join('%d %s' % (n, k) for k, n in sorted(tally[l].items()))))
               L.append('')
-              for kind, key in (('Failed tests', 'failed'), ('Flaky tests (failed, then passed alone)', 'flaky')):
-                  items = ['- %s, %s: `%s`' % (l, s, t) for s in sorted(rows) for l in legs if rows[s].get(l) for t in rows[s][l][key]]
+              for kind, key in (('Failed tests', 'failed'), ('Flaky tests (failed, then passed alone)', 'flaky'),
+                                ('Left out on purpose (pass only on the build machine; DV_DESELECT)', 'left_out')):
+                  items = ['- %s, %s: `%s`' % (l, s, t) for s in sorted(rows) for l in legs if rows[s].get(l) for t in rows[s][l].get(key, [])]
                   if items:
                       L += ['### ' + kind, ''] + items[:200] + ['']
               print('IG5-DV SUMMARY ' + '; '.join('%s: %s' % (l, ', '.join('%d %s' % (n, k) for k, n in sorted(tally[l].items()))) for l in legs),
                     file=sys.stderr)
               return '\n'.join(L) + '\n'
+
+
+          # ---------------------------------------------------------------- walk previews (Grid Explorer, VR-1 C)
+          WALK_JS = r"""(() => { const S = window.SIM, m = S && S.map; if (!m) return null; const c = m.getCenter(), w = document.getElementById('walk');
+            return { lon: c.lng, lat: c.lat, pitch: m.getPitch(), zoom: m.getZoom(), bearing: m.getBearing(), loaded: !!(m.loaded && m.loaded()),
+                     walkOn: !!(w && w.classList.contains('on')), fps: window.walkFps ? window.walkFps.state() : null }; })()"""
+
+
+          def _metres(a, b):
+              import math
+              k = 111320.0
+              return math.hypot((b['lat'] - a['lat']) * k, (b['lon'] - a['lon']) * k * math.cos(math.radians(a['lat'])))
+
+
+          def _lit(png):
+              """Share of pixels that are not near-black (a black frame is a failure, VR-1)."""
+              try:
+                  from PIL import Image
+                  import io
+                  im = Image.open(io.BytesIO(png)).convert('L').resize((97, 211))
+                  px = list(im.getdata())
+                  return round(sum(1 for v in px if v > 24) / len(px), 3)
+              except Exception:
+                  return None
+
+
+          def walk(site_root, build, out, leg):
+              """Grid Explorer's walk mode at 390x844 in one engine: load, ground drawn, Walk, thumbstick, keys, stop, leave."""
+              import functools, http.server, socketserver, threading
+              from playwright.sync_api import sync_playwright
+              out = Path(out); (out / 'shots').mkdir(parents=True, exist_ok=True)
+              root = Path(site_root)
+              ets = root / 'energy-transition-simulator'
+              if build == 'latest':
+                  m = re.search(r'\.\./(\d{12})/overlay\.html', (ets / 'latest' / 'index.html').read_text(errors='replace'))
+                  build = m.group(1) if m else sorted(p.name for p in ets.iterdir() if re.fullmatch(r'\d{12}', p.name))[-1]
+              h = functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(root))
+              h.log_message = lambda *a, **k: None
+              srv = socketserver.ThreadingTCPServer(('127.0.0.1', 0), h); srv.daemon_threads = True
+              threading.Thread(target=srv.serve_forever, daemon=True).start()
+              url = 'http://127.0.0.1:%d/energy-transition-simulator/%s/overlay.html' % (srv.server_address[1], build)
+              checks, errs, failed_req = [], [], []
+
+              def chk(name, ok, **d):
+                  checks.append({'check': name, 'ok': bool(ok), **d})
+                  print('IG5-WALK %s %s %s %s' % (leg, 'PASS' if ok else 'FAIL', name, json.dumps(d)[:300]), flush=True)
+
+              with sync_playwright() as p:
+                  bt = p.webkit if leg == 'webkit' else p.chromium
+                  b = bt.launch()
+                  ctx = b.new_context(viewport={'width': 390, 'height': 844}, has_touch=True, is_mobile=True, device_scale_factor=2)
+                  pg = ctx.new_page()
+                  pg.on('pageerror', lambda e: errs.append(str(e)[:300]))
+                  pg.on('requestfailed', lambda r: failed_req.append(r.url[:160]))
+                  mirror = os.environ.get('DV_CDN_MIRROR')      # optional: a local copy of the npm packages the page takes from jsDelivr
+                  if mirror:
+                      def from_mirror(route):
+                          m = re.search(r'/npm/([^/@]+)@[^/]+/(.*)$', route.request.url)
+                          f = Path(mirror) / m.group(1) / m.group(2) if m else None
+                          return route.fulfill(path=str(f)) if f and f.is_file() else route.continue_()
+                      pg.route('https://cdn.jsdelivr.net/**', from_mirror)
+                  st = lambda: pg.evaluate(WALK_JS)
+                  shot = lambda n: pg.screenshot(path=str(out / 'shots' / ('walk-%s-%s.png' % (leg, n))))
+                  try:
+                      pg.goto(url, wait_until='load', timeout=60000)
+                      pg.wait_for_function('window.SIM && window.SIM.map', timeout=45000)
+                      try:
+                          pg.wait_for_function('window.SIM.map.loaded()', timeout=60000)
+                      except Exception:
+                          pass
+                      pg.wait_for_timeout(1500)
+                      s0 = st(); lit = _lit(pg.screenshot()); shot('1-loaded')
+                      chk('page loads, SIM.map ready, map loaded', s0 and s0['loaded'], build=build, state=s0)
+                      chk('ground drawn at start (not a black frame)', lit is not None and lit > 0.2, lit=lit)
+                      wb = pg.query_selector('#walk')
+                      box = wb.bounding_box() if wb else None
+                      chk('Walk button on screen at 390x844', box and box['x'] >= 0 and box['x'] + box['width'] <= 390 and box['y'] + box['height'] <= 844, box=box)
+                      if wb:
+                          wb.tap(); pg.wait_for_timeout(1500)
+                      s1 = st(); shot('2-walk')
+                      chk('Walk: button on, camera tilted to eye level', s1 and s1['walkOn'] and s1['pitch'] >= 75 and s1['zoom'] >= 18, state=s1)
+                      lit = _lit(pg.screenshot())
+                      chk('ground drawn in Walk (not a black frame)', lit is not None and lit > 0.2, lit=lit)
+                      j = pg.query_selector('#joy'); jb = j.bounding_box() if j else None
+                      if jb:
+                          cx, cy = jb['x'] + jb['width'] / 2, jb['y'] + jb['height'] / 2
+                          a = st(); pg.mouse.move(cx, cy); pg.mouse.down(); pg.mouse.move(cx, cy - 45, steps=4)
+                          pg.wait_for_timeout(2000); bb = st(); pg.mouse.up(); pg.wait_for_timeout(300)
+                          d = _metres(a, bb)
+                          chk('thumbstick forward moves the walker', d > 2, metres=round(d, 1), metres_per_s=round(d / 2, 1))
+                          c1 = st(); pg.wait_for_timeout(600); c2 = st()
+                          chk('let go: the walker stops', _metres(c1, c2) < 0.5, drift_m=round(_metres(c1, c2), 2))
+                      else:
+                          chk('thumbstick present (#joy)', False)
+                      a = st(); pg.keyboard.down('ArrowUp'); pg.wait_for_timeout(1000); pg.keyboard.up('ArrowUp'); pg.wait_for_timeout(200)
+                      d = _metres(a, st())
+                      chk('arrow key forward moves the walker', d > 1, metres=round(d, 1)); shot('3-walked')
+                      if s1 and s1.get('fps') is not None:
+                          pg.evaluate('window.walkFps.enter()'); pg.wait_for_timeout(1500); f = st()['fps']
+                          eye = (f['eyeZ'] - f['ground']) if f and f.get('eyeZ') is not None and f.get('ground') is not None else None
+                          chk('first-person walk: eye about 1.7 m above the ground', eye is not None and abs(eye - 1.7) < 0.6, eye_m=eye)
+                          pg.evaluate('window.walkFps.leave()'); pg.wait_for_timeout(900)
+                      m2 = pg.query_selector('#map2d')
+                      if m2:
+                          m2.tap(); pg.wait_for_timeout(1500)
+                      s3 = st(); shot('4-left')
+                      chk('leave Walk (Map): camera back to a map view', s3 and not s3['walkOn'] and s3['pitch'] < 10, state=s3)
+                  except Exception as e:
+                      chk('walk journey ran to the end', False, error=str(e)[:300])
+                      try:
+                          shot('9-error')
+                      except Exception:
+                          pass
+                  chk('no page errors', not errs, errors=errs[:10])
+                  b.close()
+              srv.shutdown()
+              bad = [c for c in checks if not c['ok']]
+              res = {'suite': 'walk:' + build, 'leg': leg, 'status': 'failed' if bad else 'passed', 'checks': checks,
+                     'failed_requests': failed_req[:40], 'counts': {'tests': len(checks), 'failures': len(bad), 'errors': 0, 'skipped': 0},
+                     'failed': [c['check'] for c in bad], 'flaky': [], 'fixed_waits': 0, 'left_out': []}
+              (out / 'results').mkdir(parents=True, exist_ok=True)
+              (out / 'results' / ('walk-%s.json' % build)).write_text(json.dumps(res, indent=1))
+              print('IG5-DV %s walk:%s %s checks=%d failed=%d failed_requests=%d' % (leg, build, res['status'].upper(), len(checks), len(bad), len(failed_req)))
+              return 1 if bad else 0
+
+
+          # ---------------------------------------------------------------- live Drone View: does the satellite picture load?
+          ESRI = re.compile(r'^https://server\.arcgisonline\.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/\d+/\d+/\d+')
+
+
+          def live(url, out, leg, settle_s=25):
+              """The public Drone View at 390x844 in one engine: Esri imagery tiles loaded (counted), the credit line names Esri
+              and never says 'Imagery offline', the picture is not black, no page errors. Reads the live build.json first."""
+              from playwright.sync_api import sync_playwright
+              out = Path(out); (out / 'shots').mkdir(parents=True, exist_ok=True)
+              checks, errs = [], []
+              t = {'ok': 0, 'http_error': 0, 'failed': 0, 'not_image': 0, 'bytes': 0, 'statuses': {}, 'zooms': {}}
+
+              def chk(name, ok, **d):
+                  checks.append({'check': name, 'ok': bool(ok), **d})
+                  print('IG5-LIVE %s %s %s %s' % (leg, 'PASS' if ok else 'FAIL', name, json.dumps(d)[:400]), flush=True)
+
+              def on_resp(r):
+                  if not ESRI.match(r.url):
+                      return
+                  st = r.status
+                  t['statuses'][str(st)] = t['statuses'].get(str(st), 0) + 1
+                  z = r.url.split('/tile/', 1)[1].split('/', 1)[0]
+                  if 200 <= st < 300:
+                      ct = (r.headers.get('content-type') or '')
+                      if ct.startswith('image/'):
+                          t['ok'] += 1; t['zooms'][z] = t['zooms'].get(z, 0) + 1
+                          try:
+                              t['bytes'] += int(r.headers.get('content-length') or 0)
+                          except ValueError:
+                              pass
+                      else:
+                          t['not_image'] += 1
+                  else:
+                      t['http_error'] += 1
+
+              def on_fail(r):
+                  if ESRI.match(r.url):
+                      t['failed'] += 1
+
+              with sync_playwright() as p:
+                  b = (p.webkit if leg == 'webkit' else p.chromium).launch()
+                  ctx = b.new_context(viewport={'width': 390, 'height': 844}, has_touch=True, is_mobile=True, device_scale_factor=3)
+                  pg = ctx.new_page()
+                  pg.on('pageerror', lambda e: errs.append(str(e)[:300]))
+                  pg.on('response', on_resp)
+                  pg.on('requestfailed', on_fail)
+                  build = {}
+                  try:
+                      r = pg.request.get(url.rsplit('/', 1)[0] + '/build.json', headers={'Cache-Control': 'no-cache'})
+                      build = r.json() if r.ok else {'status': r.status}
+                  except Exception as e:
+                      build = {'error': str(e)[:120]}
+                  print('IG5-LIVE %s live build.json: sha=%s built=%s release=%s' % (leg, build.get('sha'), build.get('built_utc'),
+                        (build.get('release') or {}).get('mode')), flush=True)
+                  credit, mode = '', None
+                  try:
+                      pg.goto(url, wait_until='load', timeout=60000)
+                      pg.wait_for_function('!!window.PILOT', timeout=45000)
+                      t0 = time.time()
+                      while time.time() - t0 < settle_s:
+                          pg.wait_for_timeout(1000)
+                          credit = pg.evaluate("(document.getElementById('credit') || {}).textContent || ''")
+                          if t['ok'] >= 12 and 'Imagery: Esri' in credit:
+                              break
+                      pg.wait_for_timeout(1500)
+                      credit = pg.evaluate("(document.getElementById('credit') || {}).textContent || ''")
+                      mode = pg.evaluate("window.PILOT && PILOT.mode ? PILOT.mode() : null")
+                      png = pg.screenshot(path=str(out / 'shots' / ('live-%s.png' % leg)))
+                      lit = _lit(png)
+                      chk('Esri imagery tiles load on live Drone View', t['ok'] > 0, tiles_loaded=t['ok'], by_zoom=t['zooms'],
+                          http_statuses=t['statuses'], failed=t['failed'], not_image=t['not_image'], bytes=t['bytes'], seconds=round(time.time() - t0, 1))
+                      chk('credit line names the imagery (Esri)', 'Imagery: Esri' in credit, credit=credit[:240], view=mode)
+                      chk('no "Imagery offline" in the credit line', 'Imagery offline' not in credit, credit=credit[:240])
+                      chk('picture not black (share of lit pixels)', lit is not None and lit > 0.2, lit=lit)
+                  except Exception as e:
+                      chk('live page ran to the end', False, error=str(e)[:300])
+                  chk('no page errors', not errs, errors=errs[:10])
+                  b.close()
+              bad = [c for c in checks if not c['ok']]
+              res = {'suite': 'live:pilot', 'leg': leg, 'status': 'failed' if bad else 'passed', 'checks': checks, 'url': url,
+                     'build': {k: build.get(k) for k in ('sha', 'built_utc', 'release', 'generation') if k in build}, 'tiles': t,
+                     'counts': {'tests': len(checks), 'failures': len(bad), 'errors': 0, 'skipped': 0},
+                     'failed': [c['check'] for c in bad], 'flaky': [], 'fixed_waits': 0, 'left_out': []}
+              (out / 'results').mkdir(parents=True, exist_ok=True)
+              (out / 'results' / 'live-pilot.json').write_text(json.dumps(res, indent=1))
+              print('IG5-DV %s live:pilot %s esri_tiles=%d failed=%d credit=%r sha=%s' % (leg, res['status'].upper(), t['ok'], t['failed'],
+                    credit[:120], build.get('sha')), flush=True)
+              return 1 if bad else 0
+
+
+          # ---------------------------------------------------------------- satellite column of the picture sheet (ART-1 / TF8 poses)
+          # The same fixed poses as ART-1's bench (art1_bench.py PLACES, its camera and grid switches) and TF8's sheet (vr_sheet.py:
+          # Cleve Hill, the dark view 233 m at tilt 12, 500 m and 2.5 km at tilt 35), but with real imagery: on GitHub's runner
+          # the Esri tiles load, where the build machine's benches refuse them and draw the stylised grid.
+          SHEET_SITES = {   # name: (lat, lon, heading, words); thorpe, abham, l275 from ART-1, clevehill from TF8
+              'thorpe': (53.5755438, -1.0894264, 240, 'Thorpe Marsh 400/275 kV'),
+              'abham': (50.4716794, -3.7303549, 20, 'Abham 400/132 kV'),
+              'clevehill': (51.3397411, 0.9387812, 30, 'Cleve Hill Solar Park 400 kV'),
+              'l275': (53.5832693, -1.2828074, 212, '275 kV line W of Thorpe Marsh (GridAtlas 275 kV row 365)'),
+          }
+          SHEET_POSES = '233:12,500:35,2500:35'
+          GRID_ON = "try { localStorage.setItem('p-grid-on', JSON.stringify({'400': true, '275': true, '132': true, '66': true, subs: true})); } catch (e) {}"
+          DV_CAM = """(a) => { const sd = a.agl / Math.tan(a.tilt * Math.PI / 180);
+            return PILOT.flyTo(a.lat, a.lon, { alt: a.agl, dist: sd, hdg: a.hdg, instant: true, source: 'test', beacon: false }).then(() => true, () => false); }"""
+          DV_STATE = """(() => { const o = {}; try { o.mode = PILOT.mode ? PILOT.mode() : null; } catch (e) {}
+            try { o.lod = PILOT.debug().lod; } catch (e) {} try { o.cam = PILOT.camLL(); } catch (e) {}
+            try { if (PILOT.pylons && PILOT.pylons.stats) { const s = PILOT.pylons.stats().frame || {}; o.pylons = { towers: s.towers, lattice: s.lattice, spans: s.spans, why: s.why }; } } catch (e) {}
+            const c = document.getElementById('credit'); o.credit = c ? c.textContent : ''; return o; })()"""
+
+
+          def _black(png):
+              """ART-1's black-frame test: over 97 % of the box (20,150)-(370,650) (phone pixels) at grey level under 12."""
+              try:
+                  from PIL import Image
+                  im = Image.open(io.BytesIO(png)).convert('L').resize((390, 844)).crop((20, 150, 370, 650))
+                  px = list(im.getdata()); dark = sum(1 for v in px if v < 12) / len(px)
+                  return round(dark, 3)
+              except Exception:
+                  return None
+
+
+          def _build_ref(repo, ref, work):
+              """Drone View built from a git ref of cosmic with that tree's own inject.py (as vr_sheet.py build does)."""
+              tree = Path(work) / ('tree-' + re.sub(r'[^A-Za-z0-9_.-]+', '_', ref)); site = Path(str(tree) + '-site')
+              subprocess.run(['git', '-C', repo, 'fetch', '-q', '--depth', '1', 'origin', ref], check=True)
+              sha = subprocess.run(['git', '-C', repo, 'rev-parse', 'FETCH_HEAD'], check=True, capture_output=True, text=True).stdout.strip()
+              tree.mkdir(parents=True, exist_ok=True)
+              subprocess.run('git -C "%s" archive FETCH_HEAD | tar -x -C "%s"' % (repo, tree), shell=True, check=True)
+              code = ("import importlib.util, sys; from pathlib import Path; t = Path(sys.argv[1]); s = Path(sys.argv[2]); "
+                      "sp = importlib.util.spec_from_file_location('inj', t / 'tools/explore/theme/inject.py'); m = importlib.util.module_from_spec(sp); "
+                      "sp.loader.exec_module(m); v = m.copy_assets(s); m.sync_pilot(s, v)")
+              subprocess.run([sys.executable, '-c', code, str(tree), str(site)], check=True, env=dict(os.environ, PILOT_BUILD_SHA=sha))
+              (site / 'index.html').exists() or (site / 'index.html').write_text('<!doctype html><title>Explore Code</title>')
+              (site / 'favicon.ico').exists() or (site / 'favicon.ico').write_bytes(b'')
+              return site, sha
+
+
+          def _serve(d):
+              import functools, http.server, socketserver, threading
+              h = functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(d)); h.log_message = lambda *a, **k: None
+              srv = socketserver.ThreadingTCPServer(('127.0.0.1', 0), h); srv.daemon_threads = True
+              threading.Thread(target=srv.serve_forever, daemon=True).start()
+              return 'http://127.0.0.1:%d' % srv.server_address[1]
+
+
+          def _resolve(spec, repo, work, base):
+              """label=spec -> (page url, words). spec: https://... | gen:<id> | gen:preview | gen:newest | ref:<git ref>."""
+              import urllib.request
+              if spec.startswith('ref:'):
+                  site, sha = _build_ref(repo, spec[4:], work)
+                  return _serve(site) + '/pilot/index.html', 'cosmic %s (%s), built here with its own inject.py' % (spec[4:], sha[:7])
+              if spec.startswith('gen:'):
+                  g = spec[4:]
+                  if g in ('preview', 'newest'):
+                      j = json.loads(urllib.request.urlopen(base.rstrip('/') + '/pilot-generations.json?ig5=%d' % time.time(), timeout=30).read())
+                      g = j.get('preview') if g == 'preview' else (j.get('generations') or [{}])[-1].get('id')
+                      if not g:
+                          return None, 'no %s generation listed in pilot-generations.json' % spec[4:]
+                  return base.rstrip('/') + '/pilot-%s/index.html' % g, 'generation %s on the public site' % g
+              url = spec if not spec.endswith('/') else spec + 'index.html'
+              return url, 'public page'
+
+
+          def _contact(cells, out_png, title):
+              try:
+                  from PIL import Image, ImageDraw
+              except Exception:
+                  return False
+              sites = list(dict.fromkeys(c['site'] for c in cells)); poses = list(dict.fromkeys(c['pose'] for c in cells))
+              cw, ch, lw, th = 195, 422, 120, 34
+              sheet = Image.new('RGB', (lw + cw * len(poses), th + 18 + ch * len(sites)), (16, 18, 24)); d = ImageDraw.Draw(sheet)
+              d.text((6, 6), title[:150], fill=(230, 230, 230))
+              for j, ps in enumerate(poses):
+                  d.text((lw + j * cw + 6, th), ps, fill=(200, 220, 255))
+              for i, st in enumerate(sites):
+                  d.text((6, th + 18 + i * ch + 6), st, fill=(200, 220, 255))
+                  for j, ps in enumerate(poses):
+                      c = next((c for c in cells if c['site'] == st and c['pose'] == ps), None)
+                      x, y = lw + j * cw, th + 18 + i * ch
+                      if c and c.get('png') and Path(c['png']).is_file():
+                          sheet.paste(Image.open(c['png']).convert('RGB').resize((cw, ch)), (x, y))
+                          d.text((x + 4, y + ch - 14), 'tiles %s  %s' % (c.get('tiles', 0), c.get('verdict', '')), fill=(255, 255, 160))
+                      else:
+                          d.text((x + 6, y + 40), 'not taken', fill=(255, 120, 120))
+              sheet.save(out_png)
+              return True
+
+
+          def sheet(targets, out, leg, poses=SHEET_POSES, sites='thorpe,abham,clevehill,l275', repo='cosmic',
+                    base='https://code.globalgrid2050.com/explore-code'):
+              """The satellite column: every target x site x pose at 390x844 (2x, touch) in one engine, real imagery, tiles counted."""
+              from playwright.sync_api import sync_playwright
+              out = Path(out); work = out / 'build'; work.mkdir(parents=True, exist_ok=True)
+              poses = [tuple(int(v) for v in p.split(':')) for p in poses.split(',') if p]
+              sites = [x for x in sites.split(',') if x in SHEET_SITES]
+              items = [t.split('=', 1) if '=' in t else (re.sub(r'\W+', '_', t)[:20], t) for t in re.split(r'[\s,]+', targets.strip()) if t]
+              bad_total = 0
+              with sync_playwright() as p:
+                  b = (p.webkit if leg == 'webkit' else p.chromium).launch()
+                  for label, spec in items:
+                      cells, errs, notes = [], [], []
+                      t = {'ok': 0, 'failed': 0, 'http_error': 0}
+                      try:
+                          url, words = _resolve(spec, repo, str(work), base)
+                      except Exception as e:
+                          url, words = None, 'could not prepare %s: %s' % (spec, str(e)[:200])
+                      print('IG5-SHEET %s %s: %s -> %s' % (leg, label, words, url), flush=True)
+                      if not url:
+                          res = {'suite': 'sheet:' + label, 'leg': leg, 'status': 'error', 'target': spec, 'words': words,
+                                 'counts': {'tests': 1, 'failures': 1, 'errors': 0, 'skipped': 0}, 'failed': [words], 'flaky': [],
+                                 'fixed_waits': 0, 'left_out': []}
+                          (out / 'results').mkdir(parents=True, exist_ok=True)
+                          (out / 'results' / ('sheet-%s.json' % label)).write_text(json.dumps(res, indent=1)); bad_total += 1
+                          continue
+                      ctx = b.new_context(viewport={'width': 390, 'height': 844}, device_scale_factor=2, has_touch=True, is_mobile=True,
+                                          reduced_motion='reduce')
+                      ctx.add_init_script(GRID_ON)
+                      pg = ctx.new_page(); seen = {'n': 0, 'last': time.time()}
+
+                      def on_resp(r, t=t, seen=seen):
+                          if ESRI.match(r.url):
+                              seen['n'] += 1; seen['last'] = time.time()
+                              if 200 <= r.status < 300 and (r.headers.get('content-type') or '').startswith('image/'):
+                                  t['ok'] += 1
+                              else:
+                                  t['http_error'] += 1
+
+                      def on_fail(r, t=t):
+                          if ESRI.match(r.url):
+                              t['failed'] += 1
+                      pg.on('response', on_resp); pg.on('requestfailed', on_fail)
+                      pg.on('pageerror', lambda e, errs=errs: errs.append(str(e)[:200]))
+                      la0, lo0 = SHEET_SITES[sites[0]][:2]
+                      build = {}
+                      try:
+                          r = pg.request.get(url.rsplit('/', 1)[0] + '/build.json', headers={'Cache-Control': 'no-cache'})
+                          build = r.json() if r.ok else {}
+                      except Exception:
+                          pass
+                      try:
+                          pg.goto(url.split('#')[0] + '#at=%.5f,%.5f,3000' % (la0, lo0), wait_until='load', timeout=60000)
+                          pg.wait_for_function('window.PILOT && PILOT.flyTo && PILOT.debug && PILOT.debug().ready', timeout=60000)
+                          pg.evaluate("(() => { try { const g = PILOT.layer && PILOT.layer('grid'); if (g && g._api) return Promise.all(['400','275','132','66','subs'].map(k => g._api.load(k))).catch(() => 0); } catch (e) {} return 0; })()")
+                          pg.wait_for_timeout(1500)
+                      except Exception as e:
+                          notes.append('page did not start: %s' % str(e)[:200])
+                      d = out / 'sheet' / label; d.mkdir(parents=True, exist_ok=True)
+                      for site in sites:
+                          la, lo, hdg, _ = SHEET_SITES[site]
+                          for agl, tilt in poses:
+                              name = '%s_%d_%d' % (site, agl, tilt); c = {'site': site, 'pose': '%d m tilt %d' % (agl, tilt), 'name': name}
+                              if notes:
+                                  c.update(verdict='ERROR', error=notes[0]); cells.append(c); continue
+                              try:
+                                  n0, ok0, f0 = seen['n'], t['ok'], t['failed'] + t['http_error']
+                                  moved = pg.evaluate(DV_CAM, {'lat': la, 'lon': lo, 'agl': agl, 'tilt': tilt, 'hdg': hdg})
+                                  t0 = time.time()
+                                  while time.time() - t0 < 14:               # the imagery settles: no new tile for 1.5 s, at least 2.5 s
+                                      pg.wait_for_timeout(500)
+                                      if time.time() - t0 > 2.5 and time.time() - seen['last'] > 1.5:
+                                          break
+                                  pg.wait_for_timeout(400)
+                                  st = pg.evaluate(DV_STATE)
+                                  png = pg.screenshot(path=str(d / (name + '.png')))
+                                  dark = _black(png); tiles = t['ok'] - ok0; failed = t['failed'] + t['http_error'] - f0
+                                  cred = st.get('credit') or ''
+                                  verdict = ('BLACK' if dark is not None and dark > 0.97 else
+                                             'NO IMAGERY' if 'Imagery offline' in cred else 'ok')
+                                  c.update(png=str(d / (name + '.png')), tiles=tiles, tiles_failed=failed, dark_share=dark, moved=moved,
+                                           credit=cred[:200], state=st, seconds=round(time.time() - t0, 1), verdict=verdict)
+                              except Exception as e:
+                                  c.update(verdict='ERROR', error=str(e)[:200])
+                              cells.append(c)
+                              print('IG5-SHEET %s %s %-9s %-15s tiles=%-3s failed=%-2s dark=%-5s %s | %s' % (
+                                  leg, label, site, c['pose'], c.get('tiles', '-'), c.get('tiles_failed', '-'), c.get('dark_share', '-'),
+                                  c['verdict'], (c.get('credit') or c.get('error') or '')[:110]), flush=True)
+                      ctx.close()
+                      title = 'IG5 satellite column, %s: %s, %s, 390x844 2x touch; ART-1/TF8 poses; real Esri imagery' % (label, words, leg)
+                      _contact(cells, out / 'sheet' / ('sheet-%s-%s.png' % (label, leg)), title)
+                      bad = [c for c in cells if c['verdict'] != 'ok']
+                      res = {'suite': 'sheet:' + label, 'leg': leg, 'status': 'failed' if bad or errs else 'passed', 'target': spec,
+                             'url': url, 'words': words, 'build': {k: build.get(k) for k in ('sha', 'built_utc', 'release') if k in build},
+                             'cells': [{k: v for k, v in c.items() if k != 'png'} for c in cells], 'page_errors': errs[:10], 'tiles': t,
+                             'counts': {'tests': len(cells), 'failures': len(bad) + (1 if errs else 0), 'errors': 0, 'skipped': 0},
+                             'failed': ['%s %s: %s' % (c['site'], c['pose'], c['verdict']) for c in bad] + (['page errors'] if errs else []),
+                             'flaky': [], 'fixed_waits': 0, 'left_out': []}
+                      (out / 'results').mkdir(parents=True, exist_ok=True)
+                      (out / 'results' / ('sheet-%s.json' % label)).write_text(json.dumps(res, indent=1))
+                      print('IG5-DV %s sheet:%s %s cells=%d ok=%d esri_tiles=%d failed=%d page_errors=%d sha=%s' % (
+                          leg, label, res['status'].upper(), len(cells), len(cells) - len(bad), t['ok'], t['failed'] + t['http_error'],
+                          len(errs), build.get('sha')), flush=True)
+                      bad_total += 1 if bad or errs else 0
+                  b.close()
+              return 1 if bad_total else 0
 
 
           # ---------------------------------------------------------------- pytest plugin (loaded with -p dv)
@@ -319,13 +832,29 @@ jobs:
               return None
 
 
+          def _left_out():
+              """DV_DESELECT: lines 'test_file.py::test_name  reason' (tests that can only pass on the build machine)."""
+              out = {}
+              for ln in os.environ.get('DV_DESELECT', '').splitlines():
+                  ln = ln.strip()
+                  if ln and not ln.startswith('#'):
+                      k, _, why = ln.partition(' ')
+                      out[k] = why.strip()
+              return out
+
+
           def pytest_collection_modifyitems(config, items):
-              if os.environ.get('DV_MOBILE') != '1':
+              named = _left_out()
+              mobile = os.environ.get('DV_MOBILE') == '1'
+              if not (named or mobile):
                   return
               keep, drop = [], []
               for it in items:
                   w = _width(it)
-                  (drop if w is not None and w >= 900 else keep).append(it)
+                  hit = [k for k in named if it.nodeid.endswith(k) or it.nodeid.split('[')[0].endswith(k)]
+                  if hit:
+                      it._dv_why = named[hit[0]]
+                  (drop if hit or (mobile and w is not None and w >= 900) else keep).append(it)
               if drop:
                   config.hook.pytest_deselected(items=drop)
                   items[:] = keep
@@ -333,7 +862,7 @@ jobs:
                   if log:
                       Path(log).parent.mkdir(parents=True, exist_ok=True)
                       with open(log, 'a') as f:
-                          f.writelines(it.nodeid + '\n' for it in drop)
+                          f.writelines('%s\t%s\n' % (it.nodeid, getattr(it, '_dv_why', 'wider than 900 px')) for it in drop)
 
 
           def _shoot(nodeid):
@@ -374,6 +903,12 @@ jobs:
                   print(json.dumps(plan(args[0], args[1])))
               elif cmd == 'run':
                   sys.exit(run(args[0], args[1], args[2:]))
+              elif cmd == 'walk':
+                  sys.exit(walk(args[0], args[1], args[2], args[3]))
+              elif cmd == 'live':
+                  sys.exit(live(args[0], args[1], args[2]))
+              elif cmd == 'sheet':
+                  sys.exit(sheet(args[0], args[1], args[2], *(args[3:])))
               elif cmd == 'summary':
                   sys.stdout.write(summary(args[0]))
               else:
@@ -382,11 +917,23 @@ jobs:
           python -m py_compile "$RUNNER_TEMP/dv/dv.py"
       - name: Shards (browser suites present in this commit, balanced by measured time)
         id: plan
+        env:
+          WHAT: ${{ inputs.what || (github.event_name == 'schedule' && 'walk' || 'both') }}
+          SHARDS: ${{ inputs.shards || '6' }}
         run: |
-          S=$(python "$RUNNER_TEMP/dv/dv.py" plan tools/explore/theme "${{ inputs.shards || '6' }}")
+          if grep -q '^  pilot-mobile:' .github/workflows/explore-code.yml 2>/dev/null; then
+            DV_EXCLUDE="$DV_EXCLUDE test_pilot_pylons.py"; export DV_EXCLUDE
+            echo "test_pilot_pylons.py runs in explore-code.yml's blocking pilot-mobile gate: not run twice here"
+          fi
+          S='[]'
+          case "$WHAT" in both|drone) S=$(python "$RUNNER_TEMP/dv/dv.py" plan tools/explore/theme "$SHARDS");; esac
           echo "$S" | python -m json.tool
-          echo "shards=$S" >> "$GITHUB_OUTPUT"
-      - uses: actions/upload-artifact@v4
+          {
+            echo "shards=$S"
+            case "$WHAT" in both|walk) echo "walk=true";; *) echo "walk=false";; esac
+            case "$WHAT" in both|sheet) echo "sheet=true";; *) echo "sheet=false";; esac
+          } >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: dv-tool
           path: ${{ runner.temp }}/dv/dv.py
@@ -395,7 +942,7 @@ jobs:
   browser:
     needs: plan
     if: needs.plan.outputs.shards != '[]'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     strategy:
       fail-fast: false
@@ -406,32 +953,38 @@ jobs:
         shard: ${{ fromJSON(needs.plan.outputs.shards) }}
     name: ${{ matrix.leg.name }} ${{ matrix.shard.n }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0            # the owner-rules suite reads the tree's history to tell a landed package from a waiting one
+          persist-credentials: false
 
       - name: GridAtlas (the atlas folder; served to the suites that compare against it)
         continue-on-error: true
-        uses: actions/checkout@v4
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           repository: Ventusltd/gridatlas
           path: gridatlas
           sparse-checkout: atlas
+          persist-credentials: false
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: '3.12'
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '22'
 
       - name: Playwright browsers cache
-        uses: actions/cache@v4
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         with:
           path: ~/.cache/ms-playwright
           key: pw-${{ runner.os }}-${{ env.PW_VERSION }}-${{ matrix.leg.browser }}
 
-      - run: pip install pytest playwright==${{ env.PW_VERSION }} && python -m playwright install --with-deps ${{ matrix.leg.browser }}
+      # Pillow and numpy: the suites measure pictures with them (contrast, black frames, pixel change); without them
+      # 7 suites errored or skipped in the first runs. GDAL (the LiDAR tile tests) is not installed: those skip, said so.
+      - run: pip install pytest pillow numpy playwright==${{ env.PW_VERSION }} && python -m playwright install --with-deps ${{ matrix.leg.browser }}
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: dv-tool
           path: ${{ runner.temp }}/dv
@@ -455,7 +1008,7 @@ jobs:
           # shellcheck disable=SC2086
           python "$RUNNER_TEMP/dv/dv.py" run tools/explore/theme dv-out $SUITES
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
           name: dv-${{ matrix.leg.name }}-${{ matrix.shard.n }}
@@ -468,13 +1021,147 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+  walk:
+    needs: plan
+    if: needs.plan.outputs.walk == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        leg:
+          - { name: chromium-mobile, browser: chromium }
+          - { name: webkit, browser: webkit }
+    name: walk ${{ matrix.leg.name }}
+    steps:
+      - name: Grid Explorer (energy-transition-simulator only)
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          repository: Ventusltd/globalgrid2050
+          path: gg
+          sparse-checkout: energy-transition-simulator
+          filter: blob:none
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: '3.12'
+      - name: Playwright browsers cache
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: ~/.cache/ms-playwright
+          key: pw-${{ runner.os }}-${{ env.PW_VERSION }}-${{ matrix.leg.browser }}
+      - run: pip install pytest pillow playwright==${{ env.PW_VERSION }} && python -m playwright install --with-deps ${{ matrix.leg.browser }}
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: dv-tool
+          path: ${{ runner.temp }}/dv
+      - name: Walk journey at 390x844 (${{ inputs.walk_build || 'latest' }})
+        env:
+          BUILD: ${{ inputs.walk_build || 'latest' }}
+          LEG: ${{ matrix.leg.name }}
+        run: |
+          git -C gg log -1 --format='globalgrid2050 %h %cI %s' -- energy-transition-simulator
+          python "$RUNNER_TEMP/dv/dv.py" walk gg "$BUILD" dv-out "$LEG"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: dv-walk-${{ matrix.leg.name }}
+          path: dv-out
+          if-no-files-found: ignore
+          retention-days: 14
+
+  live:
+    needs: plan
+    if: needs.plan.outputs.walk == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        leg:
+          - { name: chromium-mobile, browser: chromium }
+          - { name: webkit, browser: webkit }
+    name: live ${{ matrix.leg.name }}
+    steps:
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: '3.12'
+      - name: Playwright browsers cache
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: ~/.cache/ms-playwright
+          key: pw-${{ runner.os }}-${{ env.PW_VERSION }}-${{ matrix.leg.browser }}
+      - run: pip install pillow playwright==${{ env.PW_VERSION }} && python -m playwright install --with-deps ${{ matrix.leg.browser }}
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: dv-tool
+          path: ${{ runner.temp }}/dv
+      - name: Live Drone View imagery at 390x844
+        env:
+          URL: ${{ inputs.live_url || 'https://code.globalgrid2050.com/explore-code/pilot/' }}
+          LEG: ${{ matrix.leg.name }}
+        run: python "$RUNNER_TEMP/dv/dv.py" live "$URL" dv-out "$LEG"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: dv-live-${{ matrix.leg.name }}
+          path: dv-out
+          if-no-files-found: ignore
+          retention-days: 14
+
+  sheet:
+    needs: plan
+    if: needs.plan.outputs.sheet == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        leg:
+          - { name: chromium-mobile, browser: chromium }
+          - { name: webkit, browser: webkit }
+    name: sheet ${{ matrix.leg.name }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: '3.12'
+      - name: Playwright browsers cache
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: ~/.cache/ms-playwright
+          key: pw-${{ runner.os }}-${{ env.PW_VERSION }}-${{ matrix.leg.browser }}
+      - run: pip install pillow playwright==${{ env.PW_VERSION }} && python -m playwright install --with-deps ${{ matrix.leg.browser }}
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: dv-tool
+          path: ${{ runner.temp }}/dv
+      - name: Satellite column at ART-1 and TF8's poses
+        env:
+          TARGETS: ${{ inputs.sheet_targets || format('this=ref:{0} live=https://code.globalgrid2050.com/explore-code/pilot/', github.sha) }}
+          POSES: ${{ inputs.sheet_poses || '233:12,500:35,2500:35' }}
+          SITES: ${{ inputs.sheet_sites || 'thorpe,abham,clevehill,l275' }}
+          LEG: ${{ matrix.leg.name }}
+        run: python "$RUNNER_TEMP/dv/dv.py" sheet "$TARGETS" dv-out "$LEG" "$POSES" "$SITES" .
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: dv-sheet-${{ matrix.leg.name }}
+          path: |
+            dv-out/sheet
+            dv-out/results
+          if-no-files-found: ignore
+          retention-days: 30
+
   summary:
-    needs: [plan, browser]
+    needs: [plan, browser, walk, live, sheet]
     if: always() && needs.plan.result == 'success'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           path: dv-all
       - name: Passed / FLAKY / FAILED by suite
@@ -482,7 +1169,7 @@ jobs:
           python dv-all/dv-tool/dv.py summary dv-all > dv-summary.md
           cat dv-summary.md >> "$GITHUB_STEP_SUMMARY"
           cat dv-summary.md
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: dv-summary
           path: dv-summary.md
