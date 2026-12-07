@@ -22,7 +22,7 @@
   'use strict';
   var W = window, D = document, P = W.PILOT;
   if (!P) return;
-  var BUILD = '202612070054';
+  var BUILD = '202612070220';
   var FIXED = '202612070054';   // the first build that reads walk, bearing and back
   var BASE = 'https://globalgrid2050.com/energy-transition-simulator/';
   var NOTE = BUILD === FIXED || BUILD > FIXED ? '' :
