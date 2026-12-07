@@ -4,12 +4,15 @@
    The core (pilot.js, ZOOMOUT edits) lets the camera climb to PILOT.maxAlt, eases height on a log scale (PILOT.zoomBy:
    pinch, Ctrl+wheel, the - and = keys), tips the camera toward the ground high up and, from v.lod 4 (25 km above
    ground) draws only layers marked wide. This module is that wide layer:
-     v.lod 4 (25-150 km): 400 and 275 kV lines simplified to ~1.5 km vertex spacing, substations of the 275 kV class
-                          and above, labels for named 400 kV substations through the core label placer;
-     v.lod 5 (150 km+):   400 and 275 kV lines at ~6 km spacing, short spans dropped, 400/275 kV nodes as small dots.
+     v.lod 4 (25-150 km): 400 and 275 kV lines simplified along their mapped route (Douglas-Peucker, 40 m: about a
+                          pixel on a phone at 25 km; TF2, VR-1 placement), substations of the 275 kV class and above,
+                          labels for named 400 kV substations through the core label placer;
+     v.lod 5 (150 km+):   400 and 275 kV lines simplified at 1 km (about a pixel at 500 km), short spans dropped,
+                          400/275 kV nodes as small dots. Until 7 December the copies kept a vertex every 1.5 and 6 km,
+                          which cut bends: lines were drawn up to 520 m (7 to 10 px) beside their mapped route.
    WIDE-132 (B11, owner addendum 21): a voltage the visitor has switched on is drawn at every height. From 25 km up,
    132 and 66 kV (when switched on) are one thin stroke each in the grid module's own colour, under 275 and 400 kV,
-   simplified along their mapped route (Douglas-Peucker, 0.5 / 1 / 2 km; never a grid staircase), from the lines the
+   simplified along their mapped route (Douglas-Peucker, 40 m / 150 m / 0.5 / 1 / 2 km; never a grid staircase), from the lines the
    grid module has already parsed (no second download, no second parse). Segments come from PILOT.budget: 400 and
    275 kV are counted first with take() and never cut; 132 then 66 kV ask takeThin(), so a spent pool thins 66 kV
    first, then 132 kV, evenly over the map (segments sit in a golden-ratio hash order, so any cut is a spread, not a
@@ -39,7 +42,10 @@
 
   var KINDS = ['400', '275'];
   var COL = { '400': '#0054ff', '275': '#ff0000' }, GLOW = { '400': 'rgba(0,84,255,0.28)', '275': 'rgba(255,0,0,0.26)' };
-  var LVL = { 4: { step: 1500, minLen: 300 }, 5: { step: 6000, minLen: 1500 } };
+  // Douglas-Peucker tolerance in metres (TF2): about one phone pixel at 25 km (v.lod 4) and at 500 km (v.lod 5: fewer
+  // segments than the old 6 km spacing, so the thin lines keep their share);
+  // was a vertex every step metres, which cut bends
+  var LVL = { 4: { tol: 40, minLen: 300 }, 5: { tol: 1000, minLen: 1500 } };
   var GB = { s: 49.9, n: 59.0, w: -7.6, e: 1.8 };   // mainland GB, Orkney and the islands the 400/275 kV network reaches
   var HIGH = 25000;                                 // v.lod 4: above this the return pose is held and "Back down" is offered
   var rad = Math.PI / 180, R_E = 6378137;
@@ -73,7 +79,7 @@
   function packLines(gj) {
     var out = {};
     [4, 5, 6].forEach(function (L) {
-      var step = LVL[L].step, minLen = LVL[L].minLen, ll = [], st = [], bb = [];
+      var tol = LVL[L].tol, minLen = LVL[L].minLen, ll = [], st = [], bb = [];
       ((gj && gj.features) || []).forEach(function (f) {
         var g = f && f.geometry; if (!g) return;
         var parts = g.type === 'LineString' ? [g.coordinates] : g.type === 'MultiLineString' ? g.coordinates : [];
@@ -81,10 +87,12 @@
           if (!c || c.length < 2) return;
           var len = 0; for (var i = 1; i < c.length; i++) len += approxM(c[i - 1][1], c[i - 1][0], c[i][1], c[i][0]);
           if (len < minLen) return;
-          var s0 = ll.length / 2, la = c[0][1], lo = c[0][0], s = la, n = la, w = lo, e = lo; ll.push(la, lo);
+          var s0 = ll.length / 2, la = c[0][1], lo = c[0][0], s = la, n = la, w = lo, e = lo, fl = new Float64Array(c.length * 2), keep = new Uint8Array(c.length);
+          for (i = 0; i < c.length; i++) { fl[i * 2] = c[i][1]; fl[i * 2 + 1] = c[i][0]; }
+          simplify(fl, tol, keep); ll.push(la, lo);
           for (i = 1; i < c.length; i++) {
             var a = c[i][1], b = c[i][0];
-            if (i === c.length - 1 || approxM(la, lo, a, b) >= step) { ll.push(a, b); la = a; lo = b; if (a < s) s = a; if (a > n) n = a; if (b < w) w = b; if (b > e) e = b; }
+            if (keep[i]) { ll.push(a, b); if (a < s) s = a; if (a > n) n = a; if (b < w) w = b; if (b > e) e = b; }
           }
           st.push(s0, ll.length / 2 - s0); bb.push(s, n, w, e);
         });
@@ -126,8 +134,11 @@
 
   // ---- WIDE-132: 132 and 66 kV from height (thin strokes, takeThin), only when the visitor has switched them on
   var THIN_KINDS = ['132', '66'];                          // take order: 132 before 66, so a spent pool drops 66 first
-  var THIN_PACK = [{ tol: 500, min: 1000 }, { tol: 1000, min: 2000 }, { tol: 2000, min: 3000 }];   // metres
-  var THIN_FROM = { 4: 0, 5: 1 };                          // finest pack tried at each level; coarser ones if the pool is short
+  // metres; the finest (TF2) holds a line within about a phone pixel of its route at 25 km. The first pack tried is the
+  // coarsest still within a pixel at this height (thinPackFor), never finer than the level's own (THIN_FROM)
+  var THIN_PACK = [{ tol: 40, min: 300 }, { tol: 150, min: 600 }, { tol: 500, min: 1000 }, { tol: 1000, min: 2000 }, { tol: 2000, min: 3000 }];
+  var THIN_FROM = { 4: 0, 5: 2 };                          // finest pack tried at each level; coarser ones if the pool is short
+  var THIN_SAID = { 4: 2, 5: 3 };                          // a pack coarser than this is said in words (the packs each level began with before TF2)
   var TH = {};                                             // kind -> { from: source object, packs: [], busy }
   var thinState = {}, thinNoteT = 0;
   function gridApi() { var gl = P.layer && P.layer('grid'); return gl && gl._api ? gl._api : null; }
@@ -252,7 +263,7 @@
     });
   }
   // ---- K05 (relay 1841): one ratio for every voltage, coarser geometry before any gap, charged to what is on screen
-  LVL[6] = { step: 12000, minLen: 3000 };                  // 400 / 275 kV one step coarser than v.lod 5 (packed with 4, 5)
+  LVL[6] = { tol: 3000, minLen: 3000 };                   // 400 / 275 kV one step coarser than v.lod 5 (packed with 4, 5)
   var WLV = [4, 5, 6];
   function lineOrder(N) {                                  // whole lines in golden-ratio hash order (a cut is a spread)
     if (N.ord) return N.ord;
@@ -282,6 +293,13 @@
     });
     return { grants: g, ratio: ratio };
   }
+  // the coarsest thin pack still within about one pixel of the route straight down from this height (metres a pixel
+  // at the ground below the camera: height / focal length in pixels)
+  function thinPackFor(v) {
+    var mpp = v && v.cam && v.f ? Math.max(0, +v.cam.agl) / v.f : 0, i = 0;
+    while (i < THIN_PACK.length - 1 && THIN_PACK[i + 1].tol <= mpp) i++;
+    return i;
+  }
   // the plan for this frame: which geometry each voltage uses and what it is granted
   function planWide(v, b, L, c) {
     var avail = c ? Math.max(0, c.seg + c.thinSeg - P.budget.frameGiven() - P.budget.frameThin()) : Infinity;
@@ -293,7 +311,7 @@
       if (!packs.length) { setThinState(k, 'wait'); return; }
       thin.push({ k: k, packs: packs });
     });
-    var w0 = WLV.indexOf(L), t0 = THIN_FROM[L] || 0, wi = w0, ti = t0, wants;
+    var w0 = WLV.indexOf(L), t0 = Math.max(THIN_FROM[L] || 0, thinPackFor(v)), wi = w0, ti = t0, wants;
     for (;;) {   // one step coarser at a time until all fit (or the coarsest): the thin lines first, then 400 / 275 kV
       wants = {};
       full.forEach(function (k) { wants[k] = wideWant(NET[k][WLV[wi]] || NET[k][L], b); });
@@ -304,7 +322,8 @@
       if (moreT) ti++; else wi++;
     }
     var sh = evenShare('zoom-wide', wants, v, c);
-    return { L: L, W: WLV[wi], coarserW: wi > w0, T: ti, T0: t0, full: full, thin: thin, wants: wants, grants: sh.grants, ratio: sh.ratio };
+    stats.plan = { L: L, W: WLV[wi], T: ti, wants: JSON.parse(JSON.stringify(wants)), grants: JSON.parse(JSON.stringify(sh.grants)) };   // for PILOT.zoomout.stats() (TF2: the budget at each height)
+    return { L: L, W: WLV[wi], coarserW: wi > w0, T: ti, T0: Math.max(t0, THIN_SAID[L] || 0), full: full, thin: thin, wants: wants, grants: sh.grants, ratio: sh.ratio };
   }
   function drawThin(g, v, b, plan, c) {
     var px = c ? c.thinPx : 1, alpha = c ? c.thinAlpha : 0.5;
