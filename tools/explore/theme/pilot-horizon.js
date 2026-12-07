@@ -168,6 +168,9 @@
   function drawFeather(g, v, K, lit) {
     var w = lit.x1 - lit.x0, h = lit.y1 - lit.y0, band = EDGE_BAND * Math.min(w, h) / 2, N = 12, quads = 0;
     var agl = v.cam.agl, zf = function (x, y) { return agl > 3000 ? 0 : height(x, y, K.x, K.y); };   // as the imagery: flat above 3 km
+    // the feather blends the imagery into the ground around it: near-black on the stylised grid (the default, unchanged),
+    // the core's slate gradient when the slate ground view is chosen (TF1's hunk, ported onto train 4b's horizon by I3)
+    var gf = P.groundFill ? P.groundFill() : null;
     for (var r = 0; r < FEATHER.length; r++) {
       var t0 = band * (FEATHER.length - r) / FEATHER.length, t1 = band * (FEATHER.length - r - 1) / FEATHER.length;   // insets from the edge
       var o = [lit.x0 + t1, lit.y0 + t1, lit.x1 - t1, lit.y1 - t1], q = [lit.x0 + t0, lit.y0 + t0, lit.x1 - t0, lit.y1 - t0];
@@ -187,7 +190,7 @@
           quads++;
         }
       }
-      g.fillStyle = 'rgba(2,5,7,' + FEATHER[r] + ')'; g.fill();
+      if (gf) { g.globalAlpha = FEATHER[r]; g.fillStyle = gf; g.fill(); g.globalAlpha = 1; } else { g.fillStyle = 'rgba(2,5,7,' + FEATHER[r] + ')'; g.fill(); }
     }
     S.stat.feather = quads;
   }

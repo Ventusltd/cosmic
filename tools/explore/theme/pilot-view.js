@@ -1,5 +1,5 @@
 /* Pilot module "view" (WP13 / STARVIEW SV-1, owner addenda 6, 7 and 8): the ONE view state of Drone View.
-   Views, one radio row in VIEW: Satellite | Grid Highway | Map.
+   Views, one radio row in VIEW: Satellite | Grid Highway | Map | Dark navigator | Slate ground.
    - 'sat' Satellite, THE DEFAULT, exactly as the owner's preferred screenshot (addendum 8): core satellite imagery near
      the camera, dark sky, the dark wire ground out to the horizon (pilot-horizon.js), dark chrome. Not restyled here.
    - 'highway' Grid Highway, the dark wireframe view, one tap away (addendum 7 rule 5): pilot-dark's opaque wire ground
@@ -9,6 +9,12 @@
      dark_all, the GridAtlas basemap, default) and Light (CARTO light_all, a comparison only, drawn dimmed by this
      module's 'view-dim' layer; GridAtlas itself uses no lighter CARTO style, see pilot-modes.js). The OpenStreetMap
      standard tiles are gone; the credit line follows the source in use (pilot-modes.js).
+   - 'nav' Dark navigator (TF1; owner 00:51 and 00:53, 7 December 2026: "Especially I love the dark view navigator mode";
+     "add them as additional layers and additional views"): the Satellite view with its imagery switched off, so the
+     stylised grid on procedural ground, exactly the look shown offline, even with a network (PILOT.imagery(false): no
+     imagery tile is asked for; the credit says "Imagery off: stylised grid").
+   - 'slate' Slate ground (TF1): imagery off on the procedural slate surface with a horizon haze (PILOT.groundStyle
+     ('slate')), land and sea from 10 km up (pilot-ground.js). Words for both from TF20 (VIEW_WORDS, pkg/TF20-2).
    - Always dark (addendum 7 rule 2): the chrome, sky and bare ground beyond the tiles stay dark in every view and
      style; colours follow GridAtlas (pilot-highway.css records the palette and repo@sha).
    - One storage key, 'pilot.view': 'sat' | 'highway' | 'map' | 'map;map=light'. At start a remembered light style is
@@ -22,7 +28,7 @@
    - PILOT.view.set(v, {persist: false}) changes the view for now and leaves the stored choice and the URL alone
      (landmark arrivals frame in Satellite without changing what the person chose). Any other set is remembered.
    - A base view chosen elsewhere (key M, another module calling PILOT.setMode) becomes the view and is remembered.
-   Key Y cycles the three views. "Back to star view" sits in the same section (PILOT.highway.star()).
+   Key Y cycles the views. "Back to star view" sits in the same section (PILOT.highway.star()).
    Events out: 'view:change' {view, style, imagery, persist}; 'view:compose' {imagery: 'full' | 'off'} (Satellite and
    Map 'full', Grid Highway 'off'). Event in: 'view:set' {view, persist, style}.
    Handle: PILOT.view = { get(), set(v, opts), style(s?, opts), compose(), views, styles, status() }. No window globals.
@@ -35,14 +41,17 @@
   P.module('view', { version: '2', owner: 'WP13 (SV-1)' });
 
   var KEY = 'pilot.view', OLD_KEY = 'p-highway', DEFAULT = 'sat';
-  var VIEWS = ['sat', 'highway', 'map'], STYLES = ['dark', 'light'];
-  var LABEL = { sat: 'Satellite', highway: 'Grid Highway', map: 'Map' };
-  var SUB = { sat: 'default', highway: 'dark wireframe', map: 'CARTO' };
+  var VIEWS = ['sat', 'highway', 'map', 'nav', 'slate'], STYLES = ['dark', 'light'];
+  var LABEL = { sat: 'Satellite', highway: 'Grid Highway', map: 'Map', nav: 'Dark navigator', slate: 'Slate ground' };
+  var SUB = { sat: 'default', highway: 'dark wireframe', map: 'CARTO', nav: 'stylised grid, no imagery', slate: 'procedural, horizon haze' };
+  var NO_IMAGERY = { nav: 1, slate: 1 };   // TF1: views drawn over the Satellite mode with its imagery switched off
   var STYLE_LABEL = { dark: 'Dark', light: 'Light' };
   var STYLE_MODE = { dark: 'map', light: 'light' };   // pilot-modes.js source names
   var HELP = 'Satellite (default): imagery near the camera, dark wireframe out to the horizon. ' +
     'Grid Highway: dark wireframe with every grid layer, no imagery downloads. ' +
-    'Map: the CARTO basemap as GridAtlas uses it (Dark); Light is a dimmed comparison. LiDAR loads only after you arrive, never in flight.';
+    'Map: the CARTO basemap as GridAtlas uses it (Dark); Light is a dimmed comparison. ' +
+    'Dark navigator: stylised grid on procedural ground, no imagery; the offline default. ' +
+    'Slate ground: procedural surface with horizon haze, on the terrain model (not LiDAR). LiDAR loads only after you arrive, never in flight.';
   var S = { view: null, style: 'dark', applying: false, started: false, pending: null };
 
   // ------------------------------------------------------------ storage (one key) and older values
@@ -51,7 +60,7 @@
   function lsDel(k) { try { localStorage.removeItem(k); } catch (e) { /* private mode */ } }
   function enc(v, style) { return v + (v === 'map' && style && style !== 'dark' ? ';map=' + style : ''); }
   function fromName(n) {   // a view or mode name as this module, older code and links wrote it
-    if (n === 'highway' || n === 'sat' || n === 'map') return { view: n };
+    if (n === 'highway' || n === 'sat' || n === 'map' || n === 'nav' || n === 'slate') return { view: n };
     if (n === 'light') return { view: 'map', style: 'light' };
     if (n === 'street') return { view: DEFAULT, street: true };   // the OpenStreetMap tiles are gone: the default view
     return null;
@@ -92,7 +101,7 @@
     var hv = hash0('view'), hm = hash0('mode'), hs = hash0('map'), o = null;
     if (hv === 'highway' || q(/[?&#]mode=highway(?:[&#]|$)/) || q(/[?&#]hwy=1(?:[&#]|$)/)) o = { view: 'highway' };
     else {
-      var sv = /[?&]view=(sat|map|street)(?:[&#]|$)/.exec(URL0.search), sm = /[?&]mode=(sat|map|light|street)(?:[&#]|$)/.exec(URL0.search);
+      var sv = /[?&]view=(sat|map|nav|slate|street)(?:[&#]|$)/.exec(URL0.search), sm = /[?&]mode=(sat|map|light|street)(?:[&#]|$)/.exec(URL0.search);
       o = fromName(hv) || fromName(hm) || (sv && fromName(sv[1])) || (sm && fromName(sm[1])) || (q(/[?&#]hwy=0(?:[&#]|$)/) ? { view: DEFAULT } : null);
     }
     if (STYLES.indexOf(hs) >= 0) { o = o || { view: 'map' }; if (o.view === 'map' && !o.style) o.style = hs; }
@@ -128,7 +137,7 @@
   if (P.addLayer) P.addLayer(dim);
 
   // ------------------------------------------------------------ apply
-  function imagery() { return S.view === 'highway' ? 'off' : 'full'; }
+  function imagery() { return S.view === 'highway' || NO_IMAGERY[S.view] ? 'off' : 'full'; }
   function wantMode() { return S.view === 'highway' ? 'grid' : S.view === 'map' ? STYLE_MODE[S.style] : 'sat'; }
   function apply(v, o) {
     o = o || {};
@@ -143,6 +152,8 @@
         else P.highway.engage(false);
       }
       if (P.setMode && P.mode && P.mode() !== wantMode()) P.setMode(wantMode());
+      if (P.imagery) P.imagery(!NO_IMAGERY[S.view]);                              // TF1: Dark navigator and Slate ground draw no imagery
+      if (P.groundStyle) P.groundStyle(S.view === 'slate' ? 'slate' : 'grid');   // the stylised grid everywhere else, as before
       if (P.hash && P.hash('mode')) P.hash('mode', null);   // the view words carry the choice; no second copy in #mode
     } finally { S.applying = false; }
     var light = S.view === 'map' && style === 'light';
@@ -234,7 +245,7 @@
   }
 
   try {
-    P.key('y', 'cycle Satellite, Grid Highway, Map', function () {
+    P.key('y', 'cycle the views (Satellite, Grid Highway, Map, Dark navigator, Slate ground)', function () {
       var v = VIEWS[(VIEWS.indexOf(S.view) + 1) % VIEWS.length]; apply(v); if (P.note) P.note(LABEL[v] + ' view', 1200);
     }, { owner: 'view', el: '[data-p-view-row]' });
   } catch (e) { /* key taken: the row still works */ }

@@ -28,7 +28,8 @@
   var SAT = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}';
   var DEM = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png';
   var CREDIT = { sat: 'Imagery: Esri, Maxar, Earthstar Geographics', dem: 'Terrain: AWS Terrain Tiles (open)',
-                 osm: 'Grid lines and substations © OpenStreetMap contributors, ODbL', off: 'Imagery offline: stylised grid' };
+                 osm: 'Grid lines and substations © OpenStreetMap contributors, ODbL', off: 'Imagery offline: stylised grid',
+                 offSlate: 'Imagery offline: map ground, not a photograph', chosenOff: 'Imagery off: stylised grid', chosenOffSlate: 'Imagery off: map ground, not a photograph' };
   var NO_NET = /[?&]offline=1/.test(location.search);
   var noop = function () {};
   // ---- from arrival.mjs (owner): smooth start/stop, shortest turn
@@ -211,7 +212,7 @@
   function tileImg(x, y, z, force) {
     var k = z + '/' + x + '/' + y, t = tiles[k];
     if (t && (t.ok || t.loading || performance.now() < t.retryAt)) return t;
-    if (NO_NET || (imgPause && !force)) return t || null;
+    if (NO_NET || imgOff || (imgPause && !force)) return t || null;
     if (!srcOpen(satOK, satFails, 8, satFailAt, inflight)) return t || null;
     if ((!satOK && satFails < 8 && inflight >= 3) || inflight >= TILE_MAX) return t || null;   // probe gently until one tile works
     if (!t) { t = tiles[k] = { im: null, ok: false, loading: false, x: x, y: y, z: z, ov: -1, used: frameNo, tries: 0, retryAt: 0, pre: 0 }; nTiles++; }
@@ -283,7 +284,7 @@
   // ahead of the live window's requests.
   // The coarse ones are drawn by the ancestor fallback at arrival while the fine ones finish. A cancel drops them.
   function prefetchArrival(e) {
-    if (NO_NET || mode !== 'sat' || !Wd) { pre = null; return; }
+    if (NO_NET || imgOff || mode !== 'sat' || !Wd) { pre = null; return; }
     var w = tileWindow(e.lat, e.lon, e.agl, e.yaw, e.pitch), k = Math.min(w.z, w.R > 1 ? 3 : 2), seen = {}, list = [];
     w.list.forEach(function (q) { var key = (q[0] >> k) + '/' + (q[1] >> k); if (!seen[key] && list.length < 4) { seen[key] = 1; list.push([q[0] >> k, q[1] >> k, w.z - k]); } });
     w.list.forEach(function (q) { list.push([q[0], q[1], w.z]); });
@@ -585,7 +586,10 @@
   }
   function credits() {
     var c = [];
-    if (mode === 'sat') { if (satOK) c.push(CREDIT.sat); else if (satTried || NO_NET) c.push(CREDIT.off); }
+    if (mode === 'sat') {
+      if (imgOff) c.push(groundStyle === 'slate' ? CREDIT.chosenOffSlate : CREDIT.chosenOff);   // switched off by the person: said so, never "offline"
+      else if (satOK) c.push(CREDIT.sat); else if (satTried || NO_NET) c.push(groundStyle === 'slate' ? CREDIT.offSlate : CREDIT.off);
+    }
     else if (modes[mode] && modes[mode].credit) c.push(modes[mode].credit);
     if (demOK) c.push(CREDIT.dem);
     layers.forEach(function (l) { if (l.visible !== false && l.credit) c.push(String(l.credit)); });
@@ -594,9 +598,9 @@
     var el = $('credit'); el.textContent = c.join(' · '); el.title = c.join('\n');
     // no SAT badge (DUPLICATES.md #3): the view control shows the view, and a failure is in this credit line ("Imagery offline: …");
     // it also flashes once under the HUD strip, the only text that shows over the map while the HUD is collapsed (GLASSHUD-17)
-    var satBad = mode === 'sat' && !satOK && (satTried || NO_NET);
+    var satBad = mode === 'sat' && !imgOff && !satOK && (satTried || NO_NET);
     // first screen stays calm (owner review): a failure on first load is told only by the credit line; a later SAT choice that fails flashes
-    if (satBad && !satBadShown && (W.performance ? performance.now() : 1e9) > 10000) hudAlert('Satellite imagery not loaded: showing the plain ground grid');
+    if (satBad && !satBadShown && (W.performance ? performance.now() : 1e9) > 10000) hudAlert(groundStyle === 'slate' ? 'Satellite imagery not loaded: showing the map ground' : 'Satellite imagery not loaded: showing the plain ground grid');
     satBadShown = satBad;
   }
   var satBadShown = false;
@@ -984,11 +988,50 @@
     Fbase = Math.max(Wd, Ht) * 0.62; F = Fbase * fovK;
     layoutSlots(); PILOT.emit('resize', { w: Wd, h: Ht });
   }
+  // ---- ground views (TF1; owner 00:53, 7 December 2026: "Not withdraw additional views add them as additional layers and
+  // additional views"). The stylised grid, the dark view navigator, is the default and the offline ground, exactly as it
+  // was (#020507 under the wire). Two additional choices, each a clean on/off entry for the views and layers panel:
+  //   PILOT.imagery(on)        Satellite imagery on (default) or off; off is the dark view navigator even with a network:
+  //                            no tile is asked for and the ground is the offline ground, said "Imagery off: ..."
+  //   PILOT.groundStyle(name)  'grid' (default) or 'slate': a dark slate that lightens into a haze at the horizon, wherever
+  //                            no imagery is drawn, said "map ground, not a photograph"; never replaces the grid by itself
+  // The VIEW row (pilot-view.js) sets both for its views Dark navigator and Slate ground and keeps the choice in its one key;
+  // these two are runtime switches. 'ground' {imagery, style} is emitted on every change. PILOT.groundTone(): the slate palette (for modules and tests);
+  // PILOT.groundFill(): this frame's slate gradient, or null on the grid ground; PILOT.underlay(id, fn): fn(g, view, fill)
+  // draws on the slate ground under the imagery (pilot-ground.js: land and sea); never called on the grid ground.
+  var GROUND = { haze: '#2a3b45', mid: '#1a2830', floor: '#101a20', hazeTo: 0.18, grid: '#020507' };
+  var imgOff = false, groundStyle = 'grid', groundFill = null, groundY = 0, underlays = {}, underlayIds = [];
+  function groundChanged() { credits(); PILOT.emit('ground', { imagery: !imgOff, style: groundStyle }); }
+  PILOT.imagery = function (on) { if (on !== undefined && !!on === imgOff) { imgOff = !on; groundChanged(); } return !imgOff; };
+  PILOT.groundStyle = function (name) { if ((name === 'grid' || name === 'slate') && name !== groundStyle) { groundStyle = name; groundChanged(); } return groundStyle; };
+  PILOT.groundTone = function () { return { haze: GROUND.haze, mid: GROUND.mid, floor: GROUND.floor, hazeTo: GROUND.hazeTo, grid: GROUND.grid, hy: groundY, slate: groundFill !== null, style: groundStyle, imagery: !imgOff }; };
+  PILOT.groundFill = function () { return groundFill; };
+  PILOT.underlay = function (id, fn) { id = String(id); if (typeof fn === 'function') underlays[id] = fn; else delete underlays[id]; underlayIds = Object.keys(underlays).sort(); };
+  // the entries for the views and layers panel (TF15), each a clean on/off or a choice with get() and set(v)
+  PILOT.groundViews = function () {
+    var L = function () { return PILOT.groundLand || null; };
+    return [
+      { id: 'imagery', kind: 'toggle', group: 'Ground', label: 'Satellite imagery', sub: 'off: the dark view navigator, a stylised grid with no imagery downloads',
+        get: function () { return !imgOff; }, set: function (on) { return PILOT.imagery(!!on); } },
+      { id: 'ground', kind: 'choice', group: 'Ground', label: 'Ground where there is no imagery', options: [
+          { value: 'grid', label: 'Stylised grid (dark view navigator)', default: true }, { value: 'slate', label: 'Slate map ground with a horizon haze' }],
+        get: function () { return groundStyle; }, set: function (v) { return PILOT.groundStyle(v); } },
+      { id: 'land', kind: 'toggle', group: 'Ground', label: 'Land and sea', sub: 'approximate coastline on the slate ground, from 10 km up',
+        get: function () { var l = L(); return l ? l.on() : true; }, set: function (on) { var l = L(); return l ? l.set(!!on) : !!on; } }];
+  };
   function drawSky() {
     var hy = Ht / 2 + Math.tan(cam.pitch) * F;   // flat horizon: looking down (pitch < 0) puts it above the centre, as cam3/scr project it
     var sky = cx.createLinearGradient(0, 0, 0, Math.max(1, hy)); sky.addColorStop(0, '#000'); sky.addColorStop(1, '#06202a');
     cx.fillStyle = sky; cx.fillRect(0, 0, Wd, Math.max(0, hy));
-    cx.fillStyle = '#020507'; cx.fillRect(0, Math.max(0, hy), Wd, Ht);
+    groundY = hy;
+    if (groundStyle !== 'slate' || mode !== 'sat' || !isFinite(hy)) { groundFill = null; cx.fillStyle = '#020507'; cx.fillRect(0, Math.max(0, hy), Wd, Ht); return; }   // the default: unchanged
+    var g0 = Math.max(0, hy), gr = cx.createLinearGradient(0, g0, 0, Math.max(g0 + 1, Ht));
+    gr.addColorStop(0, GROUND.haze); gr.addColorStop(GROUND.hazeTo, GROUND.mid); gr.addColorStop(1, GROUND.floor);
+    groundFill = gr; cx.fillStyle = gr; cx.fillRect(0, g0, Wd, Ht);
+    for (var i = 0; i < underlayIds.length; i++) {
+      var fn = underlays[underlayIds[i]]; if (!fn) continue;
+      cx.save(); try { fn(cx, view, gr); } catch (e) { warnOnce('underlay ' + underlayIds[i], e); } cx.restore();
+    }
   }
   function gridCovered() { for (var i = 0; i < layers.length; i++) if (layers[i].coversGrid && layers[i].visible !== false) return true; return false; }
   function drawGrid(g, v) {   // offline / loading / high: stylised grid in the simulator's wire look, spacing grows with height
@@ -1068,8 +1111,8 @@
   var levelGot = [[], [], []];
   function drawSat(g, v) {
     lit = null;
-    if (NO_NET || lastMissing || !satOK) drawGrid(g, v);
-    if (NO_NET) return;
+    if (NO_NET || imgOff || lastMissing || !satOK) drawGrid(g, v);
+    if (NO_NET || imgOff) return;   // imagery switched off (the dark view navigator): exactly the offline ground, no tile asked for
     var agl = Math.max(1, v.cam.agl), L = { f: frameNo, x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity, rects: [] };
     var cl = toLL(cam.x, cam.y), lv = tileLevels(cl[0], cl[1], agl, cam.yaw, cam.pitch), w = lv[0];
     var flat = agl > 3000, NM = flat ? 3 : Wd < 600 ? 4 : 6, dpr = cv.width / Wd, missing = 0;
@@ -1089,7 +1132,7 @@
     pruneTiles();
   }
   modes.sat = { title: 'Satellite', ground: drawSat };
-  modes.grid = { title: 'Grid', credit: CREDIT.off.replace('Imagery offline: ', 'Ground: '), ground: drawGrid };
+  modes.grid = { title: 'Grid', credit: CREDIT.off.replace('Imagery offline: ', 'Ground: '), ground: drawGrid };   // stays 'Ground: stylised grid'
 
   // Respect the GRID voltage toggles (pilot-grid.js keeps them in localStorage 'p-grid-on'; its defaults when unset).
   function gridOn(k) {
