@@ -123,6 +123,24 @@ jobs:
           python3 cosmic/tools/explore/ci/drone_fast.py stamp --site _site/explore-code --mode drone-view-fast \
             --sha "$GITHUB_SHA" --built "$PILOT_BUILT_UTC" --run "$GITHUB_RUN_ID" --changed changed.txt
           du -sh _site
+      - name: LiDAR tiles from the lidar-tr06 release (optional, fail-safe; LIDAR-1, tools/lidar/README.md)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Adds only _site/lidar/ (outside explore-code/, so no Drone View generation or seal is touched). No usable
+          # release means no lidar/ folder: Drone View keeps its ordinary ground and says "not published on this site".
+          # Data: Environment Agency LIDAR Composite DTM 1 m for OS square TR06, OGL v3 (credit shown in Drone View).
+          rm -rf _work/lidar && mkdir -p _work/lidar
+          if gh release download lidar-tr06 -R "$GITHUB_REPOSITORY" -p 'lidar-tr06-tiles.tar.gz' -D _work/lidar \
+             && rm -rf _site/lidar && tar -xzf _work/lidar/lidar-tr06-tiles.tar.gz -C _site lidar \
+             && test -f _site/lidar/index.json; then
+            du -sh _site/lidar
+          else
+            rm -rf _site/lidar
+            echo "::warning::no usable lidar-tr06 release; Drone View keeps its ordinary ground"
+          fi
+          rm -rf _work/lidar
+          du -sh _site
       - name: Last deployed site (for the Drone View generations)
         if: needs.plan.outputs.prev_run != ''
         uses: actions/download-artifact@v4
@@ -255,6 +273,24 @@ jobs:
           touch _site/.nojekyll
           du -sh _site _site/explore-code
           ls _site/explore-code/s | wc -l
+      - name: LiDAR tiles from the lidar-tr06 release (optional, fail-safe; LIDAR-1, tools/lidar/README.md)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Adds only _site/lidar/ (outside explore-code/, so no Drone View generation or seal is touched). No usable
+          # release means no lidar/ folder: Drone View keeps its ordinary ground and says "not published on this site".
+          # Data: Environment Agency LIDAR Composite DTM 1 m for OS square TR06, OGL v3 (credit shown in Drone View).
+          rm -rf _work/lidar && mkdir -p _work/lidar
+          if gh release download lidar-tr06 -R "$GITHUB_REPOSITORY" -p 'lidar-tr06-tiles.tar.gz' -D _work/lidar \
+             && rm -rf _site/lidar && tar -xzf _work/lidar/lidar-tr06-tiles.tar.gz -C _site lidar \
+             && test -f _site/lidar/index.json; then
+            du -sh _site/lidar
+          else
+            rm -rf _site/lidar
+            echo "::warning::no usable lidar-tr06 release; Drone View keeps its ordinary ground"
+          fi
+          rm -rf _work/lidar
+          du -sh _site
 
       - name: Estate identity (the base for fast Drone View releases)
         run: |
