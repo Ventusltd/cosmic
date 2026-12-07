@@ -105,8 +105,8 @@ const VIEWS_BUILT = VL.v.some(r => r.ground);
 t.ok('views: every ground view row says what its ground is (terrain model, procedural, measured LiDAR with its year, or no heights)', () => {
   assert.ok(VL.v.length, 'no [data-p-view] rows'); VL.v.forEach(r => assert.deepEqual(checkGroundView(r.text), [], r.id + ': ' + r.text)); },
   { unless: VIEWS_BUILT ? undefined : 'not built yet: each ground view row names its ground (owner addendum 62, TF15; words: VIEW_WORDS in model_words.mjs)' });
-t.ok('layers: every layer row says its state; one not loaded says not loaded, never a count of 0', () => {
+t.ok('layers: every layer row says its state (not loaded when it is not, never a count of 0); a model layer says how it is placed and drawn', () => {
   assert.ok(VL.l.length, 'no [data-p-layer][data-p-state] rows');
-  VL.l.forEach(r => { assert.ok(KEY[r.state], r.id + ': unknown data-p-state ' + r.state); assert.deepEqual(checkLayerRow(r.text, KEY[r.state]), [], r.id + ' (' + r.state + '): ' + r.text); }); },
+  VL.l.forEach(r => { assert.ok(KEY[r.state], r.id + ': unknown data-p-state ' + r.state); assert.deepEqual(checkLayerRow(r.text, KEY[r.state], r.id), [], r.id + ' (' + r.state + '): ' + r.text); }); },
   { unless: VL.l.length ? undefined : NO_PANEL });
 await t.done(page);
