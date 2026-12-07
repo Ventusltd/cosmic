@@ -167,6 +167,17 @@
     }
   }, true);
 
+  // TF15: opened from a GridAtlas card's "3D" in the same tab, a tap on "‹ Explore Code" steps back (pilot.js's click rule:
+  // an entry behind and a referrer), which is GridAtlas. The words say where the tap goes; its address and the tap are
+  // unchanged. Judged once at ready, before any entry of ours exists. A new tab, Explore Code or another site: unchanged.
+  var GA_ORIGINS = /^https:\/\/(gridatlas\.globalgrid2050\.com|ventusltd\.github\.io\/gridatlas)(\/|$)/;
+  function labelBackLink() {
+    var bb = D.getElementById('b-back'), start = String(P.startURL || location.href);
+    if (!bb || !/[?&]source_app=gridatlas(&|#|$)/.test(start) || !(history.length > 1) || !GA_ORIGINS.test(String(D.referrer || ''))) return;
+    bb.textContent = '‹ GridAtlas'; bb.setAttribute('aria-label', 'Back to GridAtlas'); bb.setAttribute('title', 'Back to GridAtlas');
+  }
+  (P.ready || function (f) { f(); })(labelBackLink);
+
   P.posHistory = {
     list: function () { return hist.map(function (e) { return { lat: e.lat, lon: e.lon, agl: e.agl, hdg: e.hdg, pitch: e.pitch, label: e.label || '' }; }); },
     back: back, start: toStart, canBack: canBack,
