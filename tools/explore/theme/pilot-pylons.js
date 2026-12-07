@@ -626,7 +626,7 @@
     F = st;
   }
 
-  var layer = { id: 'pylons', title: 'Pylons at the mapped points of overhead lines (estimated positions), and mapped substation fences (shape by voltage class, not surveyed)', order: 36,
+  var layer = { id: 'pylons', title: 'Pylons at the mapped points of overhead lines (estimated positions; drawn below 2,500 m above the ground), and mapped substation fences (shape by voltage class, not surveyed)', order: 36,
     visible: true, group: 'grid', credit: '', draw: draw, onOrigin: function () { originVer++; } };   // credit: see say()
   if (P.on) {
     P.on('grid:ready', function () { dirty = true; });
