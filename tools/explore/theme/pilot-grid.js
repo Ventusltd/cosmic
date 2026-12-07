@@ -522,7 +522,7 @@
       ['layers:Layers', 'find:Find'].map(function (t) { var p = t.split(':'); return '<button type="button" role="tab" class="p-grid-tab" data-p-grid-tab="' + p[0] + '" aria-selected="' + (p[0] === tab) + '">' + p[1] + '</button>'; }).join('') +
       '</div>' +
       '<div class="p-grid-pane" data-p-grid-pane="layers"><ul class="p-grid-tog"></ul>' +
-      '<p class="p-grid-src">Lines and substations: GridAtlas atlas-v9 release, Data © ' + OSM_LINK + ' (ODbL). Each layer loads only when switched on. Lines are drawn along mapped vertices. A voltage you switch on is drawn at every height: from high up 132 and 66 kV are thin and simplified, and if some are left out to keep the picture smooth, their row says so.</p></div>' +
+      '<p class="p-grid-src">Lines and substations: GridAtlas atlas-v9 release, Data © ' + OSM_LINK + ' (ODbL). Each layer loads only when switched on. Lines are drawn along mapped vertices. A voltage you switch on is drawn at every height: from high up 132 and 66 kV are thin and simplified, and if some are left out to keep the picture smooth, their row says so. Pylons stand on the overhead lines below 2,500 m above the ground; higher up, and when flying fast, the lines are simplified and pylons are not drawn.</p></div>' +
       '<div class="p-grid-pane" data-p-grid-pane="find" hidden>' +
       '<div class="p-grid-kind" role="radiogroup" aria-label="Find what"><button type="button" class="p-grid-chip" data-p-grid-what="subs" aria-pressed="true">Substations</button><button type="button" class="p-grid-chip" data-p-grid-what="lines" aria-pressed="false">Lines</button></div>' +
       '<label class="p-grid-lbl" for="p-grid-q">Name or operator</label><input id="p-grid-q" class="p-grid-q" type="search" autocomplete="off" placeholder="e.g. Enderby, Drax, UK Power Networks">' +
@@ -541,7 +541,21 @@
       return '<li><button type="button" class="p-grid-row" role="switch" aria-checked="' + !!on[k] + '" data-p-grid-on="' + k + '">' +
         '<i class="p-grid-sw' + (k === 'subs' ? ' p-grid-sq' : '') + '" style="background:' + m.col + '"></i><span>' + esc(m.title) + '</span><small>' + esc(txt) + '</small>' + nt + '</button>' +
         (s.state === 'failed' ? '<button type="button" class="p-grid-btn p-grid-retry" data-p-grid-retry="' + k + '">Retry</button>' : '') + '</li>';
-    }).join('');
+    }).join('') + pylonsRow();
+  }
+  // "Pylons" (owner addendum 62; H3): on by default; off hides the pylon layer through the core's own switch
+  // (PILOT.setLayerVisible), so the stylised grid of the owner's 00:51 picture comes back exactly. One storage key,
+  // 'p-pylons-on', which pilot-pylons.js reads when it loads (it loads lazily, below 5,000 m).
+  function pylonsOn() { try { return W.localStorage.getItem('p-pylons-on') !== '0'; } catch (e) { return true; } }
+  function pylonsRow() {
+    var v = pylonsOn();
+    return '<li><button type="button" class="p-grid-row" role="switch" aria-checked="' + v + '" data-p-grid-pylons="1">' +
+      '<i class="p-grid-sw" style="background:#9cdbff"></i><span>Pylons</span><small>' + (v ? 'estimated positions at mapped points; below 2,500 m' : 'off') + '</small></button></li>';
+  }
+  function setPylons(v) {
+    try { W.localStorage.setItem('p-pylons-on', v ? '1' : '0'); } catch (e) { /* private mode: for this visit only */ }
+    if (P.setLayerVisible) P.setLayerVisible('pylons', v);   // null while the module has not loaded: it reads the key when it does
+    renderToggles();
   }
   function setOn(k, val) {
     on[k] = val; save();
@@ -564,6 +578,7 @@
         if (tab !== 'layers') load('subs').catch(function () {});
         if (tab === 'find') refreshFind();
       } else if (t.hasAttribute('data-p-grid-on')) { var k = t.getAttribute('data-p-grid-on'); setOn(k, !on[k]); }
+      else if (t.hasAttribute('data-p-grid-pylons')) { setPylons(!pylonsOn()); }
       else if (t.hasAttribute('data-p-grid-retry')) { var r = t.getAttribute('data-p-grid-retry'); load(r, true).catch(function () {}); }
       else if (t.hasAttribute('data-p-grid-cls')) { var c = t.getAttribute('data-p-grid-cls'); clsOn[c] = !clsOn[c]; t.setAttribute('aria-pressed', String(!!clsOn[c])); if (what === 'lines' && clsOn[c] && K[c]) load(c).catch(function () {}); refreshFind(); }
       else if (t.hasAttribute('data-p-grid-what')) {

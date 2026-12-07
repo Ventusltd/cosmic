@@ -84,6 +84,10 @@
   // Above 2,500 m (and when flying fast) the grid draws its 450 m simplified lines, so pylons on the mapped points would
   // stand beside the drawn line (TF2, 7 December: up to 120 m off at Thorpe Marsh): they are off there, and it is said.
   var LOD_WORDS = 'Pylons are drawn below 2,500 m above the ground and when not flying fast';
+  // Said on screen beside the pylons while they stand (TF20, 7 December: the credit line holds the words at x 3,927 px of a
+  // 390 px line, so a phone never shows them). One label, through the core's label placer, at the top of the nearest
+  // standing tower drawn as a frame or a lattice; it gives way to substation names.
+  var TAG_WORDS = 'Pylons: estimated positions', TAG_PRI = 30;
   var FENCE_H = 2.4, POST_M = 8, FENCE_RANGE_M = 2500, FP_LOAD_M = 3000, FP_LOAD_AGL = 1500;
   var STEEL = '156,219,255'; // #9cdbff, the simulator's wire colour
   var KINDS = ['400', '275', '132', '66'];
@@ -408,7 +412,7 @@
   }
 
   // ---- drawing
-  function newStats(why) { return { why: why || '', towers: 0, exact: 0, lattice: 0, frame: 0, bars: 0, masts: 0, spans: 0, fences: 0, segs: 0, want: 0, granted: 0, skipped: 0, thinned: 0, rising: 0, waiting: 0, standing: 0, clipped: 0 }; }
+  function newStats(why) { return { why: why || '', towers: 0, exact: 0, lattice: 0, frame: 0, bars: 0, masts: 0, spans: 0, fences: 0, segs: 0, want: 0, granted: 0, skipped: 0, thinned: 0, tagged: 0, rising: 0, waiting: 0, standing: 0, clipped: 0 }; }
   function say(towers, fence, points) {   // the label, once, only while it describes something
     if (points !== creditedLp) { creditedLp = points; layer.credit = points ? LP_CREDIT : ''; if (P.credit) P.credit('pylons-points', ''); }   // the core reads a layer's credit when it rebuilds the line
     if (towers !== credited && P.credit) { credited = towers; P.credit('pylons', towers ? LABEL : ''); }
@@ -597,6 +601,12 @@
       }
     }
     say(st.towers > 0, st.fences > 0, st.towers > 0 && !!win.points);
+    if (P.label) {   // the words beside the pylons themselves (TF20)
+      for (i = 0; i < vis.length; i++) { t = vis[i];
+        if (t._f !== frameNo || t._lod < 2 || t._s < 1 || t._off) continue;
+        sh = shape(t.kind); P.label(TAG_WORDS, t._bx + sh.H * t._zx, t._by + sh.H * t._zy, { pri: TAG_PRI, d: t._d, color: 'rgb(' + STEEL + ')', r: 3, key: 'pylons-estimated', group: 'pylons' });
+        st.tagged = 1; break; }
+    }
     thinWords(st.thinned + st.skipped > 0 && st.towers > 0);
     lodWords(false);
     if (st.segs) {
@@ -626,7 +636,7 @@
     F = st;
   }
 
-  var layer = { id: 'pylons', title: 'Pylons at the mapped points of overhead lines (estimated positions), and mapped substation fences (shape by voltage class, not surveyed)', order: 36,
+  var layer = { id: 'pylons', title: 'Pylons at the mapped points of overhead lines (estimated positions; drawn below 2,500 m above the ground), and mapped substation fences (shape by voltage class, not surveyed)', order: 36,
     visible: true, group: 'grid', credit: '', draw: draw, onOrigin: function () { originVer++; } };   // credit: see say()
   if (P.on) {
     P.on('grid:ready', function () { dirty = true; });
@@ -634,7 +644,7 @@
     P.on('arrive', function (d) { if (d && isFinite(d.lat) && isFinite(d.lon)) { want = [+d.lat, +d.lon]; dirty = true; } });   // the window is centred on the place he came to survey
     P.on('origin', function () { originVer++; });
     // this layer off: the grid module's plain markers stand in again
-    P.on('frame', function () { if (took && layer.visible === false) { took = false; if (P.lines3d && P.lines3d.markers) P.lines3d.markers(true); F = newStats('layer switched off'); say(false, false, false); } });
+    P.on('frame', function () { if (took && layer.visible === false) { took = false; if (P.lines3d && P.lines3d.markers) P.lines3d.markers(true); F = newStats('layer switched off'); thinWords(false); lodWords(false); say(false, false, false); } });
   }
   P.pylons = {
     active: function () { return sourceOK() && !!F && !F.why; },
@@ -652,5 +662,9 @@
     towers: function () { return win ? win.towers.map(function (t) { return { lat: t.lat, lon: t.lon, kind: t.kind, t0: t.t0, lod: t._f === frameNo ? t._lod : -1 }; }) : []; },
     _setFootprints: setFootprints, NUM: { WINDOW_M: WINDOW_M, MAX_TOWERS: MAX_TOWERS, MERGE_M: MERGE_M, RISE_MS: RISE_MS, STRING_MS: STRING_MS, WAVE_MPS: WAVE_MPS, START_MS: START_MS, PX: PX }, LABEL: LABEL, NOTE: NOTE
   };
+  // The GRID panel's "Pylons" row (owner addendum 62: views are added, never swapped; H3, 7 December): one storage key,
+  // 'p-pylons-on' ('0' = off). The row calls PILOT.setLayerVisible('pylons', on); this module reads the key when it
+  // loads, because it loads lazily, after the row may have been used.
+  try { if (W.localStorage && W.localStorage.getItem('p-pylons-on') === '0') layer.visible = false; } catch (e) { /* private mode: on */ }
   if (P.addLayer) P.addLayer(layer);
 })();
