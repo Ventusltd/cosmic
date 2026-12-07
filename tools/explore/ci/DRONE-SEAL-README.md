@@ -17,7 +17,7 @@ scheme, not a second one.
 | `tools/cartridges/audit.mjs` | `drone_seal.py audit --site SITE/explore-code` (LIVE, ROLLBACK, CHECKED, PREVIEW; intact or not) |
 | PR gate / preservation | `drone_fast.py publish` (every deploy): every carried generation re-verified file by file against its own manifest; the pointer must be checked and match the generation byte for byte; else the deploy stops |
 | phone check before promotion | `drone_preview.py`: Chromium 390x844 with touch, and WebKit, on the preview link; its record goes into the pointer. The workflow's new `preview-check` job runs it on every deploy and keeps the record (artifact `drone-view-check`) |
-| `rollback-composition.yml` | `.github/workflows/drone-view-rollback.yml` (type ROLL BACK; commits the pointer and STATE only; starts the fast deploy) |
+| `rollback-composition.yml` | `.github/workflows/drone-view-rollback.yml` (type ROLL BACK; commits the pointer and STATE only; pushes with an App token so the fast deploy follows, or hands the commit over) |
 
 Files: new `tools/explore/ci/drone_seal.py`, `drone_preview.py`, `test_drone_seal.py`,
 `tools/explore/theme/test_pilot_seal_browser.py`, `tools/explore/theme/pilot-state.md`,
@@ -42,7 +42,12 @@ With no pointer file (as now) the newest build is live, as before, but it is sea
 
 - `python3 tools/explore/ci/drone_seal.py rollback && python3 tools/explore/ci/drone_seal.py state --write`, commit the
   two files; or
-- run the **Drone View rollback** workflow (generation, reason, `ROLL BACK`), which does the same and starts the deploy.
+- run the **Drone View rollback** workflow (generation, reason, `ROLL BACK`), which does the same checks and commit.
+  It pushes only with a GitHub App token, because a push with the default token starts no deploy (CVAA
+  chaining-token). One-time setup by the owner: a GitHub App with "Contents: read and write" on this repository only,
+  installed here, its id and private key stored as the secrets `DRONE_VIEW_APP_ID` and `DRONE_VIEW_APP_KEY` (this
+  package adds no secret). Until then the run uploads the checked commit as the artifact `drone-view-pointer` (patch
+  and bundle) for the push holder, and ends red so nobody takes the rollback as done.
 
 A generation can be live again only if it is still published and its manifest is the one that was checked.
 

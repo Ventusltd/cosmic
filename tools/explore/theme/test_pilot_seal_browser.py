@@ -20,7 +20,7 @@ import pytest
 HERE = Path(__file__).resolve().parent
 CI = HERE.parent / 'ci'
 SHOTS = Path(tempfile.gettempdir()) / 'pilot-seal-shots'
-pytest.importorskip('playwright.sync_api')
+pytest.importorskip('playwright.sync_api', exc_type=ImportError)   # skip cleanly where ci.sh shims Playwright out
 
 
 def _load(name, path):
@@ -77,21 +77,29 @@ def site():
     srv.shutdown(); shutil.rmtree(tmp, ignore_errors=True)
 
 
-def _webkit_ok():
-    from playwright.sync_api import sync_playwright
-    try:
-        with sync_playwright() as p:
-            p.webkit.launch().close()
-        return True
-    except Exception:   # noqa: BLE001
-        return False
+_WEBKIT = {}
 
 
-ENGINES = ['chromium', pytest.param('webkit', marks=pytest.mark.skipif(not _webkit_ok(), reason='no WebKit in this Playwright install (IG5 runs it on GitHub)'))]
+def _need(engine):
+    """Skip (never error) when this engine cannot start here; asked once per engine, at test time, not collection."""
+    if engine not in _WEBKIT:
+        try:
+            from playwright.sync_api import sync_playwright
+            with sync_playwright() as p:
+                getattr(p, engine).launch(**({'executable_path': CH} if CH and engine == 'chromium' else {})).close()
+            _WEBKIT[engine] = ''
+        except Exception as e:   # noqa: BLE001
+            _WEBKIT[engine] = str(e).splitlines()[0][:120] if str(e) else type(e).__name__
+    if _WEBKIT[engine]:
+        pytest.skip(f'no {engine} in this Playwright install ({_WEBKIT[engine]}); IG5 runs it on GitHub')
+
+
+ENGINES = ['chromium', 'webkit']
 
 
 @pytest.mark.parametrize('engine', ENGINES)
 def test_each_preview_starts_sealed_on_a_phone(site, engine):
+    _need(engine)
     for gen in (G1, G2):
         rec = dp.check(site['base'], gen, (engine,), query='offline=1', shots=SHOTS, executable=CH, local_only=True)
         r = rec[dp.KEYS[engine]]
@@ -102,6 +110,7 @@ def test_each_preview_starts_sealed_on_a_phone(site, engine):
 
 @pytest.mark.parametrize('engine', ENGINES)
 def test_live_link_follows_the_pointer_and_rolls_back(site, engine):
+    _need(engine)
     from playwright.sync_api import sync_playwright
     ec = site['root'] / 'explore-code'
     ptr = site['tmp'] / f'pilot-live-{engine}.json'
@@ -135,6 +144,7 @@ def test_live_link_follows_the_pointer_and_rolls_back(site, engine):
 
 @pytest.mark.parametrize('engine', ENGINES)
 def test_a_changed_module_is_refused_on_screen(site, engine):
+    _need(engine)
     from playwright.sync_api import sync_playwright
     bad = site['tmp'] / f'tampered-{engine}'
     shutil.copytree(site['root'], bad)
