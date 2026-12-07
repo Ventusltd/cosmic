@@ -99,10 +99,10 @@ def test_shell_alone_starts_flies_and_draws_the_dark_navigator_grid(served):
         pg.goto(served + '?offline=1')
         pg.wait_for_function("document.body.classList.contains('ready')", timeout=30000)
         mods = pg.evaluate('window.PILOT.modules()')
-        pg.wait_for_timeout(1500)
+        pg.wait_for_timeout(1500)   # fixed-wait: the window in which the shell alone must ask for no cartridge (a negative: nothing to wait for)
         grid = pg.evaluate(GRID_JS)
         x0 = pg.evaluate('[PILOT.cam.x, PILOT.cam.y]')
-        pg.keyboard.down('w'); pg.wait_for_timeout(1800); pg.keyboard.up('w')
+        pg.keyboard.down('w'); pg.wait_for_timeout(1800); pg.keyboard.up('w')   # fixed-wait: W is held for 1.8 s; the hold is the input, as a person's
         x1 = pg.evaluate('[PILOT.cam.x, PILOT.cam.y]')
         b.close()
     assert not errs, errs

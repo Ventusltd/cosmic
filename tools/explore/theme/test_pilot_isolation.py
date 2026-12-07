@@ -109,13 +109,16 @@ def test_a_throwing_cartridge_stops_alone_and_everything_else_runs(served):
         pg.on('pageerror', lambda e: errs.append(str(e)))
         pg.goto(served + '?offline=1')
         pg.wait_for_function("document.body.classList.contains('ready')", timeout=30000)
-        pg.wait_for_timeout(2500)
+        try:   # both planted cartridges stopped and the healthy one 60 frames on (bounded by the old 2.5 s; the assertions say what is missing)
+            pg.wait_for_function("window.PILOT.cartridges && window.PILOT.cartridges().filter(c => c.stopped).length >= 2 && (window.__zzCountFrames || 0) >= 60", timeout=2500)
+        except Exception:
+            pass
         has_api = pg.evaluate('typeof window.PILOT.cartridges === "function"')
         carts = pg.evaluate('window.PILOT.cartridges ? window.PILOT.cartridges() : []')
         note = pg.evaluate("(() => { const n = document.getElementById('note'); return n && !n.hidden ? n.textContent : ''; })()")
         c1 = pg.evaluate(COUNTS)
         x0 = pg.evaluate('[PILOT.cam.x, PILOT.cam.y]')
-        pg.keyboard.down('w'); pg.wait_for_timeout(1500); pg.keyboard.up('w')
+        pg.keyboard.down('w'); pg.wait_for_timeout(1500); pg.keyboard.up('w')   # fixed-wait: W is held for 1.5 s; the hold is the input, as a person's
         x1 = pg.evaluate('[PILOT.cam.x, PILOT.cam.y]')
         c2 = pg.evaluate(COUNTS)
         b.close()
