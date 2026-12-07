@@ -545,7 +545,7 @@ def test_headless_what_is_drawn():
     r = subprocess.run([NODE, str(HEADLESS)], capture_output=True, text=True, timeout=400, env=env)
     print(r.stdout[-7000:])
     assert r.returncode == 0, r.stdout[-3000:] + r.stderr[-3000:]
-    assert 'headless pylons: all checks passed' in r.stdout
+    assert re.search(r'^headless pylons \(at the mapped points of overhead lines\): \d+ checks passed', r.stdout.strip().splitlines()[-1]), r.stdout[-500:]   # the count, read back
     assert '  FAIL ' not in r.stdout
     xfail = re.findall(r'^  xfail (.*)$', r.stdout, re.M)   # only the line card, which is WP15B's file (HUNKS/WP15B-with-pylons.diff)
     assert all('needs the line card hunk for pkg/WP15' in x for x in xfail), xfail
