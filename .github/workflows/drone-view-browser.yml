@@ -19,8 +19,8 @@
 # VR-1 (owner addendum 59): the engine and walk previews in WebKit and Chromium. Engine: grid-engine.mjs and its
 # browser suites (test_grid_engine*, test_engine*, test_pilot_pylons.py) are found by the plan like every other suite
 # and wake this workflow when they change. Walk: Grid Explorer's walk mode lives in Ventusltd/globalgrid2050
-# (energy-transition-simulator/<dated build>), whose pushes cannot wake a workflow here; the walk job runs it every
-# two hours on a schedule, beside every push and pull request run here, and on demand (Run workflow: what = walk,
+# (energy-transition-simulator/<dated build>), whose pushes cannot wake a workflow here; the walk job runs it beside
+# every push and pull request run here, and on demand (no schedule: CVAA self-terminating-loops) (Run workflow: what = walk,
 # drone or both; walk_build = latest or a dated build):
 # one phone journey per engine at 390x844 (load, ground drawn, Walk, thumbstick, arrow key, stop, first-person eye
 # height where that module is wired, back to Map, no page errors), with real network, pictures uploaded.
@@ -74,8 +74,6 @@ on:
       - 'tools/explore/theme/test_engine*'
       - 'tools/explore/theme/test_*walk*'
       - '.github/workflows/drone-view-browser.yml'
-  schedule:
-    - cron: '23 */2 * * *'          # the walk previews only (their repository cannot wake this workflow)
   workflow_dispatch:
     inputs:
       what:
