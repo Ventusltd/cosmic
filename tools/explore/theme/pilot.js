@@ -73,13 +73,63 @@
   PILOT.offline = NO_NET;
   PILOT.startURL = location.href;   // the address as opened, before the start flight writes #place= (FIRSTSCREEN opening reads it)
   PILOT.esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
-  PILOT.on = function (n, fn) { (bus[n] = bus[n] || []).push(fn); return function () { PILOT.off(n, fn); }; };
-  PILOT.off = function (n, fn) { var a = bus[n], i = a ? a.indexOf(fn) : -1; if (i >= 0) a.splice(i, 1); };
-  PILOT.emit = function (n, d) { (bus[n] || []).slice().forEach(function (fn) { try { fn(d); } catch (e) { warnOnce('listener ' + n, e); } }); };
+  // ---- cartridge isolation boundary (SHELL-1 a; owner addendum 65: "make the shell bullet proof"). A cartridge is a
+  // theme/pilot-<name>.js; everything else here is the shell. Work a cartridge hands the shell (its layers' draw and
+  // onOrigin, its mode's ground, its frame and event listeners, its ready callbacks) runs inside a boundary, and so does
+  // its own script (a throw while it first runs, or later in its own callbacks, reaches the window 'error' listener with
+  // its file name). A cartridge that throws while its script first runs, or 3 times within 10 s afterwards, is switched
+  // off by itself: its layers stop drawing, its listeners stop being called, and one plain line on screen names it
+  // ("Pylons module stopped; the rest is running"). The shell and every other cartridge carry on. The owner of a
+  // registration is the cartridge whose script is running (document.currentScript), or the cartridge whose callback the
+  // shell is running; anything else is the shell's own and behaves as before. PILOT.cartridges() lists them.
+  // The line names a cartridge by the title it gives itself, PILOT.module(name, { title: 'Walk here' }), else by the table
+  // below, so a new cartridge never needs a shell change for its name (SHELL-1 c: cartridge changes stay routine).
+  var carts = {}, running = null, CART_RE = /(?:^|\/)pilot-([a-z0-9]+)\.js(?:[?#]|$)/, CART_MAX = 3, CART_MS = 10000, cartNamed = {};
+  var CART_TITLE = { arrival: 'Arrival', back: 'Back', budget: 'Load budget', compass: 'Compass', dark: 'Dark view', darkfx: 'Dark effects',
+    estate: 'Estate geodesy', fuse: 'GridAtlas link', goto: 'Go to', graph: 'Grid graph', grid: 'Grid lines', ground: 'Slate ground',
+    highway: 'Grid Highway', horizon: 'Horizon', hyperjump: 'Hyperjump', inspect: 'Inspection', legible: 'Legibility', lidar: 'LiDAR',
+    lightning: 'Lightning', lines3d: 'Line markers', modes: 'Views', nav: 'SatNav', need: 'Module loader', offline: 'Offline', opening: 'Opening',
+    pylons: 'Pylons', repd: 'Renewables', sheet: 'Command sheet', stamp: 'Build stamp', stick: 'Thumb stick', subfind: 'Substation finder',
+    ticker: 'Ticker', ukpn: 'UKPN', vicinity: 'Vicinity', view: 'View', walkhere: 'Walk here', zoomout: 'Zoom out' };
+  function cartOf() { if (running) return running; var s = D.currentScript, m = s && CART_RE.exec(s.getAttribute('src') || ''); return m ? m[1] : null; }
+  function cartStopped(k) { return !!(k && carts[k] && carts[k].stopped); }
+  function cartTitle(k) { return cartNamed[k] || CART_TITLE[k] || (k.charAt(0).toUpperCase() + k.slice(1)); }
+  function within(k, fn, self, args) { var prev = running; running = k || prev; try { return fn.apply(self, args); } finally { running = prev; } }
+  function cartFail(k, where, e) {
+    warnOnce((k ? 'cartridge ' + k + ' ' : '') + where, e);
+    if (!k) return;
+    var c = carts[k] || (carts[k] = { errors: [], stopped: false, reason: '' }); if (c.stopped) return;
+    var t = Date.now(); c.errors = c.errors.filter(function (x) { return t - x < CART_MS; }); c.errors.push(t);
+    if (where === 'start' || c.errors.length >= CART_MAX) cartStop(k, where, e);
+  }
+  function cartStop(k, where, e) {
+    var c = carts[k]; c.stopped = true; c.reason = where + ': ' + String(e && e.message || e).slice(0, 200);
+    var names = Object.keys(carts).filter(cartStopped).map(cartTitle);
+    var line = (names.length > 1 ? names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1] + ' modules' : names[0] + ' module') +
+      ' stopped; the rest is running';
+    try { if (PILOT.note) PILOT.note(line, 0); } catch (x) { warnOnce('cartridge note', x); }
+    try { D.documentElement.setAttribute('data-dv-stopped', Object.keys(carts).filter(cartStopped).join(' ')); } catch (x) {}
+    PILOT.emit('cartridge:stopped', { id: k, title: cartTitle(k), where: where, message: c.reason });
+  }
+  PILOT.cartridges = function () {
+    var seen = {}; mods.forEach(function (m) { seen[m.name] = 1; }); Object.keys(carts).forEach(function (k) { seen[k] = 1; });
+    return Object.keys(seen).sort().map(function (k) { var c = carts[k] || {}; return { id: k, title: cartTitle(k), stopped: !!c.stopped, errors: (c.errors || []).length, reason: c.reason || '' }; });
+  };
+  W.addEventListener('error', function (ev) {   // a cartridge's own script: its first run ('start') or its own callbacks later
+    var m = CART_RE.exec(String(ev && ev.filename || '')); if (m) cartFail(m[1], D.readyState === 'loading' ? 'start' : 'script', ev.error || ev.message);
+  }, true);
+  function listener(fn, k) { if (!k) return fn; var w = function (d) { return fn(d); }; w._fn = fn; w._cart = k; return w; }
+  PILOT.on = function (n, fn) { (bus[n] = bus[n] || []).push(listener(fn, cartOf())); return function () { PILOT.off(n, fn); }; };
+  PILOT.off = function (n, fn) { var a = bus[n] || []; for (var i = 0; i < a.length; i++) if (a[i] === fn || a[i]._fn === fn) { a.splice(i, 1); return; } };
+  PILOT.emit = function (n, d) { (bus[n] || []).slice().forEach(function (fn) {
+    var k = fn._cart; if (k && cartStopped(k)) return;
+    try { if (k) within(k, fn, null, [d]); else fn(d); } catch (e) { if (k) cartFail(k, 'listener ' + n, e); else warnOnce('listener ' + n, e); } }); };
   PILOT.onFrame = function (fn) { return PILOT.on('frame', function (d) { fn(d.dt, d.now); }); };
-  PILOT.ready = function (fn) { if (isReady) { try { fn(PILOT); } catch (e) { warnOnce('ready', e); } } else readyQ.push(fn); };
-  function fireReady() { if (isReady) return; isReady = true; readyQ.splice(0).forEach(function (fn) { try { fn(PILOT); } catch (e) { warnOnce('ready', e); } }); PILOT.emit('ready', {}); if (PILOT.keys) PILOT.keys.sync(); }
-  PILOT.module = function (name, info) { info = info || {}; mods = mods.filter(function (m) { return m.name !== name; }); mods.push({ name: String(name), version: String(info.version || ''), owner: String(info.owner || '') }); return PILOT; };
+  function runReady(fn) { var k = fn._cart; if (k && cartStopped(k)) return; try { if (k) within(k, fn, null, [PILOT]); else fn(PILOT); } catch (e) { if (k) cartFail(k, 'ready', e); else warnOnce('ready', e); } }
+  PILOT.ready = function (fn) { var w = listener(fn, cartOf()); if (isReady) runReady(w); else readyQ.push(w); };
+  function fireReady() { if (isReady) return; isReady = true; readyQ.splice(0).forEach(runReady); PILOT.emit('ready', {}); if (PILOT.keys) PILOT.keys.sync(); }
+  PILOT.module = function (name, info) { info = info || {}; mods = mods.filter(function (m) { return m.name !== name; }); mods.push({ name: String(name), version: String(info.version || ''), owner: String(info.owner || '') });
+    var t = String(info.title || '').trim().slice(0, 60), k = cartOf(); if (t) { cartNamed[String(name)] = t; if (k) cartNamed[k] = t; } return PILOT; };   // its own title (SHELL-1 a)
   PILOT.modules = function () { return mods.map(function (m) { return { name: m.name, version: m.version, owner: m.owner }; }); };
 
   // ---- state
@@ -109,7 +159,7 @@
     var q = toLocal(c[0], c[1]); cam.x = q[0]; cam.y = q[1];
     towers.forEach(function (t, i) { t.p = toLocal(tw[i][0], tw[i][1]); });
     subs.forEach(function (s) { s.p = toLocal(s.lat, s.lon); });
-    layers.forEach(function (l) { if (l.onOrigin) try { l.onOrigin(); } catch (e) { warnOnce('layer ' + l.id + ' onOrigin', e); } });
+    layers.forEach(function (l) { if (l.onOrigin && !cartStopped(l._cart)) try { within(l._cart, l.onOrigin, l, []); } catch (e) { if (l._cart) cartFail(l._cart, 'layer ' + l.id + ' onOrigin', e); else warnOnce('layer ' + l.id + ' onOrigin', e); } });
     PILOT.emit('origin', { lat0: lat0, lon0: lon0 });
   }
   PILOT.toLatLon = function (x, y) { return toLL(x, y); };
@@ -961,7 +1011,7 @@
   PILOT.addLayer = function (l) {
     if (!l || !l.id) throw new Error('PILOT.addLayer needs an id');
     layers = layers.filter(function (x) { return x.id !== l.id; });
-    if (l.order == null) l.order = 50; if (l.visible == null) l.visible = true; l._ms = 0;
+    if (l.order == null) l.order = 50; if (l.visible == null) l.visible = true; l._ms = 0; l._cart = cartOf();   // its cartridge (SHELL-1 a)
     layers.push(l); layers.sort(function (a, b) { return a.order - b.order; });
     credits(); return l;
   };
@@ -969,7 +1019,7 @@
   PILOT.layer = function (id) { for (var i = 0; i < layers.length; i++) if (layers[i].id === id) return layers[i]; return null; };
   PILOT.layers = function () { return layers.slice(); };
   PILOT.setLayerVisible = function (id, on) { var l = PILOT.layer(id); if (l) { l.visible = !!on; credits(); } return l; };
-  PILOT.registerMode = function (name, m) { if (!name || !m) return; modes[name] = m; if (name === mode) credits(); };
+  PILOT.registerMode = function (name, m) { if (!name || !m) return; m._cart = cartOf(); modes[name] = m; if (name === mode) credits(); };
   PILOT.setMode = function (name) {
     if (!modes[name]) { warnOnce('mode ' + name, 'unknown mode (no-op)'); return mode; }
     if (name === mode) return mode;
@@ -1267,10 +1317,10 @@
   var WIDE_OK = { 'modes-fade': 1, 'goto-mark': 1, 'dark-ground': 1 };
   function drawLayers(now) {
     for (var i = 0; i < layers.length; i++) {
-      var l = layers[i]; if (l.visible === false || !l.draw) continue;
+      var l = layers[i]; if (l.visible === false || !l.draw || cartStopped(l._cart)) continue;   // a stopped cartridge's layer is not drawn (SHELL-1 a)
       if (view.lod >= 4 && !l.wide && !l.coversGrid && !(l.maxLod >= view.lod) && !WIDE_OK[l.id]) continue;   // ZOOMOUT level of detail
       var t = performance.now(); cx.save();
-      try { l.draw(cx, view, now); } catch (e) { warnOnce('layer ' + l.id, e); }
+      try { if (l._cart) within(l._cart, l.draw, l, [cx, view, now]); else l.draw(cx, view, now); } catch (e) { if (l._cart) cartFail(l._cart, 'layer ' + l.id, e); else warnOnce('layer ' + l.id, e); }
       cx.restore(); l._ms = l._ms * 0.9 + (performance.now() - t) * 0.1;
     }
     flushLabels(view, now);
@@ -1377,8 +1427,8 @@
     PILOT.emit('frame', { dt: dt, now: now });
     cx.clearRect(0, 0, Wd, Ht);
     drawSky();
-    var m = modes[mode] || modes.sat;
-    cx.save(); try { m.ground(cx, view, now); } catch (e) { warnOnce('mode ' + mode, e); cx.restore(); cx.save(); drawGrid(cx, view); } cx.restore();
+    var m = modes[mode] || modes.sat; if (cartStopped(m._cart)) m = modes.sat;   // a stopped cartridge's view falls back to the shell's (SHELL-1 a)
+    cx.save(); try { if (m._cart) within(m._cart, m.ground, m, [cx, view, now]); else m.ground(cx, view, now); } catch (e) { if (m._cart) cartFail(m._cart, 'mode ' + mode, e); else warnOnce('mode ' + mode, e); cx.restore(); cx.save(); drawGrid(cx, view); } cx.restore();
     drawLayers(now); drawStreaks(); hud(); poseFrame(raw);
     if (frameNo % 30 === 0) layoutSlots();
   }
