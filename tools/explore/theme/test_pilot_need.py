@@ -9,6 +9,7 @@ Run: python3 -m pytest -q tools/explore/theme/test_pilot_need.py
 from __future__ import annotations
 
 import importlib.util
+import json
 import os
 import re
 import shutil
@@ -146,3 +147,42 @@ def test_headless_lazy_path():
         pytest.skip(r.stdout.strip())
     assert r.returncode == 0, r.stdout[-3000:] + r.stderr[-3000:]
     print(r.stdout.strip().split('\n')[-1])
+
+
+SEAL_PROBE = r"""
+const vm = require('vm'), fs = require('fs');
+const src = fs.readFileSync(process.argv[process.argv.length - 1], 'utf8');
+function el(tag) { const a = {}; return { tagName: tag.toUpperCase(), attrs: a, parentNode: null,
+  setAttribute(k, v) { a[k] = String(v); }, getAttribute(k) { return k in a ? a[k] : null }, addEventListener() {} }; }
+const metas = [el('meta'), el('meta')];
+metas[0].setAttribute('name', 'pilot-lazy'); metas[0].setAttribute('content', 'pilot-pylons.js below 5000');
+metas[0].setAttribute('data-js', 'pilot-pylons.js?v=0123456789'); metas[0].setAttribute('data-integrity', 'sha256-PYLONSabc=');
+metas[1].setAttribute('name', 'pilot-lazy'); metas[1].setAttribute('content', 'pilot-steer.js above 1');
+metas[1].setAttribute('data-js', 'pilot-steer.js?v=0123456789'); metas[1].setAttribute('data-css', 'pilot-steer.css?v=0123456789');
+metas[1].setAttribute('data-integrity', 'sha256-STEERjs='); metas[1].setAttribute('data-css-integrity', 'sha256-STEERcss=');
+const added = [];
+const D = { currentScript: null, createElement: el,
+  querySelectorAll(q) { return q.indexOf('pilot-lazy') >= 0 ? metas : []; },
+  head: { appendChild(n) { added.push(n); n.parentNode = this; } }, body: { appendChild(n) { added.push(n); n.parentNode = this; } } };
+const P = { module() {}, on() { return () => {}; }, emit() {}, onFrame() { return () => {}; }, ready() {}, camLL() { return null; } };
+const W = { PILOT: P, document: D, performance: { now: () => 0 }, console };
+W.window = W; vm.createContext(W); vm.runInContext(src, W);
+P.need('pylons'); P.need('steer');
+const out = added.map(n => ({ tag: n.tagName, src: n.getAttribute('src') || n.getAttribute('href'), integrity: n.getAttribute('integrity') }));
+console.log(JSON.stringify(out));
+"""
+
+
+def test_lazy_modules_carry_the_seal_integrity():
+    """GV1's seal (tools/explore/ci/DRONE-SEAL-README.md): a sealed generation puts data-integrity (and data-css-integrity) on each
+    <meta name="pilot-lazy">; pilot-need.js copies it onto the script (and style sheet) it creates, so a module fetched when first
+    needed (pilot-pylons.js included) is SHA-256 checked by the browser like every tagged one. Without the copy this fails."""
+    if not shutil.which('node'):
+        pytest.skip('node not installed')
+    r = subprocess.run(['node', '-e', SEAL_PROBE, str(HERE / 'pilot-need.js')], capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0, r.stderr
+    out = json.loads(r.stdout.strip().splitlines()[-1])
+    by = {o['src']: o for o in out}
+    assert by['pilot-pylons.js?v=0123456789']['integrity'] == 'sha256-PYLONSabc=', out
+    assert by['pilot-steer.js?v=0123456789']['integrity'] == 'sha256-STEERjs=', out
+    assert by['pilot-steer.css?v=0123456789']['integrity'] == 'sha256-STEERcss=', out

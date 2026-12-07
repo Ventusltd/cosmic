@@ -55,6 +55,7 @@
     var when = null;
     if ((c[1] === 'below' || c[1] === 'above') && isFinite(+c[2]) && +c[2] > 0) when = { dir: c[1], m: +c[2] };
     return { name: m[1], file: js, js: meta.getAttribute('data-js') || js, css: meta.getAttribute('data-css') || '', when: when,
+             sri: meta.getAttribute('data-integrity') || '', csri: meta.getAttribute('data-css-integrity') || '',   // GV1's seal: checked by the browser
              state: onPage(js) ? 'present' : 'waiting', tries: 0, next: 0, el: null, p: null };
   }
   Array.prototype.forEach.call(D.querySelectorAll('meta[name="pilot-lazy"]'), function (meta) {
@@ -78,9 +79,10 @@
     e.tries++; e.state = 'loading';
     e.p = new Promise(function (res) { e.res = res; });
     if (e.css) {
-      var l = D.createElement('link'); l.setAttribute('rel', 'stylesheet'); l.setAttribute('href', e.css); D.head.appendChild(l);
+      var l = D.createElement('link'); l.setAttribute('rel', 'stylesheet'); if (e.csri) l.setAttribute('integrity', e.csri); l.setAttribute('href', e.css); D.head.appendChild(l);
     }
     var s = e.el = D.createElement('script');
+    if (e.sri) s.setAttribute('integrity', e.sri);   // a sealed generation (GV1): the browser refuses a changed file, as for every tagged script
     s.setAttribute('src', e.js);
     e.got = [];
     s.addEventListener('load', function () { settle(e, true); });
