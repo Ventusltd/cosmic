@@ -58,6 +58,14 @@ function samePaths(a, b, tol = 1) {
   }
   return true;
 }
+/** null when two recordings of the standing pylons are the same within one recording step (0.01 px), else what moved.
+    Why a step at all: the core's lens is still settling at 5 s (the page's projection of a fixed point moves about
+    3e-6 px a frame at frame 300), so a point on a 0.01 px rounding edge can flip by one step. A rise moves whole pixels. */
+function stillMoving(A, B) {
+  if (A.length !== B.length) return `still moving after 5 s (the drawing changed: ${B.length} -> ${A.length} points)`;
+  for (let i = 0; i < A.length; i++) if (Math.abs(A[i][0] - B[i][0]) > 0.0101 || Math.abs(A[i][1] - B[i][1]) > 0.0101) return `still moving after 5 s: point ${i} ${JSON.stringify(B[i])} -> ${JSON.stringify(A[i])}`;
+  return null;
+}
 function ready(page) {
   page.until(() => window.PILOT && PILOT.pylons && PILOT.debug().ready && !PILOT.debug().flight, { what: 'the page ready' });
   page.eval(() => { window.__notes = []; var n0 = PILOT.note; PILOT.note = function (text, ms) { window.__notes.push(String(text)); return n0(text, ms); }; return true; });
@@ -160,8 +168,29 @@ const proj = (page, pts) => pts.map(p => page.project(p[0], p[1]));
   t.ok('what is drawn only grows while they rise, then holds still', () => {
     const segs = frames.map(f => f.st ? f.st.segs : 0), start = segs.findIndex(s => s > 0);
     for (let i = start + 1; i < segs.length; i++) assert.ok(segs[i] >= segs[i - 1] - 2, `segments fell from ${segs[i - 1]} to ${segs[i]} at frame ${i}`);
-    assert.equal(JSON.stringify(frames[frames.length - 1].pts), JSON.stringify(frames[frames.length - 30].pts), 'still moving after 5 s');
+    // ART-1, 7 December: the same points within one recording step (0.01 px). The core's lens still settles at 5 s: the
+    // page's own projection of a fixed point moves about 3e-6 px a frame at frame 300 (ratio 0.967 a frame), so a point
+    // that sits on a 0.01 px rounding edge can flip by one step. N4's masts and bars never sat on one; with the full
+    // lattice from 8 px two of 7,176 points did. A rise still under way moves points by whole pixels, far above this.
+    const A = frames[frames.length - 1].pts, B = frames[frames.length - 30].pts;
+    const moved = stillMoving(A, B); assert.equal(moved, null, moved || '');
     return `${segs[segs.length - 1]} segments standing, of ${last.st.granted} granted from the shared pool`;
+  });
+  // The coordinator's condition on the 0.01 px step (7 December): the same comparison must still catch a pylon that moves
+  // by 1 px. Mutations of the recorded standing frame: one point 1 px down; one tower's whole outline 1 px up (the points
+  // of the subpaths nearest the screen centre); one point 0.02 px off (two steps). Each must be caught.
+  t.ok('the "holds still" comparison still catches a pylon moved by 1 px (and by two recording steps)', () => {
+    const base = frames[frames.length - 1].pts, copy = () => base.map(p => p.slice());
+    assert.ok(base.length > 20, 'a standing drawing to mutate');
+    const one = copy(), k = base.length >> 1; one[k][1] += 1;
+    assert.notEqual(stillMoving(one, base), null, 'one point 1 px down was not caught');
+    const cx = 195, cy = 422, near = base.map((p, i) => [Math.hypot(p[0] - cx, p[1] - cy), i]).sort((a, b) => a[0] - b[0]).slice(0, 40).map(x => x[1]);
+    const tower = copy(); for (const i of near) tower[i][1] -= 1;
+    assert.notEqual(stillMoving(tower, base), null, 'a tower outline 1 px up was not caught');
+    const two = copy(); two[k][0] += 0.02;
+    assert.notEqual(stillMoving(two, base), null, 'a 0.02 px move (two recording steps) was not caught');
+    assert.equal(stillMoving(copy(), base), null, 'an unchanged copy must pass');
+    return 'a 1 px point, a 1 px tower outline and a 0.02 px point are all caught';
   });
   t.ok('the mapped fence rises only where the substation is seen', () => {
     const s = stats(page);
