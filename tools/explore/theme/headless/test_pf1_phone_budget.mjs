@@ -16,9 +16,16 @@
 //   5. Pylons script time at Thorpe Marsh 294 m (ART-1's binding number): by a fixed method, 15 samples of 3 frames on
 //      this machine's clock, the least disturbed sample (the minimum: load only ever adds time) <= 4 ms a frame. The
 //      spread (p50, p90) is reported. Script time into the harness's recording canvas, never a phone's time.
+//   6. Segments stroked per frame by all layers <= STROKES_MAX at every pose at the phone's start quality (q1). The 2D
+//      canvas's ceiling measured in Chromium (PF1 browser run 1, software raster, scaled to the reference phone) is about
+//      3,300 short segments a frame at a 28 ms p90 (9,500 by the median): the frame's strokes do not grow without a new
+//      measurement (a real phone, or a GPU renderer) and a ruling.
+//   7. At the governor's lowest step (q3, pixel ratio 1, segments x0.5, the pylons' dark edge off) the frame's strokes stay
+//      <= STROKES_MAX_Q3 at every pose: the step the governor relies on on a slow phone reaches the strokes.
 // The limits, measured by PF1 on 7 December 2026 (pkg/ENGINE-1 6909ce4; out/ in /tmp/vk/build/PF1):
 //   lazily fetched data 2,873,643 bytes (line points 1,692,914, outlines 1,180,729; gzip 1,124,660); pilot-pylons.js
-//   50,341; heap peak 55.9 MB, pylons 8.5 MB; pylons script time at 294 m min 0.4 to 2.0 ms on a loaded 2-core host.
+//   50,341; heap peak 55.9 MB, pylons 8.5 MB; pylons script time at 294 m min 0.4 to 2.0 ms on a loaded 2-core host;
+//   strokes per frame at most 8,374 at full quality (Thorpe 1,500 m; train/4c-pre at most 2,864) and 5,850 at q3.
 //   Each limit is that measurement plus a margin; raising one needs a measurement and a ruling, never a quiet edit.
 // Run: node tools/explore/theme/headless/test_pf1_phone_budget.mjs     (PILOT_THEME=<theme> for another tree)
 import fs from 'node:fs';
@@ -36,6 +43,7 @@ const THEME = process.env.PILOT_THEME || path.resolve(HERE, '..');
 const t = suite('PF1 phone budget (pool, level of detail, lazy bytes, memory, pylons script time) at 390x844');
 
 const LAZY_DATA_MAX = 3_200_000, LAZY_CODE_MAX = 80_000, HEAP_MAX = 64 * 1048576, PYLONS_HEAP_MAX = 12 * 1048576, PYLONS_MS_MAX = 4;
+const STROKES_MAX = 9_000, STROKES_MAX_Q3 = 6_300;
 const PLACES = { thorpe: [53.5755438, -1.0894264, 240], cleve: [51.3330, 0.9130, 90], abham: [50.4716794, -3.7303549, 20] };
 const HEIGHTS = [25000, 2500, 1500, 500, 294, 233, 100, 40], TILT = 35;
 const TIER = h => h >= 25000 ? 4 : h >= 2500 ? 2 : h >= 1500 ? 1 : 0;
@@ -79,7 +87,7 @@ const bytesOf = reqs => reqs.filter(r => r.outcome === 'ok' && (!r.status || r.s
 const rows = [], probs = [];
 let pylonsMs = null; const heap0 = heap();   // the harness alone: the first place's heap is measured from here
 for (const [site, [la, lo, hdg]] of Object.entries(PLACES)) {
-  const page = openPage({ theme: THEME, url: `#at=${la},${lo},25000,${hdg}`, reducedMotion: true, mirror: GA_ROOT,
+  const page = openPage({ theme: THEME, url: `#at=${la},${lo},25000,${hdg}`, reducedMotion: true, dpr: 3, mirror: GA_ROOT,   // a phone: 390x844 @3x, the governor starts at q1
     storage: { 'p-grid-on': { 400: true, 275: true, 132: true, 66: true, subs: true } },
     routes: [{ url: '/data/line-points/202612061900/', dir: LP }, { url: 'substations-footprints.odbl.json', file: FP }] });
   page.until(() => window.PILOT && PILOT.debug().ready && !PILOT.debug().flight, { what: 'the page ready', frames: 3000 });
@@ -103,7 +111,11 @@ for (const [site, [la, lo, hdg]] of Object.entries(PLACES)) {
     const shot = page.frames(6).shot(), by = shot.byLayer();
     const pr = page.eval(() => window.__pf1.slice(-6));
     const st = page.eval(() => ({ lod: PILOT.debug().lod, need: PILOT.need && PILOT.need.list ? (PILOT.need.list().filter(m => m.name === 'pylons')[0] || {}).state : null }));
-    rows.push({ site, h, lod: st.lod, need: st.need, pr, pylonsSegs: (by.pylons || {}).segs || 0, segs: Object.values(by).reduce((n, o) => n + o.segs, 0), heapAbs: heap(), heap: site === 'thorpe' ? heap() - heap0 : null });
+    const q1 = page.eval(() => PILOT.budget.stats().q);
+    page.eval(() => { PILOT.budget.quality(3); return 1; }); page.run(300);
+    const s3 = page.frames(2).shot(), q3 = { segs: s3.segments(), q: page.eval(() => PILOT.budget.stats().q) };
+    page.eval((q) => { PILOT.budget.quality(q); return 1; }, q1); page.run(300);
+    rows.push({ site, h, lod: st.lod, need: st.need, pr, q1, q3, pylonsSegs: (by.pylons || {}).segs || 0, segs: shot.segments(), heapAbs: heap(), heap: site === 'thorpe' ? heap() - heap0 : null });
     if (site === 'thorpe' && h === 294 && hasPylons) {   // ART-1's (c), by the fixed method
       const H = () => Number(process.hrtime.bigint()) / 1e6; page.g.__pf1hr = H;
       page.eval(() => { var l = PILOT.layer('pylons'); if (!l || l.__pf1t) return 0; var d = l.draw; window.__pf1ms = 0; l.draw = function () { var s = __pf1hr(); try { return d.apply(this, arguments); } finally { window.__pf1ms += __pf1hr() - s; } }; l.__pf1t = true; return 1; });
@@ -170,6 +182,18 @@ if (hasPylons) {
     return `min ${pylonsMs.min.toFixed(2)} ms, p50 ${pylonsMs.p50.toFixed(2)}, p90 ${pylonsMs.p90.toFixed(2)} (load ${os.loadavg()[0].toFixed(1)} on ${os.cpus().length} cores)`;
   });
 }
+t.ok(`segments stroked per frame by all layers <= ${STROKES_MAX.toLocaleString('en-GB')} at every pose at full quality (q0 or q1: segments x1)`, () => {
+  const bad = poses.filter(r => !(r.segs <= STROKES_MAX)).map(r => `${pp(r)}: ${r.segs} (q${r.q1})`);
+  assert.deepEqual(bad, []);
+  const m = poses.reduce((a, r) => r.segs > a.segs ? r : a, poses[0]);
+  return `largest ${m.segs.toLocaleString('en-GB')} at ${pp(m)} (q${m.q1})`;
+});
+t.ok(`at the governor's lowest step (q3) the frame's strokes stay <= ${STROKES_MAX_Q3.toLocaleString('en-GB')} at every pose`, () => {
+  const bad = poses.filter(r => r.q3.q !== 3 || r.q3.segs > STROKES_MAX_Q3).map(r => `${pp(r)}: q${r.q3.q} ${r.q3.segs} (full quality ${r.segs})`);
+  assert.deepEqual(bad, []);
+  const ps = poses.filter(r => r.pylonsSegs > 0).map(r => r.q3.segs / r.segs);
+  return `largest ${Math.max(...poses.map(r => r.q3.segs)).toLocaleString('en-GB')}; q3 against full quality where the pylons draw ${ps.length ? Math.min(...ps).toFixed(2) + ' to ' + Math.max(...ps).toFixed(2) : '-'}`;
+});
 t.ok('the pages reported no problems', () => assert.deepEqual(probs, []));
-for (const r of poses) t.note(`${pp(r)}: tier ${r.lod}, ${r.segs} segments stroked (pylons ${r.pylonsSegs}), granted ${r.pr.length ? r.pr[r.pr.length - 1].given + '/' + r.pr[r.pr.length - 1].seg : '-'} tower ${r.pr.length ? r.pr[r.pr.length - 1].tower + '/' + r.pr[r.pr.length - 1].towerSeg : '-'}, heap ${r.heap != null ? MB(r.heap) : '-'}`);
+for (const r of poses) t.note(`${pp(r)}: tier ${r.lod}, ${r.segs} segments stroked at q${r.q1} (pylons ${r.pylonsSegs}), ${r.q3.segs} at q3, granted ${r.pr.length ? r.pr[r.pr.length - 1].given + '/' + r.pr[r.pr.length - 1].seg : '-'} tower ${r.pr.length ? r.pr[r.pr.length - 1].tower + '/' + r.pr[r.pr.length - 1].towerSeg : '-'}, heap ${r.heap != null ? MB(r.heap) : '-'}`);
 await t.done();
