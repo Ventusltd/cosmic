@@ -184,8 +184,6 @@ body.p-card-off #card { display: none; }
   #card { top: calc(var(--p-top) + 64px); }
   #keys { bottom: calc(var(--p-row-b, 40px) + 52px); right: 10px; text-shadow: var(--ga-halo); }
 }
-/* the site-wide badge toast (play.js) would sit on the flight controls: Drone View keeps it off (badges still count) */
-body[data-pl-nohud] .pl-toast { display: none !important; }
 /* Drone View UI v2 (UI2-LEAD): one shared halo for all chrome text of 10 px and up, the HUD lane's solid 2 px outline
    (measured >= 7.6:1 at letter edges over white); the credit line moves to the 10 px step with a box tall enough for it. */
 :root { --ga-halo: var(--hud-halo); }

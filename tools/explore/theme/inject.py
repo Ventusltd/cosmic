@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Post-build step: add the Explore Code play layer to every built HTML page.
+"""Post-build step: add the Explore Code page layer (theme/play.*: navigation bar, no reward devices) to every built HTML page.
 
     python tools/explore/theme/inject.py --site <out>/explore-code
 
@@ -206,7 +206,8 @@ def sync_pilot(site: Path, vers: dict[str, str]) -> None:
 
 
 def build_index(site: Path) -> dict | None:
-    """A compact, read-only digest of build_graph.json for the game layer. Every value is copied from it."""
+    """A compact, read-only digest of build_graph.json for the page layer (random file, live links, Fly there, topic
+    role strips). Every value is copied from it. No hunt or other reward list (owner addenda 38 and 39)."""
     gp = site / 'build_graph.json'
     if not gp.is_file():
         return None
@@ -225,7 +226,6 @@ def build_index(site: Path) -> dict | None:
     lang_ix: dict[str, int] = {}
     files = []
     role_by_topic = [[0] * len(roles) for _ in topics]
-    pat_files: dict[int, list[int]] = {}
     for f in g.get('files', []):
         p = f.get('pattern') or ''
         pi = -1
@@ -253,15 +253,6 @@ def build_index(site: Path) -> dict | None:
         # [id, section, block, pattern, crs, published, role, lang, title, repo]
         files.append([f['id'], f.get('section', 0), f.get('block', 0), pi, crs, ui, ri, lang_ix[lang],
                       f.get('title', ''), f.get('repo', '')])
-        if pi >= 0:
-            pat_files.setdefault(pi, []).append(f['id'])
-    by_id = {r[0]: r for r in files}
-    hunts = []
-    for pi, ids in pat_files.items():
-        secs = {by_id[i][1] for i in ids}
-        if 3 <= len(ids) <= 8 and len(secs) >= 2:
-            hunts.append(pi)
-    hunts.sort(key=lambda i: patterns[i])
     return {
         'schema': 'explore-play-index-v1',
         'source': 'build_graph.json',
@@ -273,7 +264,6 @@ def build_index(site: Path) -> dict | None:
         'patterns': patterns,
         'urls': urls,
         'langs': langs,
-        'hunts': hunts,
     }
 
 
