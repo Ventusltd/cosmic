@@ -9,6 +9,8 @@
 //      says which source gave it: measured where the LiDAR survey covers the point (pilot-lidar.js through
 //      PILOT.groundSource), blended over the survey's edge. xfail until WP01 applies TF20's hunk
 //      /tmp/vk/build/TF20/HUNKS/pilot.js.ground-words.diff (today the readout gives "12 m AMSL" with no word);
+//   6. ENGINE-1's ground and layer catalogue (GROUNDS, LAYERS): each ground says what it is made of, each model layer its
+//      provenance. xfail until a ground entry carries 'says'.
 //   5. the views and layers panel (owner addendum 62; TF15): each ground view's row says what its ground is, and each
 //      layer row its state ("not loaded" when it is not). xfail until the panel is built.
 //   4. ENGINE-1's lookups (towerHeight, siteMassing: LIDAR-1-PROCEDURAL-SPEC.md section 4), when grid-engine.mjs has
@@ -85,6 +87,19 @@ else {
   for (const k of lookups) t.ok(`ENGINE-1 ${k}: an unknown id returns the procedural form with a label that passes the checker`, () => {
     const r = E[k]('tf20-no-such-id'); assert.ok(r && typeof r.label === 'string', JSON.stringify(r)); assert.deepEqual(checkLabel(r.label), []); });
 }
+
+// 6. ENGINE-1's ground and layer catalogue (facade 0.1.2, GROUNDS and LAYERS: what the panel shows): each ground carries a
+// 'says' line that names its ground (VIEW_WORDS), each model layer's title a provenance word. Strict once a ground entry has
+// 'says'; until then named xfails (ENGINE-1 0.1.2's titles name no ground; 'Substations' names no provenance).
+let ENG = null;
+if (fs.existsSync(ENGINE)) { try { ENG = await import(pathToFileURL(ENGINE).href); } catch (e) { ENG = null; } }
+const CAT = ENG && Array.isArray(ENG.GROUNDS) && Array.isArray(ENG.LAYERS);
+const SAYS = CAT && ENG.GROUNDS.some(g => typeof g.says === 'string');
+const NO_CAT = CAT ? "not built yet: a 'says' line on each ground of ENGINE-1's catalogue (words: VIEW_WORDS in model_words.mjs; ART-1)" : 'not built yet: ENGINE-1 GROUNDS and LAYERS (facade 0.1.2, pkg/ENGINE-1)';
+t.ok("ENGINE-1 catalogue: every ground says what it is made of", () => { assert.ok(CAT, 'no catalogue');
+  ENG.GROUNDS.forEach(g => assert.deepEqual(checkGroundView(g.says || g.title), [], g.id + ': ' + (g.says || g.title))); }, { unless: SAYS ? undefined : NO_CAT });
+t.ok("ENGINE-1 catalogue: every model layer's title says how its things are placed or drawn", () => { assert.ok(CAT, 'no catalogue');
+  ENG.LAYERS.forEach(l => assert.deepEqual(checkLayerRow(l.says || l.title, 'on', l.id), [], l.id + ': ' + (l.says || l.title))); }, { unless: SAYS ? undefined : NO_CAT });
 
 // 5. views and layers (owner addendum 62: views are added as layers, never swapped; TF15's panel, learned from GridAtlas's):
 // each ground view's row says what its ground is made of; each layer row says its state, and one not loaded says so.
