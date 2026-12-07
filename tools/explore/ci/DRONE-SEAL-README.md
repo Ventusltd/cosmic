@@ -51,6 +51,25 @@ With no pointer file (as now) the newest build is live, as before, but it is sea
 
 A generation can be live again only if it is still published and its manifest is the one that was checked.
 
+## A shell change is an event (SHELL-1 c)
+
+The shell is the page and the core: index.html, pilot.js, pilot.css and gridnav-core.js. Its id is in every generation's
+manifest. A pointer move to a generation with a different shell id is refused unless it carries a "shell change" record:
+
+    python3 tools/explore/ci/drone_seal.py live --generation <ID> --check <record> \
+        --shell-change "what changes in the shell and why" --ruling-by coordinator [--ruling-note "the ruling"]
+
+The record (from, to, kind, reason, ruling) goes into pilot-live.json, and pilot-state.md shows it. A cartridge change
+(pilot-<name>.js / .css) needs no record. A rollback to the generation live just before writes its own record (kind
+"rollback"), because it returns to a shell that already passed this rule. At deploy time the gate checks the record
+against the previous generation's own manifest, so a hand-edited pointer cannot drop it.
+A pointer written before this rule (no `previous_shell` key; Drone View 5's pointer, made on main before this lands, is one)
+is read as it was made: the deploy gate does not ask it for a record, and rolling back from it records itself (kind
+"rollback"), so neither the deploy that lands this rule nor the way back can stop on it. The first move made under the
+rule needs the record. A pointer edited by hand to drop both keys reads like such a pointer; the commit's diff shows it.
+Tests: python3 -m pytest -q tools/explore/ci/test_drone_shell_gate.py (9 tests; 5 fail on the code before this, and 2 of
+the 3 for pointers made before the rule, that it deploys and that it rolls back, fail on the first cut of this rule).
+
 ## How to roll this package back
 
 `git revert <this commit>`. drone_fast.py goes back to IG6's version (generations still published, unsealed; pilot/

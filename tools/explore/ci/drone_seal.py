@@ -25,11 +25,17 @@ pointer. Drone View now does the same on top of IG6's generations (drone_fast.py
                 (drone_fast.py publish) the generation must exist, be intact, and match every digest the pointer pins.
                 Every carried generation is re-verified file by file against its own manifest; any difference stops
                 the deploy.
+  * Shell change (SHELL-1 c; owner addendum 65) a pointer that moves to a generation whose shell id differs from the
+                shell that was live is refused unless it carries a "shell change" record: from, to, the reason and the
+                ruling (by the coordinator or the owner). Cartridge changes stay routine. A rollback to the generation
+                that was live just before writes its own record (kind "rollback"): it returns to a shell that already
+                passed this gate.
 
     drone_seal.py verify   GEN_DIR [GEN_DIR ...]     every file against manifest.json; the page's seal
     drone_seal.py gate     [--pointer F] [--site SITE/explore-code]
                                                       pointer shape, digests and checks; with --site the generation too
     drone_seal.py live     --generation ID [--from SITE|URL] [--check RECORD]    go live (composition from its manifest)
+                           [--shell-change REASON --ruling-by WHO [--ruling-note TEXT]]   when the shell id changes
     drone_seal.py rollback [--from SITE|URL]          generation <- previous_generation
     drone_seal.py state    [--write | --check]        STATE (pilot-state.md) from the pointer; --check is the lint
     drone_seal.py audit    --site SITE/explore-code   each generation: LIVE, ROLLBACK, CHECKED or PREVIEW; intact?
@@ -334,6 +340,24 @@ def pointer_problems(p: dict) -> list[str]:
                     out.append(f'check for {gen}: {eng} waived without "by" and "why"')
             elif e.get('result') != 'pass':
                 out.append(f'check for {gen}: {eng} result is {e.get("result")!r}, not pass')
+    return out + shell_change_problems(p)
+
+
+def shell_change_problems(p: dict, previous_shell: str | None = None) -> list[str]:
+    """A changed shell needs a record naming the change, its reason and its ruling (SHELL-1 c). <previous_shell> is the
+    shell of the generation that was live before; it defaults to what the pointer says (previous_shell)."""
+    prev, now = previous_shell or p.get('previous_shell'), (p.get('shell') or {}).get('id')
+    if not prev or not now or prev == now:
+        return []
+    sc = p.get('shell_change') or {}
+    if sc.get('from') != prev or sc.get('to') != now:
+        return [f'the shell changed ({prev} -> {now}) and no "shell change" record names that change '
+                f'(drone_seal.py live --shell-change REASON --ruling-by coordinator|owner)']
+    out = []
+    if not str(sc.get('reason') or '').strip():
+        out.append('the "shell change" record gives no reason')
+    if not str((sc.get('ruling') or {}).get('by') or '').strip():
+        out.append('the "shell change" record names no ruling (by the coordinator or the owner)')
     return out
 
 
@@ -358,10 +382,17 @@ def gate(pointer: Path, site: Path | None = None) -> list[str]:
     prev = p.get('previous_generation')
     if prev and not (site / (GEN_PREFIX + prev)).is_dir():
         out.append(f'previous_generation {prev} was never published (no way back)')
+    elif prev:
+        pshell = ((read_manifest(site / (GEN_PREFIX + prev)) or {}).get('shell') or {}).get('id')
+        if pshell and p.get('previous_shell') and p['previous_shell'] != pshell:
+            out.append(f'previous_shell {p["previous_shell"]} is not the shell of previous_generation {prev} ({pshell})')
+        elif pshell and 'previous_shell' in p:   # written under the rule (move always writes the key, null at first); a
+            # pointer written before the rule has no such key and is read as it was made (the deploy that lands it must not stop)
+            out += [x for x in shell_change_problems(p, pshell) if x not in out]
     return out
 
 
-POINTER_KEYS = ('schema', 'architecture', 'generation', 'previous_generation', 'live_route', 'generation_route',
+POINTER_KEYS = ('schema', 'architecture', 'generation', 'previous_generation', 'previous_shell', 'shell_change', 'live_route', 'generation_route',
                 'commit', 'manifest_sha256', 'about', 'shell', 'cartridge_order', 'cartridges', 'checks')
 
 
@@ -388,10 +419,13 @@ def load_manifest(source: str, gen: str) -> tuple[dict, str]:
     return m, sha256(raw)
 
 
-def move(path: Path, generation: str | None, source: str, check: dict | None = None) -> dict:
+def move(path: Path, generation: str | None, source: str, check: dict | None = None, shell_reason: str | None = None,
+         ruling_by: str | None = None, ruling_note: str | None = None) -> dict:
     """Go live (generation given) or roll back (None: to previous_generation). The composition is rebuilt from the
-    target generation's own manifest; the check for it must already be recorded (or be passed in)."""
+    target generation's own manifest; the check for it must already be recorded (or be passed in). A move that changes
+    the shell needs shell_reason and ruling_by (SHELL-1 c); a rollback to the shell live just before records itself."""
     old = read_pointer(path) if path.is_file() else {}
+    rolling_back = generation is None
     checks = dict(old.get('checks') or {})
     if check:
         checks[check['generation']] = {k: v for k, v in check.items() if k != 'generation'}
@@ -403,6 +437,23 @@ def move(path: Path, generation: str | None, source: str, check: dict | None = N
         raise SystemExit(f'drone_seal: {generation} is live already')
     m, msha = load_manifest(source, generation)
     p = composition(m, msha) | {'previous_generation': old.get('generation'), 'checks': checks}
+    old_shell, new_shell = (old.get('shell') or {}).get('id'), p['shell']['id']
+    record = None
+    # a pointer written before this rule has no previous_shell key: its previous_generation was still the generation live
+    # just before it, so going back to it is a rollback like any other and never needs a ruling
+    before_rule = 'previous_shell' not in old
+    if old_shell and new_shell != old_shell:
+        if rolling_back and (new_shell == old.get('previous_shell') or before_rule):
+            record = {'from': old_shell, 'to': new_shell, 'kind': 'rollback',
+                      'reason': f'rollback to {generation}, live before {old.get("generation")}; its shell was live then',
+                      'ruling': {'by': (ruling_by or '').strip() or 'rollback'}}
+        elif (shell_reason or '').strip() and (ruling_by or '').strip():
+            record = {'from': old_shell, 'to': new_shell, 'kind': 'change', 'reason': shell_reason.strip(),
+                      'ruling': {'by': ruling_by.strip(), **({'note': ruling_note.strip()} if (ruling_note or '').strip() else {})}}
+        else:
+            raise SystemExit(f'drone_seal REFUSED: generation {generation} changes the shell ({old_shell} -> {new_shell}). '
+                             'A shell change is an event: give --shell-change "the reason" and --ruling-by coordinator|owner.')
+    p |= {'previous_shell': old_shell, 'shell_change': record}
     probs = pointer_problems(dict(p, schema=POINTER_SCHEMA, architecture=ARCHITECTURE))
     if probs:
         raise SystemExit('drone_seal REFUSED: ' + '; '.join(probs))
@@ -423,6 +474,8 @@ def state_md(p: dict | None) -> str:
              f'- Previous generation (rollback target): `{p.get("previous_generation")}`',
              f'- Architecture: `{p.get("architecture")}`',
              f'- Shell: `{sh.get("id")}` (index.html and {", ".join(sorted(sh.get("core") or {}))})',
+             *([f'- Shell change: `{p["shell_change"].get("from")}` → `{p["shell_change"].get("to")}` ({p["shell_change"].get("kind")}): '
+                f'{p["shell_change"].get("reason")}; ruling by {(p["shell_change"].get("ruling") or {}).get("by")}'] if p.get('shell_change') else []),
              f'- Manifest SHA-256: `{p.get("manifest_sha256")}`',
              f'- Composition: `{" → ".join(p.get("cartridge_order") or [])}`', '',
              '| Generation | Manifest | Chromium phone 390x844 | WebKit |', '|---|---|---|---|']
@@ -465,6 +518,9 @@ def main(argv=None) -> int:
         x.add_argument('--from', dest='source', default='https://code.globalgrid2050.com/explore-code',
                        help='where the generations are: a SITE/explore-code folder or its URL (default: the live site)')
         x.add_argument('--check', type=Path, help='the record drone_preview.py wrote (needed for a generation never checked)')
+        x.add_argument('--ruling-by', help='who ruled on a shell change: the coordinator or the owner (SHELL-1 c)')
+    lv.add_argument('--shell-change', dest='shell_reason', help='why the shell changes (needed when the shell id differs)')
+    lv.add_argument('--ruling-note', help='the ruling, in a few words (optional)')
     st = sub.add_parser('state'); st.add_argument('--pointer', type=Path, default=root / POINTER_REL)
     st.add_argument('--out', type=Path, default=root / STATE_REL)
     st.add_argument('--write', action='store_true'); st.add_argument('--check', action='store_true')
@@ -487,7 +543,8 @@ def main(argv=None) -> int:
         return 1 if bad else 0
     if o.cmd in ('live', 'rollback'):
         chk = json.loads(o.check.read_text(encoding='utf-8')) if o.check else None
-        p = move(o.pointer, o.generation if o.cmd == 'live' else None, o.source, chk)
+        p = move(o.pointer, o.generation if o.cmd == 'live' else None, o.source, chk,
+                 getattr(o, 'shell_reason', None), o.ruling_by, getattr(o, 'ruling_note', None))
         print(f'drone_seal {o.cmd}: {p["generation"]} live (previous {p["previous_generation"]}). Now: drone_seal.py state --write, '
               f'and commit {POINTER_REL} with {STATE_REL}, nothing else.')
         return 0
