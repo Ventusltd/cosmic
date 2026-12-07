@@ -1,0 +1,113 @@
+# Move Drone View's live pointer back to a generation that has already been live (GV1, PROTECT-1).
+#
+# The Drone View counterpart of GridAtlas's rollback-composition.yml. Nothing decides on its own that a release is bad:
+# a person runs this, names the generation and the reason, and types ROLL BACK. Then, before anything is pushed:
+#   - the target's manifest is read from the live site (explore-code/pilot-<generation>/manifest.json) and must be the
+#     one its recorded phone-size preview check saw (drone_seal.py refuses a generation that was never checked);
+#   - the pointer (tools/explore/theme/pilot-live.json) is rewritten to the target's composition, with the generation
+#     that was live as previous_generation, and STATE (tools/explore/theme/pilot-state.md) regenerated;
+#   - the pointer gate must pass.
+# The commit carries those two files and nothing else. It is pushed with a GitHub App token, never the default token:
+# a push made with the default token starts no workflow (CVAA chaining-token), so the deploy would not follow. The push
+# with the App token is an ordinary push to main, so explore-code runs on it and a pointer-only change takes IG6's
+# fast path. Rolling forward again is the same workflow with the newer generation.
+#
+# The App (one time, by the owner; no secret is added by this file): create a GitHub App with "Contents: read and
+# write" on Ventusltd/cosmic only, install it on that repository, and store its id and private key as the repository
+# secrets DRONE_VIEW_APP_ID and DRONE_VIEW_APP_KEY. Until they exist the workflow does everything except the push: the
+# checked two-file commit is uploaded as the artifact drone-view-pointer (a git bundle and a patch) for the push holder
+# to apply, and the run ends red so nobody takes the rollback as done.
+name: Drone View rollback
+
+run-name: Drone View back to ${{ inputs.to_generation }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      to_generation:
+        description: 'Generation to make live again, e.g. 202612070130-abcdef1 (must have a preview check in the pointer)'
+        required: true
+        type: string
+      reason:
+        description: 'Why Drone View is being moved back'
+        required: true
+        type: string
+      confirm:
+        description: 'Type ROLL BACK to confirm the live Drone View will change'
+        required: true
+        type: string
+
+permissions:
+  contents: read   # the push uses the App token, not this one
+
+concurrency:
+  group: drone-view-pointer
+  cancel-in-progress: false
+
+jobs:
+  rollback:
+    runs-on: ubuntu-latest
+    if: inputs.confirm == 'ROLL BACK'
+    env:
+      HAS_APP: ${{ secrets.DRONE_VIEW_APP_ID != '' && secrets.DRONE_VIEW_APP_KEY != '' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Move the pointer (refused unless the target was checked and is intact on the live site)
+        env:
+          TO: ${{ inputs.to_generation }}
+        run: |
+          set -e
+          echo "$TO" | grep -Eq '^[0-9]{12}-[0-9a-f]{7}$' || { echo "::error::not a generation id: $TO"; exit 1; }
+          python3 tools/explore/ci/drone_seal.py live --generation "$TO" --from https://code.globalgrid2050.com/explore-code
+          python3 tools/explore/ci/drone_seal.py state --write
+          python3 tools/explore/ci/drone_seal.py gate
+          python3 tools/explore/ci/drone_seal.py state --check
+          git diff --stat
+          test "$(git diff --name-only | sort | tr '\n' ' ')" = "tools/explore/theme/pilot-live.json tools/explore/theme/pilot-state.md "
+      - name: Commit the pointer alone
+        env:
+          TO: ${{ inputs.to_generation }}
+          REASON: ${{ inputs.reason }}
+        run: |
+          set -e
+          git config user.name 'drone-view-rollback[bot]'
+          git config user.email 'drone-view-rollback@users.noreply.github.com'
+          git commit -q -m "Drone View: roll back to $TO" -m "Reason: $REASON" -m "Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" \
+            -- tools/explore/theme/pilot-live.json tools/explore/theme/pilot-state.md
+          mkdir -p out && git format-patch -1 -o out HEAD >/dev/null && git bundle create out/pointer.bundle HEAD~1..HEAD
+      - name: App token (the default token would start no deploy)
+        id: app
+        if: env.HAS_APP == 'true'
+        uses: actions/create-github-app-token@v1
+        with:
+          app-id: ${{ secrets.DRONE_VIEW_APP_ID }}
+          private-key: ${{ secrets.DRONE_VIEW_APP_KEY }}
+      - name: Push with the App token (explore-code then deploys the pointer on the fast path)
+        if: steps.app.outputs.token != ''
+        env:
+          APP_TOKEN: ${{ steps.app.outputs.token }}
+        run: |
+          set -e
+          git push "https://x-access-token:${APP_TOKEN}@github.com/${{ github.repository }}.git" HEAD:main
+          echo "Pointer moved to ${{ inputs.to_generation }}; explore-code runs on this push. Watch: gh run list -w explore-code.yml -L 1"
+      - name: No App configured, so the checked commit is handed to the push holder
+        if: steps.app.outputs.token == ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: drone-view-pointer
+          path: out/
+          retention-days: 30
+      - name: Say plainly that nothing went live
+        if: steps.app.outputs.token == ''
+        run: |
+          { echo "### Drone View rollback to ${{ inputs.to_generation }}: checked, NOT pushed"
+            echo "No GitHub App is configured (DRONE_VIEW_APP_ID / DRONE_VIEW_APP_KEY). The checked commit is in the"
+            echo "artifact drone-view-pointer: git am out/*.patch (or git pull out/pointer.bundle), then push it to main."; } >> "$GITHUB_STEP_SUMMARY"
+          echo "::error::checked but not pushed: no App token; apply the drone-view-pointer artifact and push"
+          exit 1
