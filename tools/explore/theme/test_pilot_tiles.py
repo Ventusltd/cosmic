@@ -235,19 +235,40 @@ def _open(ctx, url, errs):
     return pg
 
 
+FRAMES = "(n) => new Promise(r => { const s = () => (--n > 0 ? requestAnimationFrame(s) : r(true)); requestAnimationFrame(s); })"
+
+
+def _frames(pg, n=2):
+    """Wait until the page has drawn n more frames (a condition on the page's own frame loop, not a time)."""
+    return pg.evaluate(FRAMES, n)
+
+
+def _until(pg, js, timeout_ms, polling=100, arg=None):
+    """Wait on a page condition, at most timeout_ms; True when it held. A timeout is not raised: the check after it says what was found."""
+    try:
+        pg.wait_for_function(js, arg=arg, timeout=timeout_ms, polling=polling)
+        return True
+    except Exception:
+        return False
+
+
 def _settle(pg, quiet_ms=1200, timeout=25.0):
-    """Wait until no imagery request has been pending for quiet_ms (and two more frames have drawn)."""
-    t0 = time.time(); calm = None
-    while time.time() - t0 < timeout:
-        p = pg.evaluate('__tiles.pending')
-        if p == 0:
-            calm = calm or time.time()
-            if (time.time() - calm) * 1000 >= quiet_ms:
-                pg.wait_for_timeout(250); return True
-        else:
-            calm = None
-        pg.wait_for_timeout(150)
-    return False
+    """Wait until no imagery request has been pending for quiet_ms (and two more frames have drawn).
+    The quiet time is the condition (nothing pending for that long), measured in the page and polled every 150 ms, as before."""
+    ok = _until(pg, """(q) => { const now = performance.now();
+        if (__tiles.pending) { window.__calm = 0; return false; }
+        window.__calm = window.__calm || now; return now - window.__calm >= q; }""", int(timeout * 1000), polling=150, arg=quiet_ms)
+    pg.evaluate('window.__calm = 0')
+    if ok:
+        _frames(pg, 2)
+    return ok
+
+
+def _fly_and_wait(pg, lat, lon, opts, timeout_ms=30000):
+    """Start a flight without blocking on it, then wait until its promise has settled (arrived or cancelled)."""
+    pg.evaluate("""([la, lo, o]) => { window.__flown = false;
+        Promise.resolve(PILOT.flyTo(la, lo, o)).then(() => { window.__flown = true; }, () => { window.__flown = true; }); }""", [lat, lon, opts])
+    return _until(pg, 'window.__flown === true', timeout_ms, polling=100)
 
 
 HIDE = "PILOT.layers().forEach(l => PILOT.setLayerVisible(l.id, false))"
@@ -315,7 +336,9 @@ def test_browser_arrival_prefetch_fallback_cull_cache():
             waited = round(time.time() - t2, 2)
             keys = pg.evaluate('PILOT.tiles.arrival()')
             st = pg.evaluate(STATES, keys)
-            pg.evaluate('PILOT.stop()'); pg.wait_for_timeout(100)
+            pg.evaluate('PILOT.stop()')
+            _until(pg, """(ks) => PILOT.tiles.arrival().length === 0 && ks.every(k => { const p = k.split('/').map(Number);
+                return PILOT.tiles.state(p[0], p[1], p[2]) !== 'loading'; })""", 1000, polling=50, arg=keys)
             st2 = pg.evaluate('(ks) => ks.map(k => { const p = k.split("/").map(Number); return PILOT.tiles.state(p[0], p[1], p[2]); })', keys)
             _note('cancel', {'waited_s': waited, 'keys': len(keys), 'before': st.count('loading'), 'after': st2.count('loading'), 'arrival_after': pg.evaluate('PILOT.tiles.arrival().length')})
             assert keys and st.count('loading') > 0, (keys, st)
@@ -326,7 +349,8 @@ def test_browser_arrival_prefetch_fallback_cull_cache():
             pg.evaluate("PILOT.flyTo(53.4808, -2.2426, { instant: true, alt: 900, hdg: 0, beacon: false })"); assert _settle(pg)
             assert pg.evaluate('PILOT.debug().ground.z') == 14
             pg.evaluate("__tiles.block.push('^sat:16/'); PILOT.flyTo(53.4808, -2.2426, { instant: true, alt: 230, hdg: 0, beacon: false })")
-            pg.wait_for_timeout(1200)
+            _until(pg, "() => { const g = PILOT.debug().ground; return g.z === 16 && g.ancestor > 0 && g.drawn > 0; }", 8000)
+            _frames(pg, 2)
             gd = pg.evaluate('PILOT.debug().ground'); px = pg.evaluate(PIX)
             _note('ancestor', (gd, px))
             assert gd['z'] == 16 and gd['ancestor'] > 0 and gd['drawn'] > 0, gd
@@ -349,17 +373,17 @@ def test_browser_arrival_prefetch_fallback_cull_cache():
             assert px['r'] > 100, px
             pg.evaluate("PILOT.flyTo(53.75, -2.2426, { instant: true, alt: 50, hdg: 30, beacon: false })"); assert _settle(pg)
             n0 = pg.evaluate('__tiles.log.length')
-            pg.evaluate("PILOT.flyTo(53.4808, -2.2426, { instant: true, alt: 50, hdg: 30, beacon: false })"); pg.wait_for_timeout(150)
+            pg.evaluate("PILOT.flyTo(53.4808, -2.2426, { instant: true, alt: 50, hdg: 30, beacon: false })"); pg.wait_for_timeout(150)   # fixed-wait: under the 300 ms a fixture tile takes, so what is drawn now can only come from memory
             px2 = pg.evaluate(PIX)   # 150 ms after landing back: under the 300 ms a fixture tile takes, so this is memory
-            pg.wait_for_timeout(450)
+            _settle(pg)   # every request the second visit makes is in the log before it is read
             again = [e['id'] for e in pg.evaluate('__tiles.log')[n0:] if e['id'].startswith('sat:')]
             back = pg.evaluate('PILOT.debug().ground')
             _note('second_visit', {'px_150ms': px2, 'requests': again, 'missing': back['missing'], 'cache': back['cache']})
             assert px2['r'] > 100, px2
             assert not [i for i in again if i.startswith('sat:13/')], again   # the window's cover is still in memory
             # phone cache after London - Glasgow - London
-            pg.evaluate("void PILOT.flyTo(55.8642, -4.2518, { alt: 230, hdg: 0, duration: 6, beacon: false })"); pg.wait_for_timeout(7500); _settle(pg)
-            pg.evaluate("void PILOT.flyTo(51.5072, -0.1276, { alt: 230, hdg: 0, duration: 6, beacon: false })"); pg.wait_for_timeout(7500); _settle(pg)
+            _fly_and_wait(pg, 55.8642, -4.2518, {'alt': 230, 'hdg': 0, 'duration': 6, 'beacon': False}); _settle(pg)
+            _fly_and_wait(pg, 51.5072, -0.1276, {'alt': 230, 'hdg': 0, 'duration': 6, 'beacon': False}); _settle(pg)
             dbg = pg.evaluate('PILOT.debug()')
             _note('cache', (dbg['tiles'], dbg['ground']['cache']))
             assert dbg['tiles'] <= 140 and dbg['ground']['cache']['cap'] == 140, dbg['ground']
@@ -381,7 +405,9 @@ def test_browser_tiles_heal():
             b, ctx = _ctx(p)
             t0 = time.time()
             pg = _open(ctx, url + '?tilefail=10000#mode=sat', errs)
-            pg.wait_for_timeout(max(0, int((7.5 - (time.time() - t0)) * 1000)))
+            # the page's own sign of the outage, while the 10 s outage lasts (it never reaches 9.5 s from the start here)
+            _until(pg, "() => !__pilot.sat() && /Imagery offline/.test(document.getElementById('credit').textContent)", max(1, int((9.5 - (time.time() - t0)) * 1000)), polling=200)
+            _frames(pg, 2)
             early = pg.evaluate("""() => { const cv = document.getElementById('pv'), d = cv.getContext('2d').getImageData(0, cv.height >> 1, cv.width, cv.height >> 1).data;
               let lit = 0; for (let i = 0; i < d.length; i += 4) if (d[i + 1] > 30 || d[i + 2] > 30) lit++;
               return { credit: document.getElementById('credit').textContent, lit, sat: __pilot.sat(), g: PILOT.debug().ground }; }""")
@@ -389,26 +415,20 @@ def test_browser_tiles_heal():
             assert early['sat'] is False and 'Imagery offline' in early['credit'], early
             assert early['lit'] > 500, early   # wire ground, never black
             # imagery comes back within 45 s of the load, no reload
-            ok = False
-            while time.time() - t0 < 45:
-                if pg.evaluate('__pilot.sat()'):
-                    ok = True; break
-                pg.wait_for_timeout(500)
+            ok = _until(pg, '__pilot.sat()', max(1, int((45 - (time.time() - t0)) * 1000)), polling=500)
             took = time.time() - t0
-            pg.wait_for_timeout(300)
+            _until(pg, "() => /Imagery: Esri/.test(document.getElementById('credit').textContent)", 5000)
             credit = pg.evaluate("document.getElementById('credit').textContent")
             _note('healed after', (round(took, 1), 's', credit))
             assert ok and 'Imagery: Esri' in credit and 'Imagery offline' not in credit, (took, credit)
             # every new tile fails once: drawn after its retry (4 s), within 20 s
             pg.evaluate("__tiles.failOnceAll = true; PILOT.flyTo(51.4545, -2.5879, { instant: true, alt: 230, hdg: 0, beacon: false })")
-            pg.wait_for_timeout(600)
+            _until(pg, "() => Math.abs(PILOT.camLL().lat - 51.4545) < 0.01", 5000)
+            _frames(pg, 2)
             keys = pg.evaluate("(" + CROSS + ")().keys")
-            t1 = time.time(); done = False
-            while time.time() - t1 < 20:
-                gd = pg.evaluate('PILOT.debug().ground')
-                if gd['missing'] == 0 and gd['drawn'] > 0:
-                    done = True; break
-                pg.wait_for_timeout(500)
+            t1 = time.time()
+            done = _until(pg, "() => { const g = PILOT.debug().ground; return g.missing === 0 && g.drawn > 0; }", 20000, polling=500)
+            gd = pg.evaluate('PILOT.debug().ground')
             seen = pg.evaluate('__tiles.seen')
             _note('retry', (round(time.time() - t1, 1), 's', gd))
             assert done, gd
@@ -416,7 +436,8 @@ def test_browser_tiles_heal():
             pg.evaluate('__tiles.failOnceAll = false')
             # terrain: a failed tile reads "unknown", no digit; 'online' heals it
             pg.evaluate("__tiles.block.push('^dem:'); PILOT.flyTo(57.4778, -4.2247, { instant: true, alt: 230, hdg: 0, beacon: false })")
-            pg.wait_for_timeout(1200)
+            _until(pg, "() => Math.abs(PILOT.camLL().lat - 57.4778) < 0.01 && document.getElementById('h-alt-t').textContent === 'ALT'", 8000)
+            _frames(pg, 2)
             h = pg.evaluate("() => ({ t: document.getElementById('h-alt-t').textContent, gnd: document.getElementById('h-gnd').textContent, known: PILOT.groundKnown(PILOT.camLL().lat, PILOT.camLL().lon) })")
             _note('terrain blocked', (h))
             assert h['t'] == 'ALT' and 'unknown' in h['gnd'] and not re.search(r'\d', h['gnd']) and h['known'] is False, h
@@ -471,7 +492,7 @@ def test_browser_ground_matches_base():
                     # the same camera height in both: an instant flight set it from the ground known at that moment, which
                     # the base read as 0 for a terrain tile still loading and the new core as the last known ground (50 m here)
                     alt = float(re.search(r'alt: (\d+)', pose).group(1))
-                    pg.evaluate('(z) => { PILOT.cam.z = z; }', 50 + alt); pg.wait_for_timeout(300)
+                    pg.evaluate('(z) => { PILOT.cam.z = z; }', 50 + alt); _settle(pg)
                     calls[k] = pg.evaluate("() => new Promise(r => { const a = window.__di; let f = 0; const s = () => { if (++f < 21) requestAnimationFrame(s); else r((window.__di - a) / 20); }; requestAnimationFrame(s); })")
                     data = pg.evaluate("document.getElementById('pv').toDataURL('image/png')")   # the canvas alone, no HUD over it
                     shots[k] = Image.open(io.BytesIO(base64.b64decode(data.split(',', 1)[1]))).convert('RGB')

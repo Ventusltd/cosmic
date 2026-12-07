@@ -689,8 +689,21 @@ CLOCK = """async (steps) => {
   return out; }"""
 
 
-def _settle(pg, ms=400):
-    pg.wait_for_timeout(ms)
+FRAMES = "(n) => new Promise(r => { const s = () => (--n > 0 ? requestAnimationFrame(s) : r(true)); requestAnimationFrame(s); })"
+
+
+def _frames(pg, n=3):
+    """Wait until the page has drawn n more frames (the layer rebuilds on the first frame after it is marked dirty)."""
+    return pg.evaluate(FRAMES, n)
+
+
+def _until(pg, js, timeout_ms=5000, polling=50):
+    """Wait on a page condition, at most timeout_ms. A timeout is not raised: the ck() after it records what was found."""
+    try:
+        pg.wait_for_function(js, timeout=timeout_ms, polling=polling)
+        return True
+    except Exception:
+        return False
 
 
 # One browser slot, three runs for the whole package: every scenario runs to its end whatever it finds, a failed check
@@ -722,7 +735,7 @@ def _outlines_settled(pg):
         pg.wait_for_function("['ready', 'failed', 'offline'].includes(PILOT.pylons.stats().footprints.state)", timeout=8000)
     except Exception:
         pass
-    pg.wait_for_timeout(900)
+    _frames(pg, 3)   # the outline marks the window dirty (setFootprints); the next frame rebuilds it
 
 
 def _layer_ms(pg):
@@ -755,7 +768,7 @@ def test_arrival_at_294_m_towers_stand_up_nearest_first(served, browser):
             for i, at in enumerate((900, 1500, 2200, 3000)):
                 wait = at - (pg.evaluate('performance.now()') - t_arr)
                 if wait > 0:
-                    pg.wait_for_timeout(wait)
+                    pg.wait_for_timeout(wait)   # fixed-wait: pictures of the rise at set moments after the arrival (evidence, not a gate)
                 f0 = pg.evaluate(STATS)['frame']
                 pg.screenshot(path=str(SHOTS / f'rise-{i + 1}-390x844.png'))
                 rise.append({'asked_ms': at, 'taken_ms': round(pg.evaluate('performance.now()') - t_arr), 'before': {k: f0[k] for k in ('waiting', 'rising', 'standing', 'spans', 'segs')}})
@@ -768,12 +781,11 @@ def test_arrival_at_294_m_towers_stand_up_nearest_first(served, browser):
             pg.wait_for_function("['ready', 'failed'].includes(PILOT.pylons.stats().footprints.state)", timeout=8000)
         except Exception:
             ck(False, f'{T}: the outline file was never asked for: {pg.evaluate(STATS)["footprints"]}')
-        for _ in range(70):
-            s = pg.evaluate(STATS)['frame']
-            seen_rising = seen_rising or s['rising'] > 0
-            if s['standing'] == N and s['rising'] == 0 and s['spans'] > 0:
-                break
-            pg.wait_for_timeout(120)
+        # polled in the page every 120 ms for up to 8.4 s (as the loop of 70 reads did); a poll that sees a tower rising is kept
+        pg.evaluate('window.__seenRising = false')
+        _until(pg, """() => { const s = PILOT.pylons.stats().frame; if (!s) return false; if (s.rising > 0) window.__seenRising = true;
+            return s.standing === %d && s.rising === 0 && s.spans > 0; }""" % N, 8400, polling=120)
+        seen_rising = seen_rising or bool(pg.evaluate('window.__seenRising'))
         s = pg.evaluate(STATS)['frame']
         DIAG['arrival_standing'] = s
         DIAG['arrival_layer_ms'] = _layer_ms(pg)
@@ -810,7 +822,7 @@ def test_arrival_at_294_m_towers_stand_up_nearest_first(served, browser):
         pg.wait_for_function(f"PILOT.pylons.stats().frame.standing === {N}", timeout=10000)   # back on the page's own clock
         # closer in, a tower is a lattice
         pg.evaluate(f"PILOT.flyTo({N400[4][0]}, {N400[4][1]}, {{ alt: 45, dist: 110, duration: 4, source: 'test' }})")   # 1.5 km in 4 s (peak about 700 m/s): a hop, not a jump, and below the speed that hides towers
-        _settle(pg, 900)
+        pg.wait_for_timeout(900)   # fixed-wait: inside a rise (a tower starts 250 ms or more after an arrival and takes 700 ms), so standing == N here proves nothing rose again after the hop
         near = pg.evaluate(STATS)['frame']
         DIAG['near'] = near
         DIAG['near_layer_ms'] = _layer_ms(pg)
@@ -818,7 +830,7 @@ def test_arrival_at_294_m_towers_stand_up_nearest_first(served, browser):
         pg.screenshot(path=str(SHOTS / 'lattice-near-390x844.png'))
         # flying on past it: the wires to the tower now behind the viewer are still drawn
         pg.evaluate(f"PILOT.flyTo({N400[4][0] + 0.0012}, {N400[4][1]}, {{ alt: 45, dist: 0, hdg: 0, pitch: -0.1, duration: 1, source: 'test' }})")
-        _settle(pg, 700)
+        _until(pg, "(PILOT.pylons.stats().frame || {}).clipped >= 1", 5000)
         past = pg.evaluate(STATS)['frame']
         DIAG['past'] = past
         ck(past['clipped'] >= 1, f'{T}: between two towers the span behind is drawn through the core\'s clip: {past}')
@@ -881,7 +893,7 @@ def test_only_seen_sections_and_the_grid_switches(served, browser):
         pg.wait_for_function(f"PILOT.pylons.stats().window.towers === {N}", timeout=8000)
         # above the level of detail at which the budget allows towers: none
         pg.evaluate("PILOT.flyTo(%f, %f, { alt: 4000, dist: 0, duration: 0.5, source: 'test' })" % SUB)
-        _settle(pg, 700)
+        _until(pg, "(PILOT.pylons.stats().frame || {}).why === 'level of detail'", 5000)
         hi = pg.evaluate(STATS)['frame']
         ck(hi['why'] == 'level of detail' and hi['segs'] == 0, f'{T}: at 4 km nothing is drawn: {hi}')
         ck(not errs, f'{T}: page errors: {errs}')
@@ -895,7 +907,8 @@ def test_pool_short_towers_fall_back_to_masts_before_any_is_left_out(served, bro
     ctx, pg, errs = _open(browser, served, motion=False, fp=False)
     try:
         pg.evaluate(FLY, [SUB[0], SUB[1], 294, 900, 1.2])
-        _settle(pg, 500)
+        _until(pg, "(f => !!f && f.towers > 0 && f.rising === 0 && f.waiting === 0)(PILOT.pylons.stats().frame)", 5000)
+        _frames(pg, 3)
         full = pg.evaluate(STATS)['frame']
         cap = full['towers'] + 2
         ck(full['towers'] >= 10 and full['masts'] < full['towers'] and full['segs'] > cap * 3, f'{T}: the full frame: {full}')
@@ -930,7 +943,7 @@ def test_fence_only_where_the_substation_is_seen(served, browser):
         credit = pg.evaluate("document.getElementById('credit').textContent")
         ck('Substation outlines © OpenStreetMap contributors (ODbL)' in credit, f'{T}: outline credit: {credit}')
         pg.evaluate("PILOT.flyTo(%f, %f, { alt: 60, dist: 220, duration: 0.3, source: 'test' })" % SUB)
-        _settle(pg, 600)
+        _until(pg, "(PILOT.pylons.stats().frame || {}).fences > 0", 5000)
         DIAG['fence_near'] = pg.evaluate(STATS)['frame']
         SHOTS.mkdir(parents=True, exist_ok=True)
         pg.screenshot(path=str(SHOTS / 'fence-390x844.png'))
@@ -941,7 +954,8 @@ def test_fence_only_where_the_substation_is_seen(served, browser):
     ctx, pg, errs = _open(browser, served, motion=False, fp=False)
     try:
         pg.evaluate(FLY, [SUB[0], SUB[1], 294, 900, 1.2])
-        _settle(pg, 800)
+        _until(pg, "(w => !!w && w.towers > 0)(PILOT.pylons.stats().window)", 5000)
+        _frames(pg, 3)
         s = pg.evaluate(STATS)
         ck(s['footprints']['applies'] is False and s['frame']['fences'] == 0 and s['window']['plan']['fenced'] == 0, f'{T}: no outline file: {s["footprints"]} {s["frame"]}')
         ck(s['window']['towers'] == N + 1, f'{T}: no outline file: {s["window"]}')
