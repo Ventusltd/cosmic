@@ -13,7 +13,7 @@ from PIL import Image, ImageDraw, ImageFont
 B = Path(sys.argv[1] if len(sys.argv) > 1 else '/tmp/vk/build/ART-1/bench')
 O = Path(sys.argv[2] if len(sys.argv) > 2 else '/tmp/vk/build/ART-1')
 TW, TH = 130, 281
-NAMES = {'sept': 'September overlay\n202609282123', 'oct': 'October overlay\n202610290235', 'dv31': 'Drone View 31af5841\n(before removal)',
+NAMES = {'sept': 'September overlay\n202609282123', 'sepl': 'September overlay\nDrone View lens 77.8 deg', 'oct': 'October overlay\n202610290235', 'dv31': 'Drone View 31af5841\n(before removal)',
          'live': 'Drone View live\nac0be44', 'n4': 'N4 candidate\nd4702e0', 'art1': 'ART-1\n(N4, cuts relaxed)'}
 PLACES = {'thorpe': 'Thorpe Marsh', 'abham': 'Abham', 'l132': '132 kV trunk (E of Abham)', 'l275': '275 kV line (W of Thorpe Marsh)'}
 try:
@@ -71,20 +71,28 @@ def grid(rows, cols, R, title, rowlab, out):
 
 
 def stack(blocks, note, out):
-    w = sum(b.width for b in blocks) + 10 * (len(blocks) - 1); h = max(b.height for b in blocks) + 60
+    w = sum(b.width for b in blocks) + 10 * (len(blocks) - 1); h = max(b.height for b in blocks) + 76
     img = Image.new('RGB', (w, h), (12, 14, 20)); x = 0
     for b in blocks: img.paste(b, (x, 0)); x += b.width + 10
-    ImageDraw.Draw(img).multiline_text((8, h - 54), note, fill=(200, 200, 200), font=F)
+    ImageDraw.Draw(img).multiline_text((8, h - 72), note, fill=(200, 200, 200), font=F)
     img.save(out); print('wrote', out, img.size)
 
 
 def main():
     R = results()
-    cols = [v for v in ['sept', 'dv31', 'live', 'n4', 'art1'] if (B / v).exists()]
+    cols = [v for v in ['sept', 'sepl', 'dv31', 'live', 'n4', 'art1'] if (B / v).exists()]
     note = ('ART-1 picture benchmark, headless Chromium phone profile 390x844 (WebKit not installable in this sandbox). Same place at the centre, same height above ground '
             'and tilt (35 degrees down here), each version with its own lens.\nNo network: imagery and terrain tiles refused for every version, so all draw on plain ground. '
             'September = the build the owner linked (globalgrid2050 f0e89d29 = 9a12d0e2); its pylons hide below map zoom 14. October overlay: pylons-real.js byte-identical to September.\n'
             'Captions: Drone View "tw" = pylons drawn, "lattice" = full lattice towers; September = lattice towers built.')
+    try:
+        m = json.loads((B / 'manifest.json').read_text())
+        note += ('\nHashes (SHA-256, first 12): sept overlay.html ' + m['sept']['overlay.html'][:12] + ', pylons-real.js ' + m['sept']['mod/pylons-real.js'][:12] +
+                 '; dv31 ' + m['dv31']['commit'][:8] + ' pilot.js ' + m['dv31']['pilot.js'][:12] + '; live ' + m['live']['commit'][:8] + ' pilot.js ' + m['live']['pilot.js'][:12] +
+                 '; n4 ' + m['n4']['commit'][:8] + ' pilot-pylons.js ' + str(m['n4']['pilot-pylons.js'])[:12] + '; art1 ' + m['art1']['commit'][:8] + ' pilot-pylons.js ' + str(m['art1']['pilot-pylons.js'])[:12] +
+                 ' pilot-budget.js ' + str(m['art1']['pilot-budget.js'])[:12] + '. Full list: bench/manifest.json')
+    except Exception as e:
+        note += '\n(no manifest: ' + str(e) + ')'
     blocks = []
     for p, pn in PLACES.items():
         rows = [(f'{h} m', f'{p}_{h}_35') for h in [40, 100, 233, 294, 500, 800, 1500, 2500]]

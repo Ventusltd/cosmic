@@ -128,7 +128,7 @@ OV_STATE = "(() => { const p = window.__pylonsReal; if (!p) return null; let m =
 
 DV_CAM = """(a) => { const sd = a.agl / Math.tan(a.tilt * Math.PI / 180);
   return PILOT.flyTo(a.lat, a.lon, { alt: a.agl, dist: sd, hdg: a.hdg, instant: true, source: 'test', beacon: false }).then(() => true, () => false); }"""
-DV_STATE = """(() => { const o = { lod: PILOT.debug().lod, cam: PILOT.camLL() };
+DV_STATE = """(() => { const o = { lod: PILOT.debug().lod, cam: PILOT.camLL(), budget: PILOT.budget && PILOT.budget.stats ? (({ q, dpr, resizes }) => ({ q, dpr, resizes }))(PILOT.budget.stats()) : null };
   if (PILOT.pylons && PILOT.pylons.stats) { const s = PILOT.pylons.stats().frame || {}; o.pylons = { towers: s.towers, exact: s.exact, lattice: s.lattice, frame: s.frame, bars: s.bars, masts: s.masts, spans: s.spans, segs: s.segs, thinned: s.thinned, why: s.why, rising: s.rising, standing: s.standing }; }
   const c = document.getElementById('credit'); o.credit = c ? c.textContent : ''; return o; })()"""
 
@@ -172,8 +172,9 @@ class Bench:
         return steel_pixels(png)
 
     # ---------------- the overlay
-    def open_overlay(self, v, motion=False):
+    def open_overlay(self, v, motion=False, clock=False):
         c = self.ctx(motion); pg = c.new_page(); errs = []
+        if clock: pg.clock.install()
         pg.on('pageerror', lambda e: errs.append(str(e)))
         la, lo = PLACES['thorpe'][:2]
         pg.goto(f'https://globalgrid2050.com/energy-transition-simulator/{OVERLAY[v]}/overlay.html?lat={la}&lon={lo}', wait_until='load', timeout=60000)
@@ -193,9 +194,10 @@ class Bench:
         self.record(v=v, name=name, place=place, agl=agl, tilt=tilt, cam=cam, state=st, steel=px)
 
     # ---------------- Drone View
-    def open_dv(self, v, motion=False, at=None):
+    def open_dv(self, v, motion=False, at=None, clock=False):
         if v not in self.urls: self.urls[v] = serve(SITE / DV_SITE[v])
         c = self.ctx(motion); pg = c.new_page(); errs = []
+        if clock: pg.clock.install()
         pg.on('pageerror', lambda e: errs.append(str(e)))
         pg.on('console', lambda m: errs.append(m.type + ': ' + m.text[:200]) if m.type in ('error', 'warning') and 'Failed to load resource' not in m.text else None)
         la, lo = at or PLACES['thorpe'][:2]
@@ -238,32 +240,61 @@ class Bench:
         c.close()
 
     # ---------------- the animation, as a sequence of pictures
-    def anim(self, v):
+    def anim(self, v, step_ms=150, n=18):
+        """The rise as a sequence on a FAKE clock (Playwright's clock: timers and requestAnimationFrame), so each picture is
+        exactly step_ms of page time after the one before, however slow the machine is."""
         if self.left() < 40: return
         place, agl, tilt = ('thorpe', 294, 35)
         la, lo, hdg, _ = PLACES[place]; d = OUT / v; d.mkdir(parents=True, exist_ok=True)
         if v in OVERLAY:
-            c, pg, errs = self.open_overlay(v, motion=True)
-            # September's rise: Plan (flat drawing) at z16.5, then zoom in past z17.5: the wire world morphs to 3D in 1.2 s
+            c, pg, errs = self.open_overlay(v, motion=True, clock=True)
+            # September's rise: Plan (the flat drawing) at z16.4, then zoom in past z17.5: the wire world morphs to 3D in 1.2 s
             pg.evaluate("(a) => { const m = window.__pf.map; m.jumpTo({ center: [a.lon, a.lat], zoom: 16.4, pitch: 0, bearing: 0 }); if (window.SIM && SIM.plan) SIM.plan.on(); }", {'lat': la, 'lon': lo})
-            pg.wait_for_timeout(2500)
-            pg.evaluate("(a) => { window.__pf.map.easeTo({ center: [a.lon, a.lat], zoom: 17.8, duration: 400 }); }", {'lat': la, 'lon': lo})
+            pg.wait_for_timeout(3000)
+            pg.clock.pause_at(int(pg.evaluate("Date.now()")) + 1000)
+            pg.evaluate("(a) => { window.__pf.map.easeTo({ center: [a.lon, a.lat], zoom: 17.8, duration: 300 }); }", {'lat': la, 'lon': lo})
         else:
-            c, pg, errs = self.open_dv(v, motion=True)
+            c, pg, errs = self.open_dv(v, motion=True, clock=True)
             if v == 'dv31': self.dv31_place(pg)
-            # arrival: a 2.5 s flight from 3 km out to the same view as the still pictures; nearest pylons rise first
-            pg.evaluate(DV_CAM.replace('instant: true', 'instant: true') , {'lat': la + 0.03, 'lon': lo, 'agl': 1200, 'tilt': 35, 'hdg': hdg})
-            pg.wait_for_timeout(1500)
+            pg.evaluate(DV_CAM, {'lat': la + 0.03, 'lon': lo, 'agl': 1200, 'tilt': 35, 'hdg': hdg})
+            pg.wait_for_timeout(3000)
+            pg.clock.pause_at(int(pg.evaluate("Date.now()")) + 1000)
             sd = agl / math.tan(math.radians(tilt))
             pg.evaluate(f"PILOT.flyTo({la}, {lo}, {{ alt: {agl}, dist: {sd}, hdg: {hdg}, duration: 2.5, source: 'test', beacon: false }})")
-        t = time.time()
-        for k in range(12):
+        for k in range(n):
+            pg.clock.run_for(step_ms if k else 16)
             name = f'anim_{k:02d}'
             px = self.shoot(pg, v, name)
             st = pg.evaluate(OV_STATE if v in OVERLAY else DV_STATE)
-            self.record(v=v, name=name, ms=int((time.time() - t) * 1000), state=st, steel=px)
-            pg.wait_for_timeout(300)
+            self.record(v=v, name=name, ms=k * step_ms, clock='fake', state=st, steel=px)
+        if errs: self.record(v=v, name='anim-page-errors', errors=errs[:5])
         c.close()
+
+    def identity(self):
+        """ENGINE-1 facade v0: the same pose put directly and through grid-engine.mjs, on paused fake clocks; PNG bytes compared."""
+        import hashlib
+        eng = SITE / 'dv-art1' / 'pilot' / 'grid-engine.mjs'
+        src = Path('/tmp/vk/build/wt/ENGINE-1/tools/explore/theme/grid-engine.mjs')
+        eng.write_bytes(src.read_bytes())
+        d = OUT / 'engine'; d.mkdir(parents=True, exist_ok=True)
+        for place, agl, tilt in [('thorpe', 294, 35), ('abham', 100, 35), ('l275', 1500, 35), ('l132', 2500, 15)]:
+            if self.left() < 30: break
+            la, lo, hdg, _ = PLACES[place]; shots = {}
+            for how in ('direct', 'engine'):
+                c, pg, errs = self.open_dv('art1', clock=True)
+                pg.clock.pause_at(int(pg.evaluate("Date.now()")) + 1000)
+                if how == 'direct':
+                    pg.evaluate(DV_CAM, {'lat': la, 'lon': lo, 'agl': agl, 'tilt': tilt, 'hdg': hdg})
+                else:
+                    pg.evaluate("async (a) => { const GE = await import('./grid-engine.mjs'); const e = await GE.init(window); await e.frame({ lat: a.lat, lon: a.lon, agl: a.agl, tilt: a.tilt, hdg: a.hdg, source: 'test' }); window.__eng = e; return GE.VERSION; }",
+                                {'lat': la, 'lon': lo, 'agl': agl, 'tilt': tilt, 'hdg': hdg})
+                for _ in range(20): pg.clock.run_for(100)
+                png = pg.screenshot(scale='css'); (d / f'{place}_{agl}_{tilt}_{how}.png').write_bytes(png)
+                shots[how] = (hashlib.sha256(png).hexdigest(), pg.evaluate(DV_STATE))
+                c.close()
+            same = shots['direct'][0] == shots['engine'][0]
+            self.record(v='engine', name=f'{place}_{agl}_{tilt}', identical=same, sha_direct=shots['direct'][0], sha_engine=shots['engine'][0],
+                        state=shots['engine'][1], state_direct=shots['direct'][1])
 
 
 def manifest():
@@ -298,18 +329,26 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--only', default=','.join(VERSIONS)); ap.add_argument('--part', default='main')
     ap.add_argument('--anim', default=''); ap.add_argument('--skip-existing', action='store_true')
-    ap.add_argument('--budget', type=float, default=560.0); ap.add_argument('--oct-places', default='thorpe'); ap.add_argument('--parts', default='')
+    ap.add_argument('--budget', type=float, default=560.0); ap.add_argument('--oct-places', default='thorpe'); ap.add_argument('--parts', default=''); ap.add_argument('--identity', action='store_true'); ap.add_argument('--check', action='store_true')
     a = ap.parse_args()
+    for item in [x for x in a.only.split(',') if x and x != 'none'] + [x for x in a.anim.split(',') if x]:
+        if item.partition(':')[0] not in VERSIONS: raise SystemExit(f'art1_bench: unknown version {item!r}; known: {VERSIONS}')
+    if a.part not in ('main', 'angles', 'all', 'none', 'redo'): raise SystemExit(f'art1_bench: unknown part {a.part!r}')
+    if a.check: print('art1_bench: arguments fine; no browser started'); return
     OUT.mkdir(parents=True, exist_ok=True); manifest()
     from playwright.sync_api import sync_playwright
     with sync_playwright() as p:
         b = p.chromium.launch(executable_path=chromium(), args=['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'])
         bench = Bench(b, a)
-        for item in a.only.split(','):
-            v, _, part = item.partition(':')   # version[:part] lets one run mix parts per version
+        for item in [x for x in a.only.split(',') if x and x != 'none']:
+            v, _, part = item.partition(':')
+            if v not in VERSIONS: raise SystemExit(f'unknown version {v!r}; known: {VERSIONS}')   # version[:part] lets one run mix parts per version
             pl = plans(part or a.part)
             if v == 'oct': pl = [x for x in pl if x[0] in a.oct_places.split(',') and x[1] in (100, 294, 1500)]
             bench.run_version(v, pl)
+        if a.identity:
+            try: bench.identity()
+            except Exception as e: bench.record(v='engine', name='identity', error=str(e)[:300])
         for v in [x for x in a.anim.split(',') if x]:
             try: bench.anim(v)
             except Exception as e: bench.record(v=v, name='anim', error=str(e)[:300])
