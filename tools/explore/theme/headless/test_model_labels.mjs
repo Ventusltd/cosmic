@@ -23,7 +23,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { checkLabel, checkGroundView, checkLayerRow, selfCheck, GROUND } from './model_words.mjs';
+import { checkLabel, checkGroundView, checkLayerRow, selfCheck, GROUND, GROUND_ATTR } from './model_words.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const HL = process.env.PILOT_HEADLESS ? path.resolve(process.env.PILOT_HEADLESS) : HERE;
@@ -105,21 +105,27 @@ t.ok("ENGINE-1 catalogue: every model layer's title says how its things are plac
 // each ground view's row says what its ground is made of; each layer row says its state, and one not loaded says so.
 // The rows: a ground view's row is today's [data-p-view] (pilot-view.js: Satellite, Grid Highway, Map). TF20 asks the panel to
 // add data-p-ground="terrain-model|procedural|measured|flat" to each, and data-p-layer="<layer>" with
-// data-p-state="on|loading|off|not-loaded|failed" to each layer's row. Today's view rows do not name their ground: xfail,
+// data-p-state="on|loading|off|not-loaded|failed|not-built" to each layer's row. Today's view rows do not name their ground: xfail,
 // named, until a row carries data-p-ground; from then on every view row is checked.
 page.eval(() => { PILOT.panels().forEach(function (p) { PILOT.openPanel(p.name); }); return 1; });
 page.run(300);
 const VL = page.eval(() => {
   var txt = function (e) { return ((e.getAttribute('aria-label') || '') + ' ' + e.textContent).replace(/\s+/g, ' ').trim(); };
   return { v: Array.prototype.map.call(document.querySelectorAll('[data-p-view]'), function (e) { return { id: e.getAttribute('data-p-view'), ground: e.getAttribute('data-p-ground'), text: txt(e) }; }),
+           g: Array.prototype.map.call(document.querySelectorAll('[data-p-ground]'), function (e) { return { ground: e.getAttribute('data-p-ground'), text: txt(e) }; }),
            l: Array.prototype.map.call(document.querySelectorAll('[data-p-layer][data-p-state]'), function (e) { return { id: e.getAttribute('data-p-layer'), state: e.getAttribute('data-p-state'), text: txt(e) }; }) };
 });
 const NO_PANEL = 'not built yet: the views and layers panel (owner addendum 62, TF15): rows with data-p-view, and data-p-layer with data-p-state';
-const KEY = { on: 'on', loading: 'loading', off: 'off', 'not-loaded': 'notLoaded', failed: 'failed' };
-const VIEWS_BUILT = VL.v.some(r => r.ground);
-t.ok('views: every ground view row says what its ground is (terrain model, procedural, measured LiDAR with its year, or no heights)', () => {
-  assert.ok(VL.v.length, 'no [data-p-view] rows'); VL.v.forEach(r => assert.deepEqual(checkGroundView(r.text), [], r.id + ': ' + r.text)); },
-  { unless: VIEWS_BUILT ? undefined : 'not built yet: each ground view row names its ground (owner addendum 62, TF15; words: VIEW_WORDS in model_words.mjs)' });
+const KEY = { on: 'on', loading: 'loading', off: 'off', 'not-loaded': 'notLoaded', failed: 'failed', 'not-built': 'notBuilt' };
+// Ground rows: every element carrying data-p-ground (TF15's panel puts it on each ground view's row; the older compact
+// view buttons, [data-p-view], stay as they are: nothing withdrawn, addendum 62).
+const VIEWS_BUILT = VL.g.length > 0;
+t.ok('views: every ground row says what its ground is (terrain model, procedural, measured LiDAR with its year, or no heights)', () => {
+  assert.ok(VL.g.length, 'no [data-p-ground] rows'); VL.g.forEach(r => assert.deepEqual(checkGroundView(r.text), [], r.ground + ': ' + r.text)); },
+  { unless: VIEWS_BUILT ? undefined : 'not built yet: each ground view row names its ground, data-p-ground (owner addendum 62, TF15; words: VIEW_WORDS in model_words.mjs); today: ' + VL.v.map(r => r.id + ' "' + r.text + '"').join(', ') });
+t.ok("views: each ground row's data-p-ground agrees with its words", () => {
+  assert.ok(VL.g.length, 'no [data-p-ground] rows'); VL.g.forEach(r => { assert.ok(GROUND_ATTR[r.ground], 'unknown data-p-ground ' + r.ground); assert.match(r.text, GROUND_ATTR[r.ground], r.ground + ': ' + r.text); }); },
+  { unless: VIEWS_BUILT ? undefined : 'not built yet: data-p-ground on the ground rows (owner addendum 62, TF15)' });
 t.ok('layers: every layer row says its state (not loaded when it is not, never a count of 0); a model layer says how it is placed and drawn', () => {
   assert.ok(VL.l.length, 'no [data-p-layer][data-p-state] rows');
   VL.l.forEach(r => { assert.ok(KEY[r.state], r.id + ': unknown data-p-state ' + r.state); assert.deepEqual(checkLayerRow(r.text, KEY[r.state], r.id), [], r.id + ' (' + r.state + '): ' + r.text); }); },

@@ -44,7 +44,9 @@ export const VIEW_WORDS = {
 };
 const VIEW_GROUND = /terrain model \(not LiDAR\)|procedural|measured \((EA|Environment Agency) LiDAR|no heights/;
 export const LAYER_STATES = { on: /\bon\b|drawn|shown/i, loading: /\bloading\b/i, off: /\boff\b|switched off/i,
-  notLoaded: /\bnot loaded\b/i, failed: /could not load|failed to load|unavailable/i };
+  notLoaded: /\bnot loaded\b/i, failed: /could not load|failed to load|unavailable/i, notBuilt: /not built|not in this release/i };
+// the ground attribute a ground row carries, and the words its row must then hold
+export const GROUND_ATTR = { 'terrain-model': /terrain model \(not LiDAR\)/, procedural: /\bprocedural\b/, measured: /\bmeasured \((EA|Environment Agency) LiDAR/, flat: /\bno heights\b/ };
 
 /** The problems with one ground view's row: it must say what the ground is made of (and a LiDAR word its survey year). */
 export function checkGroundView(text) {
@@ -59,12 +61,12 @@ export function checkGroundView(text) {
 export const MODEL_LAYERS = ['pylons', 'substations', 'subs', 'fences', 'massing', 'meshes', 'ground', 'towers'];   // ids as ENGINE-1's catalogue names them, 'grid:' prefix ignored
 export const LAYER_WORDS = { pylons: 'Pylons: estimated positions (mapped points of the line); shape and sag procedural (by voltage class)',
   substations: 'Substations: mapped points and outlines (OpenStreetMap); columns by voltage class (procedural)' };
-/** The problems with one layer row. state: 'on' | 'loading' | 'off' | 'notLoaded' | 'failed' (what the layer really is);
+/** The problems with one layer row. state: 'on' | 'loading' | 'off' | 'notLoaded' | 'failed' | 'notBuilt' (what the layer really is);
     id: the layer's id; a model layer's row must carry a provenance word as well. */
 export function checkLayerRow(text, state, id) {
   const t = String(text == null ? '' : text), out = [];
   if (!t.trim()) return ['empty row'];
-  if (id && MODEL_LAYERS.includes(String(id).replace(/^grid:/, '')) && checkLabel(t).length) out.push('a model layer whose row does not say how its things are placed or drawn (estimated, mapped, procedural, measured, LiDAR-derived)');
+  if (id && state !== 'notBuilt' && MODEL_LAYERS.includes(String(id).replace(/^grid:/, '')) && checkLabel(t).length) out.push('a model layer whose row does not say how its things are placed or drawn (estimated, mapped, procedural, measured, LiDAR-derived)');
   if (state && state !== 'on' && !LAYER_STATES[state].test(t)) out.push(`the layer is ${state} but its row does not say so`);
   if (state && state !== 'on' && /(^|[^\d.,])0 (sections?|sites?|lines?|projects?|pylons?|towers?|items?)\b/i.test(t)) out.push('a count of 0 for a layer that is not drawn: say not loaded, off or could not load');
   return out;
@@ -92,7 +94,8 @@ export function selfCheck() {
   const modelRows = Object.entries(LAYER_WORDS).filter(([id, r]) => checkLayerRow(r, 'on', id).length).map(([, r]) => 'model row should pass: ' + r)
     .concat(checkLayerRow('Pylons', 'on', 'pylons').length ? [] : ['model row should fail: Pylons'])
     .concat(checkLayerRow('Substations', 'on', 'grid:subs').length ? [] : ['model row should fail: Substations (grid:subs)'])
-    .concat(checkLayerRow('LiDAR substation meshes', 'on', 'meshes').length ? [] : ['model row should fail: LiDAR substation meshes']);
+    .concat(checkLayerRow('LiDAR substation meshes', 'on', 'meshes').length ? [] : ['model row should fail: LiDAR substation meshes'])
+    .concat(checkLayerRow('LiDAR substation meshes, not in this release', 'notBuilt', 'meshes').length ? ['not-built row should pass: LiDAR substation meshes, not in this release'] : []);
   return [...views, ...badViews, ...rows, ...badRows, ...modelRows,
     ...good.filter(([s, k]) => checkLabel(s, { kind: k }).length).map(([s]) => 'should pass: ' + s),
           ...bad.filter(([s, k]) => !checkLabel(s, { kind: k }).length).map(([s]) => 'should fail: ' + s)];
