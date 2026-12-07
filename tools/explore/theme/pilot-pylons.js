@@ -644,7 +644,7 @@
     P.on('arrive', function (d) { if (d && isFinite(d.lat) && isFinite(d.lon)) { want = [+d.lat, +d.lon]; dirty = true; } });   // the window is centred on the place he came to survey
     P.on('origin', function () { originVer++; });
     // this layer off: the grid module's plain markers stand in again
-    P.on('frame', function () { if (took && layer.visible === false) { took = false; if (P.lines3d && P.lines3d.markers) P.lines3d.markers(true); F = newStats('layer switched off'); say(false, false, false); } });
+    P.on('frame', function () { if (took && layer.visible === false) { took = false; if (P.lines3d && P.lines3d.markers) P.lines3d.markers(true); F = newStats('layer switched off'); thinWords(false); lodWords(false); say(false, false, false); } });
   }
   P.pylons = {
     active: function () { return sourceOK() && !!F && !F.why; },
@@ -662,5 +662,9 @@
     towers: function () { return win ? win.towers.map(function (t) { return { lat: t.lat, lon: t.lon, kind: t.kind, t0: t.t0, lod: t._f === frameNo ? t._lod : -1 }; }) : []; },
     _setFootprints: setFootprints, NUM: { WINDOW_M: WINDOW_M, MAX_TOWERS: MAX_TOWERS, MERGE_M: MERGE_M, RISE_MS: RISE_MS, STRING_MS: STRING_MS, WAVE_MPS: WAVE_MPS, START_MS: START_MS, PX: PX }, LABEL: LABEL, NOTE: NOTE
   };
+  // The GRID panel's "Pylons" row (owner addendum 62: views are added, never swapped; H3, 7 December): one storage key,
+  // 'p-pylons-on' ('0' = off). The row calls PILOT.setLayerVisible('pylons', on); this module reads the key when it
+  // loads, because it loads lazily, after the row may have been used.
+  try { if (W.localStorage && W.localStorage.getItem('p-pylons-on') === '0') layer.visible = false; } catch (e) { /* private mode: on */ }
   if (P.addLayer) P.addLayer(layer);
 })();
