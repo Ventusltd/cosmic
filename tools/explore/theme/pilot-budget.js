@@ -128,6 +128,11 @@
     { dpr: 1,    segK: 0.5,  glow: false, bloom: false, flow: false, labelsK: -1, aggK: 0.5 }
   ];
   var TARGET_MS = 28, ROOMY_MS = 14, DOWN_AFTER_MS = 2000, UP_AFTER_MS = 4000, RESIZE_GAP_MS = 2000;
+  // PF1 (ENGINE-1 phone budget): quality rises only while the frames also come 45 a second or faster (the 90th percentile
+  // of the interval between frames at or under 22 ms). Script work is not the whole frame: the canvas's raster, compositing,
+  // the GPU and heat do not show in it, and a higher pixel ratio adds raster work (2 / 1.5 = 1.78 times the pixels). The
+  // steps down and their timing are unchanged. headless/test_pf1_governor.mjs.
+  var ROOMY_GAP_MS = 22;
   // layers that skip themselves (draw wrapper): maxLod = highest lod they draw at, jump = draw during a jump
   var RULES = {
     ukpn: { maxLod: 2, jump: false }, repd: { jump: false }, places: { jump: false }, vicinity: { jump: false },
@@ -547,12 +552,15 @@
     if (P.emit) P.emit('budget:quality', { q: q, dpr: cap });
   }
   function endFrame(dt) {
-    var w = now() - t0; S.ema = S.ema ? S.ema * 0.9 + w * 0.1 : w;
+    var t = now(), w = t - t0; S.ema = S.ema ? S.ema * 0.9 + w * 0.1 : w;
     S.work.push(w); if (S.work.length > 240) S.work.shift();
-    var win = S.work.slice(-Math.max(10, Math.round(2 / Math.max(0.008, dt || 0.016)))), p90 = pct(win, 0.9), ms = (dt || 0.016) * 1000;
+    // PF1: the interval since the last frame ended, beside the work (0 for the first frame, which has none yet)
+    var gaps = S.gaps || (S.gaps = []); gaps.push(S.lastEnd ? t - S.lastEnd : 0); S.lastEnd = t; if (gaps.length > 240) gaps.shift();
+    var n = Math.max(10, Math.round(2 / Math.max(0.008, dt || 0.016))), win = S.work.slice(-n), p90 = pct(win, 0.9), ms = (dt || 0.016) * 1000;
+    var gap90 = pct(gaps.slice(-n), 0.9);
     if (p90 > TARGET_MS) { S.slowMs += ms; S.roomyMs = 0; if (S.slowMs > DOWN_AFTER_MS) setQ(S.q + 1); }
-    else if (p90 < ROOMY_MS) { S.roomyMs += ms; S.slowMs = 0; if (S.roomyMs > UP_AFTER_MS) setQ(S.q - 1); }
-    else { S.slowMs = Math.max(0, S.slowMs - ms); }
+    else if (p90 < ROOMY_MS && gap90 <= ROOMY_GAP_MS) { S.roomyMs += ms; S.slowMs = 0; if (S.roomyMs > UP_AFTER_MS) setQ(S.q - 1); }
+    else { S.slowMs = Math.max(0, S.slowMs - ms); if (p90 < ROOMY_MS) S.roomyMs = 0; }   // PF1: slow frames break a roomy run
   }
   if (P.on) {
     P.on('frame', function (d) {
@@ -582,6 +590,8 @@
     // core stage timings in ms when the core reports them (PILOT.debug().core = {ground, sky, labels, hud, slots, total})
     core: function () { var d = P.debug ? P.debug() : null; return d && d.core ? d.core : 'not run'; }
   };
+  // PF1: the interval between frames the governor reads, in ms over its last 240 frames ('not run' before two frames)
+  EXTRA.frameGap = function () { var g = (S.gaps || []).filter(function (x) { return x > 0; }); return g.length ? { p50: +pct(g, 0.5).toFixed(1), p90: +pct(g, 0.9).toFixed(1) } : 'not run'; };
   function stats() {
     var o = { frames: S.frames, workP50: +pct(S.work, 0.5).toFixed(2), workP95: +pct(S.work, 0.95).toFixed(2), workMax: +Math.max.apply(null, S.work.concat([0])).toFixed(2),
               ema: +S.ema.toFixed(2), q: S.q, dpr: P.dprCap || null, resizes: S.resizes || 0, lod: S.lod, jump: S.jump, seg: { want: S.want, given: S.given, thin: S.thinGiven },
