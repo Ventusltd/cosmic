@@ -1,5 +1,5 @@
-// Every card that states facts about the grid says it is an illustrative public-data model and not live (TF20, honesty
-// sweep; owner's rule "illustrative public data, not live"; GRIDATLAS-WAY.md rule 12).
+// Every card that states facts about the grid says it is an illustrative public-data model, not live and not a connection
+// study (TF20, honesty sweep; the owner's two honesty labels; GRIDATLAS-WAY.md rule 12).
 //
 // Found by TF20's sweep at 00:20Z on 7 December 2026 (live 7fde555, train/4c-pre 52c91b4, train/5-pre 42d85f6): the
 // substation card a tap opens from the whole-country view (pilot-zoomout.js) ends "Illustrative public-data model; not
@@ -58,15 +58,17 @@ for (const s of SITES) {
   t.ok(`${s.key}: a tap on the substation opens its card`, () => { assert.match(sc.cap, /SUBSTATION/); assert.ok(sc.text.includes(s.name), sc.text.slice(0, 200)); });
   t.ok(`${s.key}: the substation card says "Illustrative public-data model; not live."`, () => assert.match(sc.text, NOT_LIVE, sc.text.slice(0, 400)));
   t.ok(`${s.key}: and still names its source`, () => assert.match(sc.text, /Source: GridAtlas atlas-v9 grid_substations\.geojson/));
+  t.ok(`${s.key}: the substation card says it is not a connection study (the owner's second honesty label)`, () => assert.match(sc.text, /not a connection study/, sc.text.slice(0, 400)));
   const lc = tapAt(s.lat - 0.0008, s.lon + 0.0035);
   t.ok(`${s.key}: a tap on the line opens the line card`, () => assert.match(lc.cap, /kV LINE/, lc.cap + ' | ' + lc.text.slice(0, 160)));
   t.ok(`${s.key}: the line card says "Illustrative public-data model; not live."`, () => assert.match(lc.text, NOT_LIVE, lc.text.slice(0, 400)));
+  t.ok(`${s.key}: the line card says it is not a connection study`, () => assert.match(lc.text, /not a connection study/, lc.text.slice(0, 400)));
 }
 page.eval(() => { PILOT.card(null); return 1; });
 
 // the core's card: any module's data card gets the line once, and a card that already says it is not given it twice
 const generic = page.eval(() => { PILOT.card({ title: 'Test site', cap: 'TEST', lat: 52, lon: -1, html: '<p>400 kV · operator not mapped</p>' }); return document.getElementById('card').textContent.replace(/\s+/g, ' '); });
-t.ok('core card: a data card from any module says it is not live (REPD, UKPN, find, Nearest)', () => assert.match(generic, NOT_LIVE, generic.slice(0, 300)), { unless: CORE_HUNK });
+t.ok('core card: a data card from any module says it is not live and not a connection study (REPD, UKPN, find, Nearest)', () => { assert.match(generic, NOT_LIVE, generic.slice(0, 300)); assert.match(generic, /not a connection study/, generic.slice(0, 300)); }, { unless: CORE_HUNK });
 const twice = page.eval(() => { PILOT.card({ title: 'Test site', cap: 'TEST', lat: 52, lon: -1, html: '<p>Illustrative public-data model; not live.</p>' }); return document.getElementById('card').textContent; });
 t.ok('core card: a card that already says it is not given the line twice', () => assert.equal((twice.match(/not live/gi) || []).length, 1, twice.slice(0, 300)));
 const flying = page.eval(() => { PILOT.card({ title: 'Somewhere', cap: 'GO TO', lat: 52, lon: -1 }); return document.getElementById('card').textContent; });
