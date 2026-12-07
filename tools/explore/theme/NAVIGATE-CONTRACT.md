@@ -187,6 +187,62 @@ preview control, "Open in Drone View (3D)". Both open in the same tab (`location
 app reads params with `decodeParams(location.search)`, applies `layers`/`mode`, then `navigate(node || {lat, lon},
 {source:'handoff', speed:'hyper', updateUrl:true})`. Round trip A -> B -> A lands within 1 m and the same zoom/alt.
 Local and test builds pass `base` (e.g. `http://localhost:8000/pilot.html`).
+### 6.1 As built in the page (pilot-fuse.js: package 1 of the design S1, the hand-off part of WP22)
+
+The owner ruled that GridAtlas is where a visitor travels and Drone View is the 3D look at one place, and that the way
+across lives where the visitor already is. So the page's own controls differ from the paragraph above in three ways:
+where they sit, how Drone View arrives, and what the zoom means. `gridatlas.handoff()` is unchanged.
+
+- **Where.** Drone View: a row in GO, "Open this place in GridAtlas (2D map)", and a link beside Fly here on the place
+  card, "Open in GridAtlas (2D map)". Nothing is on screen at rest. GridAtlas (preview generation 202612061920, draft pull
+  request 174 in Ventusltd/gridatlas): "3D" in every map card's own bar (named "Open in Drone View (3D)"; a card with
+  no bar gets one line of that name), and one item in its View menu. All are plain links in the same tab, so the browser's Back returns.
+- **GridAtlas -> Drone View** is this section's link to the byte: `handoffUrl('pilot', { lat, lon, zoom, node })`, with the
+  card's own point (or the map centre), the map's zoom, and `node=repd:<ref>` only when the map's own address names that
+  reference and the card prints it. The page reads it at its start (`pilot.js` `handoffParam` and `startAt`, B04) and asks
+  `PILOT.fuse.flyOpts()` for the camera. It does **not** fly: it opens in a hover (`instant`), heading 0 because the map
+  is drawn north up, looking straight at the point, from the range at which the map's ground fills the screen,
+  `range = metres per pixel at that zoom x 0.62 x the longer side of the screen`. A link in GridAtlas's own deep-link
+  form (`repd_ref`, as Pipeline News writes its MAP links) lands the same way. `alt`, when a link carries it, wins over
+  `zoom`. A REPD reference is read from `node=repd:<ref>`, or from `repd_ref` when the link names no other node (after
+  a jump the page's own address keeps `repd_ref` beside a new place and a new node, and that is not a reference for
+  the new place). When the terrain arrives after the landing, the page lands once more on the real ground unless
+  the visitor has moved. A link naming a REPD site or a substation lands no farther off than 8 km by its zoom (a map
+  left at zoom 9 would otherwise put the asset 100 km away). A link naming a substation with its voltage
+  (`node=sub:<slug>-<kv>`) lands once more through `PILOT.flyTo` as the page comes up, with `source: 'handoff'`, its
+  name, `id` and `kv` and no heading, so the arrival (`pilot-inspect.js`, N3) frames it by its voltage class; the first
+  landing stands 2 km back so that the core, which stands off at most half the way, keeps that framing pose exactly.
+- **Drone View -> GridAtlas** (`PILOT.handoff.gridatlasURL()`) is the form production GridAtlas reads today
+  (gridatlas@98b5004c `atlas/modules/202611222130-sld-without-layout.js:6694-6731`), with this section's `source_app`:
+  `https://gridatlas.globalgrid2050.com/?latitude=..&longitude=..&zoom=..&repd_ref=..&source_app=pilot`, or, with no
+  reference, `..&zoom=..&project=Place%20from%20Drone%20View&source_app=pilot`. Latitude and longitude to 5 decimals: the
+  ground at the crosshair, or the card's own coordinates. `repd_ref` goes back out only when it came in on the link and
+  the visitor is still looking at that place. `project` is one fixed card label, never anything typed. No `layers` or
+  `mode`. The arrival's "Map" (N3) uses the same builder, `PILOT.fuse.gridatlasURL({ lat, lon, alt, node })`: it adds
+  `alt` (the eye distance) and a non-REPD `node`, sends a REPD node as `repd_ref`, and names the card by the
+  substation's name from the data (never a typed one). An unknown value is left out, never written as zero.
+- **What the zoom means.** GridAtlas frames a link's zoom for a 393 px wide screen (`:6730-6731`): the map opens at
+  `zoom + log2(max(width, 320) / 393)`. So the zoom Drone View writes names a width of ground:
+  `zoom = log2(393 x 2 x pi x 6378137 x cos(latitude) / (512 x ground across the screen))`, and the ground across the
+  screen is `range x width / (0.62 x the longer side)`, the page's real lens (`pilot.js` `resize()`). On a 390 x 844
+  phone that lens is 77.8 degrees top to bottom. `GRIDNAV.zoomToAltitudeM` in section 4 assumes 60 degrees on an 844 px
+  screen, which is 0.48 of a zoom level closer than the page shows; `gridnav-core.js` is frozen, so that is noted here
+  and not changed there.
+- **`PILOT.fuse`** = `{ flyOpts, link, gridatlasURL }` exists only on a core that reads this section's address at its start (the core
+  that has `PILOT.pose`). `pilot-hyperjump.js` takes its existence as "the reader exists" and from then on writes the
+  address after every jump (`updateUrl`), so the two land together or not at all. `PILOT.handoff` is the module's own
+  surface: `gridatlasURL`, `zoomFor`, `rangeForZoom`, `lookFrom`, `aim`, `link`, `landed`, `NUMBERS`.
+- **Back.** The module adds no history entry and no unload listener. Straight after a landing one press of Back is the
+  map again. After the visitor has opened a sheet or flown away, Back first closes it or flies back (`pilot-back.js`),
+  as everywhere else in the page.
+- **Measured** (`test_pilot_fuse.py`, no browser; the real core on the headless harness): a link for REPD 6502 lands with
+  the site on the crosshair of a 390 x 844 screen, at rest, with no flight; a link for Thorpe Marsh 400 kV from a map at
+  zoom 9 lands framed by N3's arrival (506 m back, 316 m up), the substation on the crosshair. A round trip returns the place within 1 m and
+  the zoom within 0.02 on the same screen, from zoom 5 to 18 for a bare place (to about 12 for a named asset). Limits: GridAtlas takes zoom 3 to 18; a screen narrower
+  than 393 px comes back from zoom 18 up to `log2(393 / width)` wider; above 100 km Drone View widens its lens by up to
+  28 percent, so the map shows that much less across. Both apps draw an illustrative model from public data; neither is
+  live.
+
 
 ## 7. Errors ("unknown, never zero")
 

@@ -199,9 +199,9 @@ t.ok('B: nothing reads "LiDAR unknown"; the status line says what is not known i
   assert.match(line, /^Detailed ground \(1 m LiDAR survey\): /); return line;
 }, { unless: HUNK.arrival });
 t.ok('B: "Map" goes back to this place in GridAtlas with a link the shared grammar reads', () => {
-  const a = B.eval(() => { const a = document.querySelector('.p-inspect-map'); if (!a) return null; const u = new URL(a.getAttribute('href')), d = GRIDNAV.decodeParams(u.search); return { href: a.getAttribute('href'), text: a.textContent, host: u.origin + u.pathname, base: GRIDNAV.APPS.gridatlas, failures: d.failures, lat: d.lat, lon: d.lon, alt: d.alt, project: u.searchParams.get('project'), from: u.searchParams.get('source_app'), zoom: +u.searchParams.get('zoom') }; });
+  const a = B.eval(() => { const a = document.querySelector('.p-inspect-map'); if (!a) return null; const u = new URL(a.getAttribute('href')), d = GRIDNAV.decodeParams(u.search); return { href: a.getAttribute('href'), text: a.textContent, host: u.origin + u.pathname, base: GRIDNAV.APPS.gridatlas, failures: d.failures, lat: d.lat, lon: d.lon, alt: d.alt, project: u.searchParams.get('project'), from: u.searchParams.get('source_app'), zoom: +u.searchParams.get('zoom'), fuse: !!(PILOT.fuse && PILOT.fuse.gridatlasURL) }; });
   assert.ok(a, 'the chip'); assert.match(a.text, /Map/); assert.equal(a.host, a.base); assert.deepEqual(a.failures, []);
-  near(a.lat, ABHAM[3], 1e-5, 'latitude'); near(a.lon, ABHAM[4], 1e-5, 'longitude'); assert.equal(a.project, 'Abham Substation'); assert.equal(a.from, 'pilot'); near(a.zoom, 15.9, 0.3, 'zoom'); near(a.alt, 597, 3, 'the eye distance in metres');
+  near(a.lat, ABHAM[3], 1e-5, 'latitude'); near(a.lon, ABHAM[4], 1e-5, 'longitude'); assert.equal(a.project, 'Abham Substation'); assert.equal(a.from, 'pilot'); near(a.zoom, a.fuse ? 15.43 : 15.9, 0.3, 'zoom (the hand-off module frames the same ground for this lens: NAVIGATE-CONTRACT.md 6.1)'); near(a.alt, 597, 3, 'the eye distance in metres');
   return a.href;
 });
 drag(B, 120, 480, 240, 480);   // to the right: 110 px after the 8 px that tell a drag from a tap

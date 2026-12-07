@@ -434,7 +434,8 @@ def test_49_miles_is_a_low_transit(scratch, browser):
     assert r['res']['arrival']['profile'] == 'low' and 77 < r['res']['arrival']['distanceKm'] < 81
     alts = [p[3] for p in r['tr']]
     assert max(alts) <= max(alts[0], alts[-1]) + 50 and max(alts) < a0 + 400, (max(alts), alts[0], alts[-1])   # no climb
-    assert pg.evaluate('location.search') == q0                      # R7: no URL write by default (no PILOT.fuse)
+    # R7: by default the address is written exactly when its reader is in the page (PILOT.fuse: pilot-fuse.js on B04's core)
+    assert (pg.evaluate('location.search') != q0) == pg.evaluate('!!PILOT.fuse')
     hud = pg.evaluate("(() => { const e = document.querySelector('[data-key=hyperjump]'); return e && !e.hidden ? e.textContent : null; })()")
     assert hud and hud.startswith(r['res']['name']) and hud.endswith(' away') and 'km/h' not in hud, hud   # arrival: name and distance (a point is named by its coordinates)
     pg.evaluate("PILOT.flyTo(51.0, -1.0, { instant: true, dist: 600 })"); pg.wait_for_timeout(150)

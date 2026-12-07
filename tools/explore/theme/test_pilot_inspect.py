@@ -738,7 +738,10 @@ def test_browser_recording_b_find_abham(journeys):
     assert [d['group'] for d in m['drawn'] if d['t'] == 'Abham Substation'] == ['grid-subs'], m['drawn']
     assert m['text'] is False and m['pill_hidden'] is True
     href = m['chip']
-    assert href and href[0].startswith('https://gridatlas.globalgrid2050.com/?latitude=50.471679&longitude=-3.730355&zoom=15.9&alt=597') and href[0].endswith('&project=Abham%20Substation&source_app=pilot'), href
+    # one URL builder: pilot-fuse.js (A5) when it is in the page, which names the same ground for this lens (zoom 15.43;
+    # NAVIGATE-CONTRACT.md 6.1), else the contract's encoder here
+    assert href and (href[0].startswith('https://gridatlas.globalgrid2050.com/?latitude=50.471679&longitude=-3.730355&zoom=15.9&alt=597')
+                     or href[0].startswith('https://gridatlas.globalgrid2050.com/?latitude=50.47168&longitude=-3.73035&zoom=15.4')) and href[0].endswith('&project=Abham%20Substation&source_app=pilot'), href
     assert href[1] >= 44 and href[2] >= 44 and href[3] == '‹ Map' and m['decode'] == [], (href, m['decode'])
     # a drag orbits the asset: 0.35 degrees a pixel, the asset stays under the crosshair, the distance is held
     c2, st2 = m['cam2'], m['st2']
