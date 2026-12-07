@@ -449,4 +449,4 @@ else {
     }
   }
 }
-console.log(`headless pylons: all checks passed in ${t.seconds().toFixed(1)} s`);
+await t.done();   // the last line carries the count read back (ci.sh: "N checks passed"; CVAA D2), not a constant
