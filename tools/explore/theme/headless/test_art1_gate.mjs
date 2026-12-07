@@ -5,7 +5,7 @@
 // the towers out; N4's first cut drew 0 to 1 full lattice tower per view at 294 m). This file counts structures from the
 // draw calls on A2's harness, on the real pinned GridAtlas release and the line-points release, at the benchmark's
 // places and heights (art1_bench.py; the pictures are its browser half):
-//   1. Pylons stand at 233 to 2,500 m above the ground, 35 degrees down, at Thorpe Marsh, Abham, a 132 kV trunk and a
+//   1. Pylons stand at 233 to 2,400 m above the ground, 35 degrees down, at Thorpe Marsh, Abham, a 132 kV trunk and a
 //      275 kV line (N4's first cut drew none above 2,500 m; live ac0be44 draws none at all).
 //   2. Full lattice towers (the simulator's lattice(), legs, bracing, crossarms, insulators) at every height to 1,500 m.
 //   3. Raised conductors: conductors start at the tower top (the earth wire's attachment, projected by the page's own
@@ -51,7 +51,8 @@ const GA_ROOT = path.resolve(GA).slice(0, -GA_REL.replace(/\/$/, '').length);
 // Measured on pkg/ART-1 (lattice towers per view): Thorpe 14, Abham 15, 132 kV 13, 275 kV 6 at 294 m; the floor is
 // half of that or less, so a camera nudge does not trip it, and N4's first cut (0 or 1) and live (none) fail.
 const PLACES = { thorpe: [53.5755438, -1.0894264, 240], abham: [50.4716794, -3.7303549, 20], l132: [50.4735924, -3.6448701, 46], l275: [53.5832693, -1.2828074, 212] };
-const FLOOR = { 233: { towers: 15, lattice: 3 }, 294: { towers: 15, lattice: 3 }, 500: { towers: 15, lattice: 3 }, 800: { towers: 15, lattice: 2 }, 1500: { towers: 15, lattice: 1 }, 2500: { towers: 15, lattice: 0, framed: 4 } };
+const FLOOR = { 233: { towers: 15, lattice: 3 }, 294: { towers: 15, lattice: 3 }, 500: { towers: 15, lattice: 3 }, 800: { towers: 15, lattice: 2 }, 1500: { towers: 15, lattice: 1 }, 2400: { towers: 15, lattice: 0, framed: 2 } };
+// Above 2,500 m (level of detail 2) the grid strokes its 450 m copy, so pylons are off and the credit line says so (rule 7).
 const STEEL = new Set(['156,219,255', '0,0,0']);
 
 const page = openPage({ theme: THEME, reducedMotion: true, mirror: GA_ROOT, storage: { 'p-grid-on': { 400: true, 275: true, 132: true, 66: true, subs: true } },
@@ -132,6 +133,14 @@ for (const r of results) {
   for (const q of [3, 0, 2]) { page.eval((x) => { PILOT.budget.quality(x); return 1; }, q); page.frames(4); page.sleep(2100); page.frames(2); }
   const rz = page.eval(() => window.__rz);
   t.ok(`the governor's resize comes before the frame draws (${rz.ok} at a frame start, ${rz.bad} after drawing)`, () => assert.ok(rz.ok >= 1 && rz.bad === 0, JSON.stringify(rz)));
+}
+// 7. Above 2,500 m the pylons are off (the lines there are the 450 m copy: TF2's finding) and the credit line says so.
+{
+  const [la, lo, hdg] = PLACES.thorpe;
+  page.eval((a) => { PILOT.flyTo(a[0], a[1], { alt: 3000, dist: 3000 / Math.tan(35 * Math.PI / 180), hdg: a[2], instant: true, source: 'test', beacon: false }); return 1; }, [la, lo, hdg]);
+  page.run(1500);
+  const r = page.eval(() => ({ s: PILOT.pylons.stats().frame, credit: document.getElementById('credit').textContent }));
+  t.ok('above 2,500 m no pylon stands beside the simplified line, and the credit line says pylons are drawn below 2,500 m', () => assert.ok(r.s.towers === 0 && /Pylons are drawn below 2,500 m/.test(r.credit), JSON.stringify(r.s) + ' ' + r.credit.slice(0, 300)));
 }
 if (process.env.ART1_GATE_JSON) fs.writeFileSync(process.env.ART1_GATE_JSON, JSON.stringify(results, null, 1));
 await t.done(page);

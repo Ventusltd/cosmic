@@ -101,7 +101,7 @@
       agg: { subsPx: 3,   subsBinPx: 0, sec: 'dots',   secPx: 2,   secBinPx: 0, secMax: 6000,  glowCellPx: 0 } },
     { lod: 1, name: 'local',    seg: 4000, towerSeg: 5000, labels: [6, 16], nodes: 500, subsMin: 33,  kinds: ['400', '275', '132', '66'], thin: [],           thinSeg: 0,    snapM: 0,    thinSnapM: 0,     ukpn: 'points', repdMinMW: 0,   repdMax: 800, towers: true,
       agg: { subsPx: 2.5, subsBinPx: 0, sec: 'dots',   secPx: 2,   secBinPx: 2, secMax: 8000,  glowCellPx: 0 } },
-    { lod: 2, name: 'district', seg: 3500, towerSeg: 2500, labels: [5, 12], nodes: 400, subsMin: 33,  kinds: ['400', '275', '132'],       thin: ['66'],       thinSeg: 1000, snapM: 0,    thinSnapM: 0,     ukpn: 'cells',  repdMinMW: 5,   repdMax: 600, towers: true,
+    { lod: 2, name: 'district', seg: 3500, towerSeg: 0, labels: [5, 12], nodes: 400, subsMin: 33,  kinds: ['400', '275', '132'],       thin: ['66'],       thinSeg: 1000, snapM: 0,    thinSnapM: 0,     ukpn: 'cells',  repdMinMW: 5,   repdMax: 600, towers: false,
       agg: { subsPx: 2,   subsBinPx: 2, sec: 'points', secPx: 1.5, secBinPx: 2, secMax: 12000, glowCellPx: 0 } },
     { lod: 3, name: 'county',   seg: 3000, towerSeg: 0, labels: [4, 10], nodes: 300, subsMin: 33,  kinds: ['400', '275', '132'],       thin: ['66'],       thinSeg: 1000, snapM: 0,    thinSnapM: 0,     ukpn: false,    repdMinMW: 20,  repdMax: 400, towers: false,
       agg: { subsPx: 1.5, subsBinPx: 2, sec: 'points', secPx: 1,   secBinPx: 2, secMax: 16000, glowCellPx: 0 } },

@@ -81,6 +81,9 @@
   var PX = { min: 1, bar: 2, frame: 4, lattice: 8, exact: 220 };   // on-screen tower height (px) at which each form begins
   var OWN_SEG = { phone: 7000, desk: 12000 };  // this module's own ceiling (its reserve in pilot-budget.js, then the shared pool)
   var THIN_WORDS = 'Pylons thinned to fit this phone: some are drawn in a simpler form';
+  // Above 2,500 m (and when flying fast) the grid draws its 450 m simplified lines, so pylons on the mapped points would
+  // stand beside the drawn line (TF2, 7 December: up to 120 m off at Thorpe Marsh): they are off there, and it is said.
+  var LOD_WORDS = 'Pylons are drawn below 2,500 m above the ground and when not flying fast';
   var FENCE_H = 2.4, POST_M = 8, FENCE_RANGE_M = 2500, FP_LOAD_M = 3000, FP_LOAD_AGL = 1500;
   var STEEL = '156,219,255'; // #9cdbff, the simulator's wire colour
   var KINDS = ['400', '275', '132', '66'];
@@ -413,7 +416,9 @@
   }
   var creditedThin = false;
   function thinWords(on) { if (on !== creditedThin && P.credit) { creditedThin = on; P.credit('pylons-thin', on ? THIN_WORDS : ''); } }   // said in words while thinned (ART-1)
-  function hide(why, now) { thinWords(false); hide0(why, now); }
+  var creditedLod = false;
+  function lodWords(on) { if (on !== creditedLod && P.credit) { creditedLod = on; P.credit('pylons-lod', on ? LOD_WORDS : ''); } }
+  function hide(why, now) { thinWords(false); lodWords(why === 'level of detail' && !!win && win.towers.length > 0); hide0(why, now); }
   function hide0(why, now) { F = newStats(why); if (!hiddenAt) hiddenAt = now || 1; say(false, false, false); }
   function cost(sh, lod) { return lod === 0 ? 1 : lod === 1 ? 1 + sh.bars.length : lod === 2 ? sh.F.length >> 1 : sh.S.length >> 1; }
   function lodOf(sh, hpx) { return hpx >= PX.exact ? 4 : hpx >= PX.lattice ? 3 : hpx >= PX.frame ? 2 : hpx >= PX.bar ? 1 : 0; }
@@ -593,6 +598,7 @@
     }
     say(st.towers > 0, st.fences > 0, st.towers > 0 && !!win.points);
     thinWords(st.thinned + st.skipped > 0 && st.towers > 0);
+    lodWords(false);
     if (st.segs) {
       g.save(); g.lineCap = 'round'; g.lineJoin = 'round';
       Object.keys(wires).forEach(function (kd) { g.strokeStyle = colour(kd); g.globalAlpha = 0.9; g.lineWidth = 1; g.stroke(wires[kd]); });
