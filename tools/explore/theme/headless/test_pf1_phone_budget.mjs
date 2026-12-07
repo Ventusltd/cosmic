@@ -16,10 +16,11 @@
 //   5. Pylons script time at Thorpe Marsh 294 m (ART-1's binding number): by a fixed method, 15 samples of 3 frames on
 //      this machine's clock, the least disturbed sample (the minimum: load only ever adds time) <= 4 ms a frame. The
 //      spread (p50, p90) is reported. Script time into the harness's recording canvas, never a phone's time.
-//   6. Segments stroked per frame by all layers <= STROKES_MAX at every pose at the phone's start quality (q1). The 2D
-//      canvas's ceiling measured in Chromium (PF1 browser run 1, software raster, scaled to the reference phone) is about
-//      3,300 short segments a frame at a 28 ms p90 (9,500 by the median): the frame's strokes do not grow without a new
-//      measurement (a real phone, or a GPU renderer) and a ruling.
+//   6. Segments stroked per frame by all layers <= STROKES_MAX at every pose at full quality (q0 or q1). The 2D canvas's
+//      ceiling measured in Chromium (PF1 browser runs 1 and 2, software raster, scaled to the reference phone): 8,000 short
+//      segments take 21.8 to 25.0 ms at pixel ratio 1.5 in three measurements, so about 9,000 fill a 28 ms frame before
+//      the ground is drawn. The limit sits at that ceiling: the frame's strokes do not grow without a new measurement
+//      (a real phone, or a GPU renderer) and a ruling.
 //   7. At the governor's lowest step (q3, pixel ratio 1, segments x0.5, the pylons' dark edge off) the frame's strokes stay
 //      <= STROKES_MAX_Q3 at every pose: the step the governor relies on on a slow phone reaches the strokes.
 //   8. The satellite ground's drawImage calls per frame <= GROUND_IMAGES_MAX at every pose (imagery answered, as a phone
