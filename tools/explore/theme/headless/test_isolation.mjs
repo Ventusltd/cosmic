@@ -26,6 +26,7 @@ fs.writeFileSync(path.join(THEME, 'pilot-zzdraw.js'), `(function () { var P = wi
 fs.writeFileSync(path.join(THEME, 'pilot-zzcount.js'), `(function () { var P = window.PILOT; P.module('zzcount', { version: '1', owner: 'test' });
   P.addLayer({ id: 'zzcount-layer', order: 97, draw: function () { window.__zzCountDraws = (window.__zzCountDraws || 0) + 1; } });
   P.onFrame(function () { window.__zzCountFrames = (window.__zzCountFrames || 0) + 1; }); })();\n`);
+fs.writeFileSync(path.join(THEME, 'pilot-zztitle.js'), `(function () { window.PILOT.module('zztitle', { version: '1', owner: 'test', title: 'Planted title' }); })();\n`);
 
 const t = suite('isolation boundary (SHELL-1 a)');
 const page = openPage({ theme: THEME, url: '?offline=1' });
@@ -39,6 +40,8 @@ t.ok('the shell has a cartridge list (PILOT.cartridges)', () => assert.equal(pag
 const carts = page.eval(() => PILOT.cartridges());
 t.ok('exactly the throwing cartridge is stopped (no real cartridge is)', () =>
   assert.deepEqual(carts.filter(c => c.stopped).map(c => c.id), ['zzdraw']));
+t.ok('a cartridge can name itself: PILOT.module(name, { title })', () =>
+  assert.equal((carts.find(c => c.id === 'zztitle') || {}).title, 'Planted title'));
 t.ok('a plain line on screen names it and says the rest is running', () => {
   const s = page.eval(() => { const n = document.getElementById('note'); return n && !n.hidden ? n.textContent : ''; });
   assert.match(s, /Zzdraw module stopped; the rest is running/); return s; });
@@ -51,5 +54,9 @@ const x0 = page.eval(() => [PILOT.cam.x, PILOT.cam.y]);
 page.keyDown('w'); page.frames(90); page.eval(() => window.__headless.key('keyup', 'w', {}));
 const x1 = page.eval(() => [PILOT.cam.x, PILOT.cam.y]);
 t.ok('holding W still flies the camera', () => { const d = Math.hypot(x1[0] - x0[0], x1[1] - x0[1]); assert.ok(d > 5, d); return Math.round(d) + ' m'; });
+const late = page.eval(() => PILOT.cartridges());   // after 300 frames the on-demand ones (pylons, walk here) have registered too
+t.ok('no two cartridges share a name on screen', () => {
+  const seen = {}; for (const c of late) (seen[c.title] = seen[c.title] || []).push(c.id);
+  assert.deepEqual(Object.entries(seen).filter(([, ids]) => ids.length > 1), []); return late.length + ' cartridges'; });
 await t.done(page);
 fs.rmSync(THEME, { recursive: true, force: true });

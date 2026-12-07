@@ -82,15 +82,18 @@
   // ("Pylons module stopped; the rest is running"). The shell and every other cartridge carry on. The owner of a
   // registration is the cartridge whose script is running (document.currentScript), or the cartridge whose callback the
   // shell is running; anything else is the shell's own and behaves as before. PILOT.cartridges() lists them.
-  var carts = {}, running = null, CART_RE = /(?:^|\/)pilot-([a-z0-9]+)\.js(?:[?#]|$)/, CART_MAX = 3, CART_MS = 10000;
+  // The line names a cartridge by the title it gives itself, PILOT.module(name, { title: 'Walk here' }), else by the table
+  // below, so a new cartridge never needs a shell change for its name (SHELL-1 c: cartridge changes stay routine).
+  var carts = {}, running = null, CART_RE = /(?:^|\/)pilot-([a-z0-9]+)\.js(?:[?#]|$)/, CART_MAX = 3, CART_MS = 10000, cartNamed = {};
   var CART_TITLE = { arrival: 'Arrival', back: 'Back', budget: 'Load budget', compass: 'Compass', dark: 'Dark view', darkfx: 'Dark effects',
-    estate: 'Estate geodesy', goto: 'Go to', graph: 'Grid graph', grid: 'Grid lines', highway: 'Grid Highway', horizon: 'Horizon',
-    hyperjump: 'Hyperjump', inspect: 'Inspection', legible: 'Legibility', lidar: 'LiDAR', lightning: 'Lightning', lines3d: 'Pylons',
-    modes: 'Views', nav: 'SatNav', offline: 'Offline', opening: 'Opening', repd: 'Renewables', sheet: 'Command sheet', stamp: 'Build stamp',
-    stick: 'Thumb stick', subfind: 'Substation finder', ticker: 'Ticker', ukpn: 'UKPN', vicinity: 'Vicinity', view: 'View', zoomout: 'Zoom out' };
+    estate: 'Estate geodesy', fuse: 'GridAtlas link', goto: 'Go to', graph: 'Grid graph', grid: 'Grid lines', ground: 'Slate ground',
+    highway: 'Grid Highway', horizon: 'Horizon', hyperjump: 'Hyperjump', inspect: 'Inspection', legible: 'Legibility', lidar: 'LiDAR',
+    lightning: 'Lightning', lines3d: 'Line markers', modes: 'Views', nav: 'SatNav', need: 'Module loader', offline: 'Offline', opening: 'Opening',
+    pylons: 'Pylons', repd: 'Renewables', sheet: 'Command sheet', stamp: 'Build stamp', stick: 'Thumb stick', subfind: 'Substation finder',
+    ticker: 'Ticker', ukpn: 'UKPN', vicinity: 'Vicinity', view: 'View', walkhere: 'Walk here', zoomout: 'Zoom out' };
   function cartOf() { if (running) return running; var s = D.currentScript, m = s && CART_RE.exec(s.getAttribute('src') || ''); return m ? m[1] : null; }
   function cartStopped(k) { return !!(k && carts[k] && carts[k].stopped); }
-  function cartTitle(k) { return CART_TITLE[k] || (k.charAt(0).toUpperCase() + k.slice(1)); }
+  function cartTitle(k) { return cartNamed[k] || CART_TITLE[k] || (k.charAt(0).toUpperCase() + k.slice(1)); }
   function within(k, fn, self, args) { var prev = running; running = k || prev; try { return fn.apply(self, args); } finally { running = prev; } }
   function cartFail(k, where, e) {
     warnOnce((k ? 'cartridge ' + k + ' ' : '') + where, e);
@@ -125,7 +128,8 @@
   function runReady(fn) { var k = fn._cart; if (k && cartStopped(k)) return; try { if (k) within(k, fn, null, [PILOT]); else fn(PILOT); } catch (e) { if (k) cartFail(k, 'ready', e); else warnOnce('ready', e); } }
   PILOT.ready = function (fn) { var w = listener(fn, cartOf()); if (isReady) runReady(w); else readyQ.push(w); };
   function fireReady() { if (isReady) return; isReady = true; readyQ.splice(0).forEach(runReady); PILOT.emit('ready', {}); if (PILOT.keys) PILOT.keys.sync(); }
-  PILOT.module = function (name, info) { info = info || {}; mods = mods.filter(function (m) { return m.name !== name; }); mods.push({ name: String(name), version: String(info.version || ''), owner: String(info.owner || '') }); return PILOT; };
+  PILOT.module = function (name, info) { info = info || {}; mods = mods.filter(function (m) { return m.name !== name; }); mods.push({ name: String(name), version: String(info.version || ''), owner: String(info.owner || '') });
+    var t = String(info.title || '').trim().slice(0, 60), k = cartOf(); if (t) { cartNamed[String(name)] = t; if (k) cartNamed[k] = t; } return PILOT; };   // its own title (SHELL-1 a)
   PILOT.modules = function () { return mods.map(function (m) { return { name: m.name, version: m.version, owner: m.owner }; }); };
 
   // ---- state
