@@ -134,6 +134,15 @@ for (const r of results) {
   const rz = page.eval(() => window.__rz);
   t.ok(`the governor's resize comes before the frame draws (${rz.ok} at a frame start, ${rz.bad} after drawing)`, () => assert.ok(rz.ok >= 1 && rz.bad === 0, JSON.stringify(rz)));
 }
+// 8. The words are on screen beside the pylons (TF20: the credit line holds them out of a phone's sight): at Thorpe Marsh,
+//    294 m, the core's label placer draws 'Pylons: estimated positions' while the pylons stand.
+{
+  const [la, lo, hdg] = PLACES.thorpe;
+  page.eval((a) => { PILOT.flyTo(a[0], a[1], { alt: 294, dist: 294 / Math.tan(35 * Math.PI / 180), hdg: a[2], instant: true, source: 'test', beacon: false }); return 1; }, [la, lo, hdg]);
+  page.run(1500);
+  const drawn = page.eval(() => PILOT.labels().drawn.map(l => l.t || l.text || String(l)));
+  t.ok('beside the pylons, on screen: "Pylons: estimated positions" (the core label placer drew it)', () => assert.ok(drawn.includes('Pylons: estimated positions'), JSON.stringify(drawn)));
+}
 // 7. Above 2,500 m the pylons are off (the lines there are the 450 m copy: TF2's finding) and the credit line says so.
 {
   const [la, lo, hdg] = PLACES.thorpe;
