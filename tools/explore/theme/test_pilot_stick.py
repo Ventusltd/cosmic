@@ -12,9 +12,12 @@ copied to a scratch directory, the module is dropped in, and two variants are pu
   - integrated: the INTEGRATE.md edits applied (core PILOT.stickInput per SPEC.md section 13, #p-bl in layoutSlots, tests)
 Most checks run on 'integrated' only (the machine is shared); 'dropin' gets a smoke test.
 Every external host is aborted and the page runs with ?offline=1. Phones 390x844 and 375x667 (touch), desktop 1366x768.
+Owner addendum 70 (lane JOY-1): the disc reads the thumb as Grid Explorer's joystick does (from the disc's centre, linear,
+no dead zone; the knob lands under the thumb), and FAST is a plain accelerator (a ring with no text, "Accelerate (hold)"):
+held, it flies forward, faster the longer it is held; let go, a hover.
 Covers: see-through look (no fills, thin ring, faint knob, brighter only while touched, pixels behind the stick barely
 change), 44 px targets, no overlap, bl zone budget, turn / speed / climb through the core, analogue control, forward and
-back hold buttons (and switching them off), two-thumb input, FAST held to boost (never a toggle), flight cancel, the one-time hint,
+back hold buttons (and switching them off), two-thumb input, the accelerator held (never a toggle), flight cancel, the one-time hint,
 reduced-motion safety, keyboard unchanged, focus ring, no vibration, and the theme's static suite on the integrated copy.
 Skips without Playwright/Chromium.
 Where it runs from: next to pilot-stick.js in theme/ (after integration), or from the lane folder with the theme at
@@ -460,7 +463,7 @@ def test_two_thumbs_turn_and_climb_together(scratch, browser):
         pts = [{'x': px, 'y': py, 'id': 1}, {'x': rx, 'y': ry, 'id': 2}]
         cdp.send('Input.dispatchTouchEvent', {'type': 'touchStart', 'touchPoints': pts})
         pts = [{'x': px + pb['width'] * 0.45, 'y': py, 'id': 1}, {'x': rx, 'y': ry - rb['height'] * 0.45, 'id': 2}]
-        cdp.send('Input.dispatchTouchEvent', {'type': 'touchMove', 'touchPoints': pts})   # floating origin: deflection = drag
+        cdp.send('Input.dispatchTouchEvent', {'type': 'touchMove', 'touchPoints': pts})   # from the disc's centre (Grid Explorer's reading)
         pg.wait_for_timeout(900)
         ax = pg.evaluate('PILOT.stick.axes()')
         cdp.send('Input.dispatchTouchEvent', {'type': 'touchEnd', 'touchPoints': []})
@@ -515,29 +518,35 @@ NOTE_JS = "(() => { const n = document.getElementById('note'); return n.hidden ?
 
 
 @pytest.mark.parametrize('variant', INT)
-def test_fast_is_held_never_switched_on(scratch, browser, variant):
-    """Owner addendum 19 (lane N1): FAST is hold to boost. A tap latches nothing and flies nothing; F holds too."""
+def test_accelerator_is_held_never_switched_on(scratch, browser, variant):
+    """Owner addendum 70 (lane JOY-1): FAST is a plain accelerator, a ring with no text named "Accelerate (hold)". Held
+    alone it flies forward, faster the longer it is held (before addendum 70 it flew nothing alone); let go, a hover. A
+    tap latches nothing; F holds it too and never steps a level."""
     ctx, pg, errs = _open(browser, scratch[variant]['url'])
     try:
         st = lambda: pg.evaluate(FAST_ST)
-        rest = [0, False, 'FAST', 'false', '']
+        speed = lambda: pg.evaluate('PILOT.cam.speed')
+        rest = [0, False, None, 'false', '']
         assert st() == rest
-        pg.click(FAST); pg.wait_for_timeout(60)
-        assert st() == rest, 'a tap latches nothing: no level, no boost'
-        assert 'FAST is held' in pg.evaluate(NOTE_JS), 'a press that moved nothing gets one line of help'
+        assert pg.get_attribute(FAST, 'aria-label') == 'Accelerate (hold)' and pg.get_attribute(FAST, 'title') is None
+        assert pg.evaluate(f"getComputedStyle(document.querySelector('{FAST}'), '::after').content") in ('none', 'normal'), 'no CSS text either'
+        pg.click(FAST); pg.wait_for_timeout(1600)
+        assert st() == rest and speed() < 0.05, 'a tap latches nothing: a hover again'
+        assert 'FAST is held' not in pg.evaluate(NOTE_JS), 'no help line: a press always flies now'
         cx, cy, _ = _centre(pg, FAST)
-        pg.mouse.move(cx, cy); pg.mouse.down(); pg.wait_for_timeout(700)
-        assert st() == [0, True, 'FAST', 'true', ''], 'held: boost on, lit, still no level'
-        assert pg.evaluate('PILOT.cam.speed') == 0, 'FAST alone flies nothing'
-        pg.mouse.up(); pg.wait_for_timeout(60)
-        assert st() == rest, 'let go: off'
-        pg.keyboard.down('f'); pg.wait_for_timeout(80)
-        assert st() == [0, True, 'FAST', 'true', ''], 'the F key holds too'
-        pg.keyboard.up('f'); pg.wait_for_timeout(60)
-        assert st() == rest
-        pg.keyboard.press('f'); pg.keyboard.press('f'); pg.wait_for_timeout(60)
-        assert st() == rest, 'F never steps a level'
-        assert pg.evaluate('PILOT.cam.speed') == 0
+        pg.mouse.move(cx, cy); pg.mouse.down(); pg.wait_for_timeout(700); v1 = speed()
+        pg.wait_for_timeout(700); v2 = speed()
+        s = st()
+        assert s[:2] == [0, True] and s[3] == 'true' and s[4] == '', ('held: pressed, no level, no text', s)
+        assert 0 < v1 < v2, ('held alone it flies forward, faster the longer it is held', v1, v2)
+        pg.mouse.up(); pg.wait_for_timeout(1500)
+        assert st() == rest and speed() < 0.05, 'let go: a hover'
+        pg.keyboard.down('f'); pg.wait_for_timeout(900)
+        assert st()[1] is True and speed() > 0, 'the F key holds it too'
+        pg.keyboard.up('f'); pg.wait_for_timeout(1500)
+        assert st() == rest and speed() < 0.05
+        pg.keyboard.press('f'); pg.keyboard.press('f'); pg.wait_for_timeout(1500)
+        assert st() == rest and speed() < 0.05, 'F never steps a level'
         assert not errs, errs
     finally:
         ctx.close()
@@ -581,7 +590,7 @@ def test_hint_shows_once_on_first_use_never_at_rest(scratch, browser):
         assert 'Flight stick' not in note(), 'nothing extra at rest'
         _hold(pg, RAIL, 0, -0.3, 100)
         t = note()
-        assert 'Flight stick' in t and 'climb' in t and 'FAST' in t, t
+        assert 'Flight stick' in t and 'climb' in t and 'round button' in t, t   # FAST has no label now (owner addendum 70)
         nb = pg.locator('#note').bounding_box()
         for sel in ('#p-bl', '#p-stick-r'):
             assert not _overlap(nb, pg.locator(sel).bounding_box()), f'the hint must not cover the controls ({sel})'
@@ -638,7 +647,7 @@ def test_desktop_keyboard_unchanged_and_layout(scratch, browser, variant):
         pg.keyboard.down('e'); pg.wait_for_timeout(500); pg.keyboard.up('e')
         assert _cam(pg)['alt'] > c1['alt'] + 20
         pg.keyboard.down('f'); assert pg.get_attribute(FAST, 'aria-pressed') == 'true', 'F holds FAST'
-        pg.keyboard.up('f'); assert pg.get_attribute(FAST, 'aria-pressed') == 'false' and pg.get_attribute(FAST, 'data-label') == 'FAST'
+        pg.keyboard.up('f'); assert pg.get_attribute(FAST, 'aria-pressed') == 'false' and pg.get_attribute(FAST, 'data-label') is None and pg.get_attribute(FAST, 'aria-label') == 'Accelerate (hold)'
         boxes = pg.evaluate('''(() => { const b = s => { const e = document.querySelector(s); if (!e || !e.getClientRects().length) return null; const r = e.getBoundingClientRect(); return {x: r.x, y: r.y, width: r.width, height: r.height}; };
           return {bl: b('#p-bl'), joy: b('#joy'), card: b('#card'), keys: b('#keys'), credit: b('#credit'), pad: b('#pad')}; })()''')
         s = boxes['bl']
@@ -798,17 +807,22 @@ def test_two_thumbs_fast_and_stick_let_go_together_hover(scratch, browser):
         ctx.close()
 
 
-def test_floating_origin_first_touch_never_jumps(scratch, browser):
+def test_thumb_lands_where_it_touches_grid_explorer_reading(scratch, browser):
+    """Owner addendum 70: Grid Explorer's joystick (its joyAt, vendored verbatim): the reading is the thumb's place from the
+    disc's centre, full deflection 10 px inside the ring, so a touch 18 px right of centre turns at once and the knob sits
+    under the thumb (the floating origin of FEEL finding 2 is gone from the disc). The rail keeps its floating origin."""
     ctx, pg, errs = _open(browser, scratch['integrated']['url'])
     try:
         cx, cy, b = _centre(pg, DISC)
+        h = b['width'] / 2
         pg.mouse.move(cx + 18, cy); pg.mouse.down(); pg.wait_for_timeout(60)
-        a = pg.evaluate('[PILOT.stick.axes(), PILOT.stick.sent()]')
-        assert a[0]['yaw'] == 0 and a[0]['thr'] == 0 and a[1]['yaw'] == 0 and a[1]['thr'] == 0, a
-        pg.mouse.move(cx + 18 + 25, cy, steps=3); pg.wait_for_timeout(250)
+        a = pg.evaluate("[PILOT.stick.axes(), PILOT.stick.reading(), document.getElementById('knob').style.transform]")
+        assert abs(a[1]['x'] - 18 / (h - 10)) < 0.02 and abs(a[1]['y']) < 0.02 and abs(a[0]['yaw'] - a[1]['x']) < 1e-9 and a[0]['thr'] == 0, a
+        assert a[2].startswith('translate(') and abs(float(a[2][10:].split('px')[0]) - 18 / (h - 10) * (h - 22)) <= 1, a
+        pg.mouse.move(cx + h, cy, steps=3); pg.wait_for_timeout(250)
         a = pg.evaluate('[PILOT.stick.axes(), PILOT.stick.sent()]')
         pg.mouse.up()
-        assert a[0]['yaw'] > 0.2 and abs(a[0]['thr']) < 0.05 and a[1]['yaw'] > 0, a
+        assert a[0]['yaw'] > 0.99 and abs(a[0]['thr']) < 0.05 and a[1]['yaw'] > 0.5, a
         rx, ry, rb = _centre(pg, RAIL)
         pg.mouse.move(rx, ry - 18); pg.mouse.down(); pg.wait_for_timeout(60)
         assert pg.evaluate('PILOT.stick.axes().lift') == 0

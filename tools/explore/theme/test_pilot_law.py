@@ -169,15 +169,17 @@ def test_a_fast_is_held_at_233_m_no_levels_no_climb_no_latch(browser, url):
     try:
         plain, fast = pg.evaluate('[PILOT.law.cap(233, false), PILOT.law.cap(233, true)]')
         assert abs(fast - 116.5) < 1e-9
-        # a tap on FAST, as he tapped it: nothing is switched on and nothing flies
+        # a tap on FAST, as he tapped it: nothing is switched on; a hover again (owner addendum 70: FAST is the accelerator)
         pg.click(FAST); pg.wait_for_timeout(1500)
         assert pg.evaluate('[PILOT.fast(), PILOT.boost(), PILOT.cam.speed]') == [0, False, 0]
-        assert _strip(pg) == 'HOVER' and pg.get_attribute(FAST, 'data-label') == 'FAST'
-        # FAST held alone: still nothing
+        assert _strip(pg) == 'HOVER' and pg.get_attribute(FAST, 'data-label') is None and pg.get_attribute(FAST, 'aria-label') == 'Accelerate (hold)'
+        # the accelerator held alone flies forward (it flew nothing before addendum 70); let go, a hover
         fx, fy, _ = _centre(pg, FAST)
         pg.mouse.move(fx, fy); pg.mouse.down(); pg.wait_for_timeout(1200)
-        assert pg.evaluate('[PILOT.fast(), PILOT.boost(), PILOT.cam.speed]') == [0, True, 0]
-        pg.mouse.up(); pg.wait_for_timeout(100)
+        held = pg.evaluate('[PILOT.fast(), PILOT.boost(), PILOT.cam.speed]')
+        assert held[:2] == [0, True] and held[2] > 1, held
+        pg.mouse.up(); pg.wait_for_timeout(1500)
+        assert pg.evaluate('PILOT.cam.speed') == 0
         # the stick with FAST held (the F key, so the mouse keeps the disc): 419 km/h at the very most, for as long as it is held
         _push(pg, -0.98); pg.keyboard.down('f')
         pg.wait_for_timeout(6000)                              # the recording climbed from 233 m to 4,098 m in this time
@@ -204,7 +206,9 @@ def test_a_high_up_a_small_push_is_small_and_a_stop_takes_a_second(browser, url)
         _push(pg, -0.3)                                        # a small push: the recording read 13,378 km/h
         pg.wait_for_timeout(2500)
         small = _rec(pg)[-1]
-        assert 20 < _kmh(small['v']) < 400, f"a small push at 27,815 m gives {_kmh(small['v']):.0f} km/h"
+        # Grid Explorer's stick (owner addendum 70): 0.36 of the travel is the stick value 0.36 and the law's 0.36 ^ 1.5 of the
+        # top speed, 1,081 km/h, a twelfth of the recording (the stick's own dead zone and soft square made it 192 km/h before)
+        assert abs(small['v'] / top - 0.36 ** 1.5) <= 0.01 and _kmh(small['v']) < 13378 / 12, f"a small push at 27,815 m gives {_kmh(small['v']):.0f} km/h"
         pg.mouse.up(); pg.wait_for_timeout(1700)
         assert _rec(pg)[-1]['v'] == 0
         _push(pg, -0.98); pg.wait_for_timeout(2500)
@@ -229,7 +233,9 @@ def test_b_a_touch_at_294_m_is_one_steady_speed(browser, url):
         pg.wait_for_timeout(2000); v4 = _rec(pg)[-1]['v']      # the recording: 470 km/h
         thr = pg.evaluate('PILOT.stick.sent().thr')
         want = pg.evaluate(f'PILOT.law.target(294, {thr}, 0, false)')
-        assert v2 == v4 and _is(v2, want) and 5 < _kmh(v2) < 120, (v2, v4, want)
+        # one steady speed: 0.72 of the travel is the stick value 0.72 (Grid Explorer's reading, owner addendum 70) and the
+        # law's 0.72 ^ 1.5 of the top speed, 162 km/h (the stick's own soft curve made this under 120 km/h before)
+        assert v2 == v4 and _is(v2, want) and abs(thr - 0.72) <= 0.01, (v2, v4, want, thr)
         pg.mouse.move(*_centre(pg, DISC)[:2])                  # the thumb back to the middle without lifting: a hover
         pg.wait_for_timeout(1700)
         assert _rec(pg)[-1]['v'] == 0
@@ -242,7 +248,7 @@ def test_b_a_touch_at_294_m_is_one_steady_speed(browser, url):
 def test_inching_near_the_ground_at_walking_pace(browser, url):
     ctx, pg, errs = _open(browser, url, 40)
     try:
-        _push(pg, -0.42)                                       # under half the disc
+        _push(pg, -0.2)                                        # a quarter of the travel: Grid Explorer's stick has no dead zone (owner addendum 70)
         pg.wait_for_timeout(1500)
         r = _rec(pg)[-1]
         assert 0.2 < r['v'] <= 1.6, f"near the ground a part push is walking pace or slower: {r['v']:.2f} m/s"
@@ -276,9 +282,10 @@ def test_c_at_321_m_he_can_stop_and_the_turns_stay_on_the_spot(browser, url):
         d = (here['hdg'] - turn[-1]['hdg'] + 360) % 360
         assert d > 150, f'turned {d:.0f} degrees'
         assert _moved_m(here, turn[-1]) < 0.01 and abs(here['z'] - turn[-1]['z']) < 0.2
-        # a real thumb wobbles: hard over with a quarter of the disc forward is still a turn on the spot, and the strip does not flicker
+        # a real thumb wobbles: hard over with a tenth of the disc forward is still a turn on the spot, and the strip does not
+        # flicker (the core's turn lock; Grid Explorer's stick has no dead zone, owner addendum 70: a quarter forward creeps now)
         t1 = pg.evaluate('performance.now()')
-        _push(pg, -0.25, 0.95); pg.wait_for_timeout(2000)
+        _push(pg, -0.1, 0.95); pg.wait_for_timeout(2000)
         fwd = pg.evaluate('PILOT.stick.axes().thr')
         pg.mouse.up(); pg.wait_for_timeout(200)
         wob = [x for x in _rec(pg) if x['t'] > t1 + 60]

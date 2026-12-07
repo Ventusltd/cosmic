@@ -144,14 +144,16 @@ await ok('A: push at 233 m is 210 km/h; let go is HOVER within 1.45 s; position 
   assert.ok(moved(still[0], still.at(-1)) < 0.01 && Math.max(...h.rec.map(r => r.z)) - Math.min(...h.rec.map(r => r.z)) < 0.5);
   console.log(`     stop ${ts.toFixed(2)} s from 210 km/h`);
 });
-await ok('A: FAST tap latches nothing; FAST held with the stick is 419 km/h; no level, no climb', async () => {
+await ok('A: the accelerator (FAST, owner addendum 70): a tap latches nothing; held alone it flies; held with the stick 419 km/h; no level, no climb', async () => {
   const h = await page(233);
-  h.fastDown(); h.fastUp(); h.pg.run(1.5);
+  h.fastDown(); h.fastUp(); h.pg.run(1.5);   // a tap: a press and a let go, then a hover
   assert.deepEqual([h.P.fast(), h.P.boost(), h.P.cam.speed], [0, false, 0]); assert.equal(h.strip(), 'HOVER');
-  assert.ok(/FAST is held/.test(h.note()), 'help line: ' + h.note());
-  assert.equal(h.fast.getAttribute('data-label'), 'FAST');
-  h.fastDown(); h.pg.run(1.2); assert.deepEqual([h.P.fast(), h.P.boost(), h.P.cam.speed], [0, true, 0]); assert.equal(h.fast.getAttribute('aria-pressed'), 'true'); h.fastUp(); h.pg.run(0.1);
-  assert.equal(h.fast.getAttribute('aria-pressed'), 'false');
+  assert.equal(h.note(), '', 'no help line: a press always flies now');
+  assert.deepEqual([h.fast.getAttribute('data-label'), h.fast.textContent, h.fast.getAttribute('aria-label')], [null, '', 'Accelerate (hold)'], 'a plain ring, its name kept');
+  h.fastDown(); h.pg.run(1.2); const alone = h.P.cam.speed;
+  assert.ok(h.P.fast() === 0 && h.P.boost() === true && alone > 1, 'held alone it flies forward (it did nothing before addendum 70): ' + alone); assert.equal(h.fast.getAttribute('aria-pressed'), 'true');
+  h.fastUp(); h.pg.run(1.5);
+  assert.equal(h.fast.getAttribute('aria-pressed'), 'false'); assert.equal(h.P.cam.speed, 0, 'let go: a hover');
   h.push(-0.98); h.key('f', true); h.pg.run(6);
   let r = h.rec.at(-1); assert.ok(is(r.v, 116.5) && r.spd === '419 km/h' && r.fast === 0 && r.boost === true, JSON.stringify(r));
   assert.equal(h.pg.el('h-spd').getAttribute('data-fast'), '1');
@@ -161,7 +163,10 @@ await ok('A: FAST tap latches nothing; FAST held with the stick is 419 km/h; no 
 });
 await ok('A: at 27,815 m a small push is small, full is 5,007 km/h, and a stop takes about a second', async () => {
   const h = await page(27815);
-  h.push(-0.3); h.pg.run(2.5); const small = h.rec.at(-1).v; assert.ok(kmh(small) > 20 && kmh(small) < 400, 'small push ' + kmh(small));
+  // Grid Explorer's stick (owner addendum 70): a small push, 0.36 of the travel, is the stick value 0.36 (no dead zone, no
+  // soft square of the stick's own), and the law makes it 0.36 ^ 1.5 of the top speed: 1,081 km/h, a twelfth of the
+  // recording's 13,378 km/h (the old dead zone and soft square made it about 192 km/h)
+  h.push(-0.3); h.pg.run(2.5); const small = h.rec.at(-1).v; assert.ok(is(small, h.P.law.target(27815, 0.36, 0, false)) && kmh(small) < 13378 / 12, 'small push ' + kmh(small));
   h.lift(); h.pg.run(1.7); assert.equal(h.rec.at(-1).v, 0);
   h.push(-0.98); h.pg.run(2.5); assert.ok(is(h.rec.at(-1).v, 1390.75), 'full ' + h.rec.at(-1).v);
   const t0 = h.pg.now; h.lift(); h.pg.run(2.5); const ts = h.stopAfter(t0);
@@ -171,13 +176,17 @@ await ok('A: at 27,815 m a small push is small, full is 5,007 km/h, and a stop t
 await ok('B: a touch at 294 m is one steady speed', async () => {
   const h = await page(294);
   h.push(-0.6); h.pg.run(2); const v2 = h.rec.at(-1).v; h.pg.run(2); const v4 = h.rec.at(-1).v;
-  assert.ok(v2 === v4 && is(v2, h.P.law.target(294, h.P.stick.sent().thr, 0, false)) && kmh(v2) > 5 && kmh(v2) < 120, `${v2} ${v4}`);
+  // one steady speed (the recording: 228 then 470 km/h): 0.72 of the travel is the stick value 0.72 (Grid Explorer's reading,
+  // owner addendum 70) and the law's 0.72 ^ 1.5 of 73.5 m/s, 162 km/h (the stick's own soft curve made it under 120 before)
+  assert.ok(v2 === v4 && is(v2, h.P.law.target(294, h.P.stick.sent().thr, 0, false)) && is(h.P.stick.sent().thr, 0.72), `${v2} ${v4}`);
   h.slide(0); h.pg.run(1.7); assert.equal(h.rec.at(-1).v, 0); h.lift();
   console.log(`     ${kmh(v2).toFixed(0)} km/h at 2 s and at 4 s (recorded 228 then 470)`);
 });
-await ok('inching at 40 m: a part push is walking pace', async () => {
+await ok('inching at 40 m: a small push is walking pace', async () => {
   const h = await page(40);
-  h.push(-0.42); h.pg.run(1.5); const r = h.rec.at(-1); assert.ok(r.v > 0.2 && r.v <= 1.6, 'v ' + r.v);
+  // Grid Explorer's stick has no dead zone (owner addendum 70): walking pace near the ground is a quarter of the travel
+  // (it was under half with the stick's own soft curve before)
+  h.push(-0.2); h.pg.run(1.5); const r = h.rec.at(-1); assert.ok(r.v > 0.2 && r.v <= 1.6, 'v ' + r.v);
   assert.ok(['1 km/h', '2 km/h', '3 km/h', '4 km/h', '5 km/h', '6 km/h'].includes(r.spd), r.spd);
   const a = h.rec.at(-1); h.pg.run(2); const b = h.rec.at(-1); assert.ok(moved(a, b) > 0.3 && moved(a, b) < 4, 'moved ' + moved(a, b));
   h.lift(); h.pg.run(1.5); assert.equal(h.rec.at(-1).spd, 'HOVER');
@@ -194,8 +203,10 @@ await ok("C: at 321 m he can stop, and the turns stay on the spot", async () => 
   assert.ok(turn.every(x => x.v === 0 && x.spd === 'HOVER'), 'turn on the spot: ' + JSON.stringify(turn.find(x => !(x.v === 0 && x.spd === 'HOVER'))));
   const d = (here.hdg - turn.at(-1).hdg + 360) % 360; assert.ok(d > 150, 'turned ' + d);
   assert.ok(moved(here, turn.at(-1)) < 0.01);
-  // a real thumb wobbles: hard over with a quarter of the disc forward is still a turn on the spot, and the strip does not flicker
-  const t1 = h.pg.now; h.push(-0.25, 0.95); h.pg.run(2); const fwd = h.P.stick.axes().thr; h.lift(); h.pg.run(0.2);
+  // a real thumb wobbles: hard over with a tenth of the disc forward is still a turn on the spot, and the strip does not
+  // flicker (the core's turn lock; Grid Explorer's stick has no dead zone, owner addendum 70, so a quarter forward now
+  // creeps at a sixteenth of the top speed where the old dead zone held it)
+  const t1 = h.pg.now; h.push(-0.1, 0.95); h.pg.run(2); const fwd = h.P.stick.axes().thr; h.lift(); h.pg.run(0.2);
   const wob = h.rec.filter(x => x.t > t1 + 40);
   assert.ok(fwd > 0, 'the thumb did ask for a little forward');
   assert.ok(wob.every(x => x.v === 0 && x.spd === 'HOVER') && moved(here, wob.at(-1)) < 0.01, 'wobble: ' + JSON.stringify(wob.find(x => !(x.v === 0 && x.spd === 'HOVER'))));

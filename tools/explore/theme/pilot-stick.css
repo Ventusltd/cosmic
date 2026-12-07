@@ -1,8 +1,8 @@
 /* Drone View see-through flight stick (UI2 lane STICK, GIMBAL-38). See pilot-stick.js for the gestures.
    Owner: "almost transparent and not in the way of the full screen". So: no fills, thin rings, faint knob; every part
-   brightens only while touched (.p-stick-drag) or keyboard-focused. Labels are CSS text with a two-tone halo so they read
-   on bright and dark imagery without a backing plate.
-   Two thumbs: the disc lower left (#p-bl), the climb rail + forward / FAST / brake lower right (#p-stick-r, a fixed child of
+   brightens only while touched (.p-stick-drag) or keyboard-focused. No part carries text (the accelerator lost its FAST
+   label, owner addendum 70); glyphs are drawn with borders and clip paths, with a two-tone halo.
+   Two thumbs: the disc lower left (#p-bl), the climb rail + forward / accelerator / brake lower right (#p-stick-r, a fixed child of
    #p-bl so it stays in the bl zone). pilot-stick.js lifts both 8 px above anything docked under them (category row,
    credit, ticker). Selectors use #p-bl and classes only, and win over the old pilot.css #joy / #knob / #p-fast rules. */
 #p-bl { --st-line: rgba(255, 255, 255, .42); --st-dark: rgba(0, 0, 0, .28); --st-live: #00ffff; --st-halo: 0 0 2px #000, 0 0 1px #000, 0 1px 2px #000;
@@ -51,7 +51,8 @@
 #p-bl .p-stick-hold::before { content: ''; width: 12px; height: 13px; background: #fff; opacity: .8;
   clip-path: polygon(50% 0, 100% 100%, 50% 74%, 0 100%); filter: drop-shadow(0 0 1px #000) drop-shadow(0 0 1px #000); }
 #p-bl #p-stick-back::before { width: 10px; height: 10px; border-radius: 1.5px; clip-path: none; }
-#p-bl #p-fast::after { content: attr(data-label); }
+/* the accelerator (#p-fast, owner addendum 70): a plain ring, no mark and no text; lit while held, as every other part */
+#p-bl #p-fast::before, #p-bl #p-fast::after { content: none; }
 #p-bl #p-fast[aria-pressed="true"] { color: var(--st-live); border-color: var(--st-live); background: rgba(0, 255, 255, .14); }
 #p-bl #p-fast[data-level="3"] { color: var(--warn, #ffae00); border-color: var(--warn, #ffae00); background: rgba(255, 174, 0, .14); }
 
