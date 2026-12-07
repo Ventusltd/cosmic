@@ -88,6 +88,55 @@ def _has_pilot(pg):
     return pg.evaluate('!!(window.PILOT && window.PILOT.version)')
 
 
+# Modules loaded when first needed (B14, pilot-need.js): the page names each once in a pilot-lazy meta with its moment
+# ('below <m>' / 'above <m>' metres above the ground, 'after <ms>' from PILOT.ready). Their contract: none is loaded with
+# the page; each loads when its moment comes, and then registers like any other module. test_pilot_static.py keeps the
+# static half (named once in a meta, never tagged); the tests here keep the moments, read from the page's own list.
+LAZY_MS = 15000   # the most a lazy module may take to register once its moment came (fetch and run, local server)
+FRAMES = 60       # frames drawn at a pose before "its moment has not come" is read (pilot-need.js checks once a frame)
+
+
+def _lazy(pg):
+    """{name: when} for every module the page loads when first needed, from PILOT.need.list() (the pilot-lazy metas)."""
+    return {m['name']: m['when'] for m in pg.evaluate('window.PILOT && PILOT.need && PILOT.need.list ? PILOT.need.list() : []')}
+
+
+def _fire(pg, when):
+    """Bring a lazy module's moment the way a person does: fly below or above its height (instantly), or let time pass."""
+    d, v = when.split()[0], float(when.split()[1])
+    if d == 'below':
+        pg.evaluate(f'PILOT.flyTo({ORIGIN[0]}, {ORIGIN[1]}, {{instant: true, alt: {min(300.0, v / 2)}, dist: 0}})')
+    elif d == 'above':
+        pg.evaluate(f'PILOT.flyTo({ORIGIN[0]}, {ORIGIN[1]}, {{instant: true, alt: {v + 6000}, dist: 0}})')
+
+
+def _registers(pg, name, ms):
+    """True once PILOT.modules() names it, within ms (a condition, checked every frame)."""
+    try:
+        pg.wait_for_function(f'PILOT.modules().some(m => m.name === {name!r})', polling='raf', timeout=ms)
+        return True
+    except Exception:
+        return False
+
+
+def _registered(pg):
+    return pg.evaluate('PILOT.modules().map(m => m.name)')
+
+
+def _open_at(browser, url, at):
+    """The page at 390x844 with touch, opened hovering at a pose (#at=lat,lon,height,heading; reduced motion, so no
+    arrival swoop), read within a frame of PILOT.ready; it then counts its own frames in window.__frames."""
+    ctx = browser.new_context(viewport={'width': 390, 'height': 844}, has_touch=True, is_mobile=True, reduced_motion='reduce')
+    pg = ctx.new_page(); errs, reqs = [], []
+    pg.on('console', lambda m: errs.append(m.text) if m.type == 'error' else None)
+    pg.on('pageerror', lambda e: errs.append(str(e)))
+    pg.on('request', lambda r: reqs.append(r.url))
+    pg.goto(url + '?offline=1#at=' + at, wait_until='commit')
+    pg.wait_for_function('window.PILOT && PILOT.debug && PILOT.debug().ready', polling='raf', timeout=20000)
+    pg.evaluate('window.__t0 = performance.now(); window.__frames = 0; PILOT.onFrame(() => { window.__frames++; }); 1')
+    return ctx, pg, errs, reqs
+
+
 @pytest.mark.parametrize('w,h', [(390, 844), (1366, 768)])
 def test_loads_clean_no_sideways_scroll_and_taps(served, browser, w, h):
     ctx, pg, errs, ext = _open(browser, served, w, h)
@@ -118,12 +167,61 @@ def test_contract_surface_and_modules_registered(served, browser):
     assert not missing, f'PILOT is missing contract members: {missing}'
     assert pg.evaluate('typeof PILOT.data.fetchJSON') == 'function'
     assert pg.evaluate('PILOT.offline') is True
-    got = pg.evaluate('PILOT.modules().map(m => m.name)')
+    lazy = _lazy(pg)
+    assert set(lazy) <= set(MOD_NAMES), f'a pilot-lazy meta names a module that is not shipped: {sorted(set(lazy) - set(MOD_NAMES))}'
+    got = _registered(pg)
+    first = sorted(set(MOD_NAMES) - set(lazy))
+    assert not [n for n in first if n not in got], f'first-load modules not registered with the page: {[n for n in first if n not in got]}'
+    assert set(got) <= set(MOD_NAMES), f'registered modules that are not shipped: {sorted(set(got) - set(MOD_NAMES))}'
+    for name, when in sorted(lazy.items()):   # each module loaded when first needed registers once its moment comes (B14)
+        _fire(pg, when)
+        wait = LAZY_MS + (int(float(when.split()[1])) if when.startswith('after') else 0)
+        assert _registers(pg, name, wait), f'{name} ({when}) did not register within {wait} ms of its moment: {pg.evaluate("PILOT.need.list()")}'
+    got = _registered(pg)
     assert sorted(got) == MOD_NAMES, f'registered {got}, shipped {MOD_NAMES}'
     d = pg.evaluate('PILOT.debug()')
     assert {'fps', 'layers', 'origin', 'fast', 'mode'} <= set(d)
     assert not errs, errs
     ctx.close()
+
+
+def test_lazy_modules_wait_for_their_moment(served, browser):
+    """B14's contract for modules loaded when first needed, in place of "every module at page load": opened where its
+    moment has not come, a lazy module is neither fetched nor registered, even after FRAMES frames there; it registers
+    once the moment comes. 'below <m>': opened hovering above every such height, then flown below; 'above <m>': opened
+    below every such height, then flown above; 'after <ms>': read within a frame of PILOT.ready, and registered no
+    sooner than its time (1 s of slack for reading ready late) and within LAZY_MS after it."""
+    lo = f'{ORIGIN[0]:.5f},{ORIGIN[1]:.5f},300,0'
+    ctx, pg, errs, _ = _open_at(browser, served, lo)
+    if not _has_pilot(pg):
+        ctx.close(); pytest.skip('core pilot.js does not expose window.PILOT yet (W01)')
+    lazy = _lazy(pg); ctx.close()
+    if not lazy:
+        pytest.skip('no module in this tree is loaded when first needed (no pilot-lazy meta)')
+    kinds = sorted({w.split()[0] for w in lazy.values()})
+    assert set(kinds) <= {'below', 'above', 'after'}, f'a moment this test does not know: {lazy}'
+    for kind in kinds:
+        group = {n: w for n, w in lazy.items() if w.split()[0] == kind}
+        m = [float(w.split()[1]) for w in group.values()]
+        h = max(m) + 15000 if kind == 'below' else (max(40.0, min(300.0, min(m) / 2)) if kind == 'above' else 300.0)
+        ctx, pg, errs, reqs = _open_at(browser, served, f'{ORIGIN[0]:.5f},{ORIGIN[1]:.5f},{h:.0f},0')
+        early = [n for n in group if n in _registered(pg)]
+        if kind != 'after':   # hold the pose for FRAMES frames: pilot-need.js looks for the moment once a frame
+            pg.wait_for_function(f'window.__frames >= {FRAMES}', polling='raf', timeout=30000)
+            agl = pg.evaluate('PILOT.camLL().agl')
+            assert (agl > max(m)) if kind == 'below' else (agl < min(m)), f'{kind}: the camera stood at {agl} m, not on the far side of {m}'
+            early += [n for n in group if n in _registered(pg) and n not in early]
+        fetched = [n for n in group if any(f'/pilot-{n}.js' in u for u in reqs)]
+        assert not early and not fetched, f'{kind}: loaded before its moment, opened at {h:.0f} m: registered {early}, fetched {fetched}; {pg.evaluate("PILOT.need.list()")}'
+        for name, when in sorted(group.items()):
+            _fire(pg, when)
+            wait = LAZY_MS + (int(float(when.split()[1])) if kind == 'after' else 0)
+            assert _registers(pg, name, wait), f'{name} ({when}) did not register within {wait} ms of its moment: {pg.evaluate("PILOT.need.list()")}'
+            if kind == 'after':
+                took = pg.evaluate('performance.now() - window.__t0')
+                assert took >= float(when.split()[1]) - 1000, f'{name} ({when}) registered {took:.0f} ms after PILOT.ready, before its moment'
+        assert not errs, errs
+        ctx.close()
 
 
 def test_flyto_instant_and_reduced_motion(served, browser):
@@ -160,6 +258,11 @@ def test_module_smoke(served, browser, name):
     ctx, pg, errs, ext = _open(browser, served, 390, 844)
     if not _has_pilot(pg):
         ctx.close(); pytest.skip('core pilot.js does not expose window.PILOT yet (W01)')
+    lazy = _lazy(pg)
+    if name in lazy:   # loaded when first needed (B14): its moment comes first, then it must register
+        _fire(pg, lazy[name])
+        wait = LAZY_MS + (int(float(lazy[name].split()[1])) if lazy[name].startswith('after') else 0)
+        assert _registers(pg, name, wait), f'{name} ({lazy[name]}) did not register within {wait} ms of its moment: {pg.evaluate("PILOT.need.list()")}'
     assert name in pg.evaluate('PILOT.modules().map(m => m.name)')
     pg.evaluate('PILOT.flyTo(53.4808, -2.2426, {instant: true})')
     pg.wait_for_timeout(500)
