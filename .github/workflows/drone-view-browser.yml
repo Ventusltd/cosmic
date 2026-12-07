@@ -29,6 +29,14 @@
 # imagery tiles counted (HTTP status, image type, by zoom), the credit line must name Esri and never say "Imagery
 # offline", the picture must not be black, no page errors; the live build.json says which version was checked.
 #
+# Sheet: the satellite column of the picture sheet, at the same fixed poses as ART-1's and TF8's benches (Thorpe Marsh,
+# Abham, Cleve Hill, the 275 kV line west of Thorpe Marsh; the dark view 233 m at tilt 12, 500 m and 2.5 km at tilt 35;
+# ART-1's camera, PILOT.flyTo instant, and its grid switches), with real Esri imagery, which the build machine's benches
+# refuse. Targets are label=spec: a page URL, gen:<generation id> (or gen:preview, gen:newest from
+# pilot-generations.json), or ref:<git ref of this repository> (built here with that tree's own inject.py). A push or
+# pull request pictures its own commit and the live page; Run workflow (what = sheet or both) takes sheet_targets.
+# Cells (PNG), one contact sheet per target and engine, and per-cell tile counts (log lines IG5-SHEET) are uploaded.
+#
 # Actions are pinned by commit (the GridAtlas way: a mutable tag could run code inside a check everyone trusts).
 #
 # The way back: delete this file (git rm .github/workflows/drone-view-browser.yml). Nothing else depends on it.
@@ -71,9 +79,9 @@ on:
   workflow_dispatch:
     inputs:
       what:
-        description: 'drone (Drone View and engine suites), walk (Grid Explorer walk previews) or both'
+        description: 'both (everything), drone (Drone View and engine suites), walk (walk previews and the live imagery check), sheet (satellite picture sheet)'
         type: choice
-        options: [both, drone, walk]
+        options: [both, drone, walk, sheet]
         default: both
       walk_build:
         description: 'Grid Explorer build for the walk journey: latest, or a dated build such as 202612062324'
@@ -81,6 +89,15 @@ on:
       live_url:
         description: 'Drone View page for the live imagery check (runs with walk)'
         default: 'https://code.globalgrid2050.com/explore-code/pilot/'
+      sheet_targets:
+        description: 'Picture sheet targets, label=spec separated by spaces; spec = URL | gen:<id> | gen:preview | gen:newest | ref:<branch, tag or sha>'
+        default: 'live=https://code.globalgrid2050.com/explore-code/pilot/ preview=gen:preview'
+      sheet_poses:
+        description: 'Poses, height:tilt separated by commas (ART-1 and TF8: the dark view 233:12, then 500:35 and 2500:35)'
+        default: '233:12,500:35,2500:35'
+      sheet_sites:
+        description: 'Sites: thorpe, abham, clevehill, l275'
+        default: 'thorpe,abham,clevehill,l275'
       shards:
         description: 'Parallel jobs per engine'
         default: '6'
@@ -109,6 +126,7 @@ jobs:
     outputs:
       shards: ${{ steps.plan.outputs.shards }}
       walk: ${{ steps.plan.outputs.walk }}
+      sheet: ${{ steps.plan.outputs.sheet }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -128,6 +146,8 @@ jobs:
             python dv.py walk    SITE_ROOT BUILD OUT LEG  (Grid Explorer walk mode at 390x844: load, ground, Walk, thumbstick, keys,
                                                        stop, leave; BUILD 'latest' follows energy-transition-simulator/latest)
             python dv.py live    URL OUT LEG          (public Drone View: Esri tiles counted, credit names Esri, never 'Imagery offline')
+            python dv.py sheet   TARGETS OUT LEG [POSES [SITES]]  (satellite column of the picture sheet at ART-1/TF8's poses;
+                                                       TARGETS 'label=spec ...', spec = https://... | gen:<id>|preview|newest | ref:<git ref>)
             pytest -p dv ...                          (plugin: DV_ENGINE=webkit puts WebKit behind p.chromium; DV_MOBILE=1 keeps
                                                        the phone-sized cases, 390x844 with touch for contexts that name no size,
                                                        and leaves out cases parametrised wider than 900 px; a screenshot of every
@@ -137,6 +157,7 @@ jobs:
           it is never folded into "passed". The fixed waits (wait_for_timeout, time.sleep) in each suite are counted and shown
           beside it, because those are where timing-dependent failures live.
           """
+          import io
           import json
           import os
           import re
@@ -552,6 +573,212 @@ jobs:
               return 1 if bad else 0
 
 
+          # ---------------------------------------------------------------- satellite column of the picture sheet (ART-1 / TF8 poses)
+          # The same fixed poses as ART-1's bench (art1_bench.py PLACES, its camera and grid switches) and TF8's sheet (vr_sheet.py:
+          # Cleve Hill, the dark view 233 m at tilt 12, 500 m and 2.5 km at tilt 35), but with real imagery: on GitHub's runner
+          # the Esri tiles load, where the build machine's benches refuse them and draw the stylised grid.
+          SHEET_SITES = {   # name: (lat, lon, heading, words); thorpe, abham, l275 from ART-1, clevehill from TF8
+              'thorpe': (53.5755438, -1.0894264, 240, 'Thorpe Marsh 400/275 kV'),
+              'abham': (50.4716794, -3.7303549, 20, 'Abham 400/132 kV'),
+              'clevehill': (51.3397411, 0.9387812, 30, 'Cleve Hill Solar Park 400 kV'),
+              'l275': (53.5832693, -1.2828074, 212, '275 kV line W of Thorpe Marsh (GridAtlas 275 kV row 365)'),
+          }
+          SHEET_POSES = '233:12,500:35,2500:35'
+          GRID_ON = "try { localStorage.setItem('p-grid-on', JSON.stringify({'400': true, '275': true, '132': true, '66': true, subs: true})); } catch (e) {}"
+          DV_CAM = """(a) => { const sd = a.agl / Math.tan(a.tilt * Math.PI / 180);
+            return PILOT.flyTo(a.lat, a.lon, { alt: a.agl, dist: sd, hdg: a.hdg, instant: true, source: 'test', beacon: false }).then(() => true, () => false); }"""
+          DV_STATE = """(() => { const o = {}; try { o.mode = PILOT.mode ? PILOT.mode() : null; } catch (e) {}
+            try { o.lod = PILOT.debug().lod; } catch (e) {} try { o.cam = PILOT.camLL(); } catch (e) {}
+            try { if (PILOT.pylons && PILOT.pylons.stats) { const s = PILOT.pylons.stats().frame || {}; o.pylons = { towers: s.towers, lattice: s.lattice, spans: s.spans, why: s.why }; } } catch (e) {}
+            const c = document.getElementById('credit'); o.credit = c ? c.textContent : ''; return o; })()"""
+
+
+          def _black(png):
+              """ART-1's black-frame test: over 97 % of the box (20,150)-(370,650) (phone pixels) at grey level under 12."""
+              try:
+                  from PIL import Image
+                  im = Image.open(io.BytesIO(png)).convert('L').resize((390, 844)).crop((20, 150, 370, 650))
+                  px = list(im.getdata()); dark = sum(1 for v in px if v < 12) / len(px)
+                  return round(dark, 3)
+              except Exception:
+                  return None
+
+
+          def _build_ref(repo, ref, work):
+              """Drone View built from a git ref of cosmic with that tree's own inject.py (as vr_sheet.py build does)."""
+              tree = Path(work) / ('tree-' + re.sub(r'[^A-Za-z0-9_.-]+', '_', ref)); site = Path(str(tree) + '-site')
+              subprocess.run(['git', '-C', repo, 'fetch', '-q', '--depth', '1', 'origin', ref], check=True)
+              sha = subprocess.run(['git', '-C', repo, 'rev-parse', 'FETCH_HEAD'], check=True, capture_output=True, text=True).stdout.strip()
+              tree.mkdir(parents=True, exist_ok=True)
+              subprocess.run('git -C "%s" archive FETCH_HEAD | tar -x -C "%s"' % (repo, tree), shell=True, check=True)
+              code = ("import importlib.util, sys; from pathlib import Path; t = Path(sys.argv[1]); s = Path(sys.argv[2]); "
+                      "sp = importlib.util.spec_from_file_location('inj', t / 'tools/explore/theme/inject.py'); m = importlib.util.module_from_spec(sp); "
+                      "sp.loader.exec_module(m); v = m.copy_assets(s); m.sync_pilot(s, v)")
+              subprocess.run([sys.executable, '-c', code, str(tree), str(site)], check=True, env=dict(os.environ, PILOT_BUILD_SHA=sha))
+              (site / 'index.html').exists() or (site / 'index.html').write_text('<!doctype html><title>Explore Code</title>')
+              (site / 'favicon.ico').exists() or (site / 'favicon.ico').write_bytes(b'')
+              return site, sha
+
+
+          def _serve(d):
+              import functools, http.server, socketserver, threading
+              h = functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(d)); h.log_message = lambda *a, **k: None
+              srv = socketserver.ThreadingTCPServer(('127.0.0.1', 0), h); srv.daemon_threads = True
+              threading.Thread(target=srv.serve_forever, daemon=True).start()
+              return 'http://127.0.0.1:%d' % srv.server_address[1]
+
+
+          def _resolve(spec, repo, work, base):
+              """label=spec -> (page url, words). spec: https://... | gen:<id> | gen:preview | gen:newest | ref:<git ref>."""
+              import urllib.request
+              if spec.startswith('ref:'):
+                  site, sha = _build_ref(repo, spec[4:], work)
+                  return _serve(site) + '/pilot/index.html', 'cosmic %s (%s), built here with its own inject.py' % (spec[4:], sha[:7])
+              if spec.startswith('gen:'):
+                  g = spec[4:]
+                  if g in ('preview', 'newest'):
+                      j = json.loads(urllib.request.urlopen(base.rstrip('/') + '/pilot-generations.json?ig5=%d' % time.time(), timeout=30).read())
+                      g = j.get('preview') if g == 'preview' else (j.get('generations') or [{}])[-1].get('id')
+                      if not g:
+                          return None, 'no %s generation listed in pilot-generations.json' % spec[4:]
+                  return base.rstrip('/') + '/pilot-%s/index.html' % g, 'generation %s on the public site' % g
+              url = spec if not spec.endswith('/') else spec + 'index.html'
+              return url, 'public page'
+
+
+          def _contact(cells, out_png, title):
+              try:
+                  from PIL import Image, ImageDraw
+              except Exception:
+                  return False
+              sites = list(dict.fromkeys(c['site'] for c in cells)); poses = list(dict.fromkeys(c['pose'] for c in cells))
+              cw, ch, lw, th = 195, 422, 120, 34
+              sheet = Image.new('RGB', (lw + cw * len(poses), th + 18 + ch * len(sites)), (16, 18, 24)); d = ImageDraw.Draw(sheet)
+              d.text((6, 6), title[:150], fill=(230, 230, 230))
+              for j, ps in enumerate(poses):
+                  d.text((lw + j * cw + 6, th), ps, fill=(200, 220, 255))
+              for i, st in enumerate(sites):
+                  d.text((6, th + 18 + i * ch + 6), st, fill=(200, 220, 255))
+                  for j, ps in enumerate(poses):
+                      c = next((c for c in cells if c['site'] == st and c['pose'] == ps), None)
+                      x, y = lw + j * cw, th + 18 + i * ch
+                      if c and c.get('png') and Path(c['png']).is_file():
+                          sheet.paste(Image.open(c['png']).convert('RGB').resize((cw, ch)), (x, y))
+                          d.text((x + 4, y + ch - 14), 'tiles %s  %s' % (c.get('tiles', 0), c.get('verdict', '')), fill=(255, 255, 160))
+                      else:
+                          d.text((x + 6, y + 40), 'not taken', fill=(255, 120, 120))
+              sheet.save(out_png)
+              return True
+
+
+          def sheet(targets, out, leg, poses=SHEET_POSES, sites='thorpe,abham,clevehill,l275', repo='cosmic',
+                    base='https://code.globalgrid2050.com/explore-code'):
+              """The satellite column: every target x site x pose at 390x844 (2x, touch) in one engine, real imagery, tiles counted."""
+              from playwright.sync_api import sync_playwright
+              out = Path(out); work = out / 'build'; work.mkdir(parents=True, exist_ok=True)
+              poses = [tuple(int(v) for v in p.split(':')) for p in poses.split(',') if p]
+              sites = [x for x in sites.split(',') if x in SHEET_SITES]
+              items = [t.split('=', 1) if '=' in t else (re.sub(r'\W+', '_', t)[:20], t) for t in re.split(r'[\s,]+', targets.strip()) if t]
+              bad_total = 0
+              with sync_playwright() as p:
+                  b = (p.webkit if leg == 'webkit' else p.chromium).launch()
+                  for label, spec in items:
+                      cells, errs, notes = [], [], []
+                      t = {'ok': 0, 'failed': 0, 'http_error': 0}
+                      try:
+                          url, words = _resolve(spec, repo, str(work), base)
+                      except Exception as e:
+                          url, words = None, 'could not prepare %s: %s' % (spec, str(e)[:200])
+                      print('IG5-SHEET %s %s: %s -> %s' % (leg, label, words, url), flush=True)
+                      if not url:
+                          res = {'suite': 'sheet:' + label, 'leg': leg, 'status': 'error', 'target': spec, 'words': words,
+                                 'counts': {'tests': 1, 'failures': 1, 'errors': 0, 'skipped': 0}, 'failed': [words], 'flaky': [],
+                                 'fixed_waits': 0, 'left_out': []}
+                          (out / 'results').mkdir(parents=True, exist_ok=True)
+                          (out / 'results' / ('sheet-%s.json' % label)).write_text(json.dumps(res, indent=1)); bad_total += 1
+                          continue
+                      ctx = b.new_context(viewport={'width': 390, 'height': 844}, device_scale_factor=2, has_touch=True, is_mobile=True,
+                                          reduced_motion='reduce')
+                      ctx.add_init_script(GRID_ON)
+                      pg = ctx.new_page(); seen = {'n': 0, 'last': time.time()}
+
+                      def on_resp(r, t=t, seen=seen):
+                          if ESRI.match(r.url):
+                              seen['n'] += 1; seen['last'] = time.time()
+                              if 200 <= r.status < 300 and (r.headers.get('content-type') or '').startswith('image/'):
+                                  t['ok'] += 1
+                              else:
+                                  t['http_error'] += 1
+
+                      def on_fail(r, t=t):
+                          if ESRI.match(r.url):
+                              t['failed'] += 1
+                      pg.on('response', on_resp); pg.on('requestfailed', on_fail)
+                      pg.on('pageerror', lambda e, errs=errs: errs.append(str(e)[:200]))
+                      la0, lo0 = SHEET_SITES[sites[0]][:2]
+                      build = {}
+                      try:
+                          r = pg.request.get(url.rsplit('/', 1)[0] + '/build.json', headers={'Cache-Control': 'no-cache'})
+                          build = r.json() if r.ok else {}
+                      except Exception:
+                          pass
+                      try:
+                          pg.goto(url.split('#')[0] + '#at=%.5f,%.5f,3000' % (la0, lo0), wait_until='load', timeout=60000)
+                          pg.wait_for_function('window.PILOT && PILOT.flyTo && PILOT.debug && PILOT.debug().ready', timeout=60000)
+                          pg.evaluate("(() => { try { const g = PILOT.layer && PILOT.layer('grid'); if (g && g._api) return Promise.all(['400','275','132','66','subs'].map(k => g._api.load(k))).catch(() => 0); } catch (e) {} return 0; })()")
+                          pg.wait_for_timeout(1500)
+                      except Exception as e:
+                          notes.append('page did not start: %s' % str(e)[:200])
+                      d = out / 'sheet' / label; d.mkdir(parents=True, exist_ok=True)
+                      for site in sites:
+                          la, lo, hdg, _ = SHEET_SITES[site]
+                          for agl, tilt in poses:
+                              name = '%s_%d_%d' % (site, agl, tilt); c = {'site': site, 'pose': '%d m tilt %d' % (agl, tilt), 'name': name}
+                              if notes:
+                                  c.update(verdict='ERROR', error=notes[0]); cells.append(c); continue
+                              try:
+                                  n0, ok0, f0 = seen['n'], t['ok'], t['failed'] + t['http_error']
+                                  moved = pg.evaluate(DV_CAM, {'lat': la, 'lon': lo, 'agl': agl, 'tilt': tilt, 'hdg': hdg})
+                                  t0 = time.time()
+                                  while time.time() - t0 < 14:               # the imagery settles: no new tile for 1.5 s, at least 2.5 s
+                                      pg.wait_for_timeout(500)
+                                      if time.time() - t0 > 2.5 and time.time() - seen['last'] > 1.5:
+                                          break
+                                  pg.wait_for_timeout(400)
+                                  st = pg.evaluate(DV_STATE)
+                                  png = pg.screenshot(path=str(d / (name + '.png')))
+                                  dark = _black(png); tiles = t['ok'] - ok0; failed = t['failed'] + t['http_error'] - f0
+                                  cred = st.get('credit') or ''
+                                  verdict = ('BLACK' if dark is not None and dark > 0.97 else
+                                             'NO IMAGERY' if 'Imagery offline' in cred else 'ok')
+                                  c.update(png=str(d / (name + '.png')), tiles=tiles, tiles_failed=failed, dark_share=dark, moved=moved,
+                                           credit=cred[:200], state=st, seconds=round(time.time() - t0, 1), verdict=verdict)
+                              except Exception as e:
+                                  c.update(verdict='ERROR', error=str(e)[:200])
+                              cells.append(c)
+                              print('IG5-SHEET %s %s %-9s %-15s tiles=%-3s failed=%-2s dark=%-5s %s | %s' % (
+                                  leg, label, site, c['pose'], c.get('tiles', '-'), c.get('tiles_failed', '-'), c.get('dark_share', '-'),
+                                  c['verdict'], (c.get('credit') or c.get('error') or '')[:110]), flush=True)
+                      ctx.close()
+                      title = 'IG5 satellite column, %s: %s, %s, 390x844 2x touch; ART-1/TF8 poses; real Esri imagery' % (label, words, leg)
+                      _contact(cells, out / 'sheet' / ('sheet-%s-%s.png' % (label, leg)), title)
+                      bad = [c for c in cells if c['verdict'] != 'ok']
+                      res = {'suite': 'sheet:' + label, 'leg': leg, 'status': 'failed' if bad or errs else 'passed', 'target': spec,
+                             'url': url, 'words': words, 'build': {k: build.get(k) for k in ('sha', 'built_utc', 'release') if k in build},
+                             'cells': [{k: v for k, v in c.items() if k != 'png'} for c in cells], 'page_errors': errs[:10], 'tiles': t,
+                             'counts': {'tests': len(cells), 'failures': len(bad) + (1 if errs else 0), 'errors': 0, 'skipped': 0},
+                             'failed': ['%s %s: %s' % (c['site'], c['pose'], c['verdict']) for c in bad] + (['page errors'] if errs else []),
+                             'flaky': [], 'fixed_waits': 0, 'left_out': []}
+                      (out / 'results').mkdir(parents=True, exist_ok=True)
+                      (out / 'results' / ('sheet-%s.json' % label)).write_text(json.dumps(res, indent=1))
+                      print('IG5-DV %s sheet:%s %s cells=%d ok=%d esri_tiles=%d failed=%d page_errors=%d sha=%s' % (
+                          leg, label, res['status'].upper(), len(cells), len(cells) - len(bad), t['ok'], t['failed'] + t['http_error'],
+                          len(errs), build.get('sha')), flush=True)
+                      bad_total += 1 if bad or errs else 0
+                  b.close()
+              return 1 if bad_total else 0
+
+
           # ---------------------------------------------------------------- pytest plugin (loaded with -p dv)
           _launched = []
           _CHROMIUM_ONLY = ('executable_path', 'channel', 'args', 'ignore_default_args', 'chromium_sandbox')
@@ -682,6 +909,8 @@ jobs:
                   sys.exit(walk(args[0], args[1], args[2], args[3]))
               elif cmd == 'live':
                   sys.exit(live(args[0], args[1], args[2]))
+              elif cmd == 'sheet':
+                  sys.exit(sheet(args[0], args[1], args[2], *(args[3:])))
               elif cmd == 'summary':
                   sys.stdout.write(summary(args[0]))
               else:
@@ -699,10 +928,13 @@ jobs:
             echo "test_pilot_pylons.py runs in explore-code.yml's blocking pilot-mobile gate: not run twice here"
           fi
           S='[]'
-          if [ "$WHAT" != walk ]; then S=$(python "$RUNNER_TEMP/dv/dv.py" plan tools/explore/theme "$SHARDS"); fi
+          case "$WHAT" in both|drone) S=$(python "$RUNNER_TEMP/dv/dv.py" plan tools/explore/theme "$SHARDS");; esac
           echo "$S" | python -m json.tool
-          echo "shards=$S" >> "$GITHUB_OUTPUT"
-          if [ "$WHAT" != drone ]; then echo "walk=true" >> "$GITHUB_OUTPUT"; else echo "walk=false" >> "$GITHUB_OUTPUT"; fi
+          {
+            echo "shards=$S"
+            case "$WHAT" in both|walk) echo "walk=true";; *) echo "walk=false";; esac
+            case "$WHAT" in both|sheet) echo "sheet=true";; *) echo "sheet=false";; esac
+          } >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: dv-tool
@@ -879,8 +1111,54 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+  sheet:
+    needs: plan
+    if: needs.plan.outputs.sheet == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        leg:
+          - { name: chromium-mobile, browser: chromium }
+          - { name: webkit, browser: webkit }
+    name: sheet ${{ matrix.leg.name }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: '3.12'
+      - name: Playwright browsers cache
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: ~/.cache/ms-playwright
+          key: pw-${{ runner.os }}-${{ env.PW_VERSION }}-${{ matrix.leg.browser }}
+      - run: pip install pillow playwright==${{ env.PW_VERSION }} && python -m playwright install --with-deps ${{ matrix.leg.browser }}
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: dv-tool
+          path: ${{ runner.temp }}/dv
+      - name: Satellite column at ART-1 and TF8's poses
+        env:
+          TARGETS: ${{ inputs.sheet_targets || format('this=ref:{0} live=https://code.globalgrid2050.com/explore-code/pilot/', github.sha) }}
+          POSES: ${{ inputs.sheet_poses || '233:12,500:35,2500:35' }}
+          SITES: ${{ inputs.sheet_sites || 'thorpe,abham,clevehill,l275' }}
+          LEG: ${{ matrix.leg.name }}
+        run: python "$RUNNER_TEMP/dv/dv.py" sheet "$TARGETS" dv-out "$LEG" "$POSES" "$SITES" .
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: dv-sheet-${{ matrix.leg.name }}
+          path: |
+            dv-out/sheet
+            dv-out/results
+          if-no-files-found: ignore
+          retention-days: 30
+
   summary:
-    needs: [plan, browser, walk, live]
+    needs: [plan, browser, walk, live, sheet]
     if: always() && needs.plan.result == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
