@@ -7,6 +7,7 @@
    phone fetches the same versioned file the offline pack keeps.) Moments:
        below <m>   the first frame with the camera less than <m> metres above the ground
        above <m>   the first frame with the camera more than <m> metres above the ground
+       after <ms>  the first frame <ms> milliseconds after PILOT.ready (code no first picture needs)
    A module that is already on the page (a plain script tag, as A2's harness and older pages have it) is never fetched
    twice: need() finds its tag and answers at once.
 
@@ -30,7 +31,9 @@
   P.module('need', { version: '1', owner: 'B14' });
 
   var TRIES = 3, RETRY_MS = 5000, STICKY = ['arrive'];
-  var mods = {}, order = [], last = {}, watching = null;
+  var mods = {}, order = [], last = {}, watching = null, readyAt = -1;
+  function clock() { return W.performance ? W.performance.now() : Date.now(); }
+  if (P.ready) P.ready(function () { readyAt = clock(); });
 
   // the last payload of each sticky event, from the start (this module loads before any flight)
   STICKY.forEach(function (n) { P.on(n, function (d) { last[n] = { d: d }; }); });
@@ -53,7 +56,7 @@
     var c = String(meta.getAttribute('content') || '').trim().split(/\s+/), js = c[0] || '';
     var m = /^pilot-([a-z0-9]+)\.js$/.exec(js); if (!m) return null;
     var when = null;
-    if ((c[1] === 'below' || c[1] === 'above') && isFinite(+c[2]) && +c[2] > 0) when = { dir: c[1], m: +c[2] };
+    if ((c[1] === 'below' || c[1] === 'above' || c[1] === 'after') && isFinite(+c[2]) && +c[2] > 0) when = { dir: c[1], m: +c[2] };
     return { name: m[1], file: js, js: meta.getAttribute('data-js') || js, css: meta.getAttribute('data-css') || '', when: when,
              sri: meta.getAttribute('data-integrity') || '', csri: meta.getAttribute('data-css-integrity') || '',   // GV1's seal: checked by the browser
              state: onPage(js) ? 'present' : 'waiting', tries: 0, next: 0, el: null, p: null };
@@ -104,13 +107,14 @@
   function due(e, agl, now) {
     if (!e.when || e.p || e.state === 'present' || e.state === 'loaded') return false;
     if (e.state === 'failed' && (e.tries >= TRIES || now < e.next)) return false;
+    if (e.when.dir === 'after') return readyAt >= 0 && now - readyAt >= e.when.m;
     return e.when.dir === 'below' ? agl < e.when.m : agl > e.when.m;
   }
   function tick() {
     var c = P.camLL ? P.camLL() : null, agl = c && isFinite(c.agl) ? c.agl : NaN, now = W.performance ? W.performance.now() : Date.now(), left = 0;
     order.forEach(function (n) {
       var e = mods[n];
-      if (isFinite(agl) && due(e, agl, now)) load(e);
+      if ((isFinite(agl) || (e.when && e.when.dir === 'after')) && due(e, agl, now)) load(e);
       if (e.when && e.state !== 'present' && e.state !== 'loaded' && !(e.state === 'failed' && e.tries >= TRIES)) left++;
     });
     if (!left && watching) { watching(); watching = null; }

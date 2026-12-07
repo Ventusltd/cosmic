@@ -105,7 +105,7 @@
 
   function catOf(name) {
     if (name === 'subfind' || name === 'ukpn' || name === 'vicinity') return 'subs';
-    if (name === 'goto' || name === 'nav') return 'go';
+    if (name === 'goto' || name === 'nav' || name === 'walkhere') return 'go';   // Walk here (GE1): Grid Explorer's walk at this place
     if (name === 'credits' || name === 'ticker' || name === 'keys') return 'more';
     if (name === MENU) return cat;
     var lay = LAYER_ROWS.some(function (r) { return r[0] === name; });
