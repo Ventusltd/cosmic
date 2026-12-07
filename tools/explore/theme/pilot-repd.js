@@ -146,7 +146,9 @@
     drawn = [];
     if (state !== 'ready' || !v.bbox) return;
     var b = v.bbox, cand = inBox(b.s, b.w, b.n, b.e), minMW = lodMinMW(v.lod || 0), list = [];
-    for (var k = 0; k < cand.length; k++) { var i = cand[k]; if (!passes(i)) continue; if (minMW && !(MW[i] >= minMW)) continue; list.push(i); }
+    // from height only sites of a minimum STATED size are drawn; a capacity not stated is unknown, not small, so it stays
+    // drawn (R3's rule in train 5; owner: unknown is never zero, and never hidden as small) (TF20 on train 4c)
+    for (var k = 0; k < cand.length; k++) { var i = cand[k]; if (!passes(i)) continue; if (minMW && MW[i] === MW[i] && !(MW[i] >= minMW)) continue; list.push(i); }
     if (list.length > CAP) { list.sort(function (a, c) { return byMWDesc(MW[a], MW[c]); }); list.length = CAP; }   // largest first; not stated last
     g.save();
     g.lineWidth = 1.5;
