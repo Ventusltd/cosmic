@@ -420,7 +420,12 @@
     fastB.setAttribute('data-label', l ? 'F' + l : 'FAST');
     fastB.setAttribute('aria-pressed', on ? 'true' : 'false');
     fastB.setAttribute('data-level', String(l));
-    fastB.setAttribute('aria-label', !holdFast ? (l ? 'Fast mode on, level ' + l + ' of 3. Tap for off' : 'Fast mode off. Tap for on')
+    var manual = P.law && P.law.manualKmh && P.law.manualKmh() !== null;
+    backB.setAttribute('data-hover', manual ? 'true' : 'false');
+    backB.setAttribute('aria-label', manual ? 'HOVER: stop and return to 1000 km/h local flight' : 'Brake: hold to slow down to a hover');
+    backB.title = manual ? 'Hover here and return to normal speed' : 'Hold to brake to a hover';
+    fastB.title = manual ? 'Select FAST: 20000 km/h; select again for 1000 km/h' : 'Hold while you fly to go faster';
+    fastB.setAttribute('aria-label', manual ? fastB.title : !holdFast ? (l ? 'Fast mode on, level ' + l + ' of 3. Tap for off' : 'Fast mode off. Tap for on')
       : 'Fast: hold while you fly to go faster, let go for normal speed');
   }
   P.on('fast', function (d) {
@@ -430,15 +435,17 @@
   P.on('boost', function (d) {
     boostOn = !!(d && d.on);
     if (boostOn) { boostFlew = axes.thr > 0 || cam.speed > 0.5; used(); }
-    else if (!boostFlew && !busy() && P.note) P.note(FAST_HELP, 4500);
+    else if (!(P.law && P.law.manualKmh && P.law.manualKmh() !== null) && !boostFlew && !busy() && P.note) P.note(FAST_HELP, 4500);
     syncFast();
   });
   bl.addEventListener('click', function (e) {   // capture: runs before any click handler on the button itself
     if (e.target !== fastB && !fastB.contains(e.target)) return;
     e.stopPropagation(); e.preventDefault();
-    if (!holdFast && P.setFast) P.setFast(P.fast() > 0 ? 0 : 1);
+    if (P.toggleTravelFast && P.law && P.law.manualKmh() !== null) P.toggleTravelFast();
+    else if (!holdFast && P.setFast) P.setFast(P.fast() > 0 ? 0 : 1);
     used();
   }, true);
+  P.on('airspeed:change', function () { syncFast(); });
   syncFast();
 
   // ---- pointer handling (each part has its own pointer); floating origin: the touch-down point is the centre
@@ -482,12 +489,17 @@
   });
   [fwdB, backB].forEach(function (b) {
     var dir = +b.getAttribute('data-dir');
-    grab(b, function () { btnThr = dir; mix(); },
+    grab(b, function () {
+      if (dir < 0 && P.hoverHere && P.law && P.law.manualKmh() !== null) { settleCancel('hover'); P.hoverHere(); return; }
+      btnThr = dir; mix();
+    },
       function () { btnThr = 0; mix(); });
     // keyboard: Enter held = hold (W / S remain the keyboard way; Space stays the core's climb key)
     b.addEventListener('keydown', function (e) {
       if (e.key !== 'Enter' || e.repeat) return;
-      e.preventDefault(); take(); used(); btnThr = dir; b.classList.add('p-stick-drag'); mix();
+      e.preventDefault(); take(); used();
+      if (dir < 0 && P.hoverHere && P.law && P.law.manualKmh() !== null) { settleCancel('hover'); P.hoverHere(); return; }
+      btnThr = dir; b.classList.add('p-stick-drag'); mix();
     });
     b.addEventListener('keyup', function (e) { if (e.key === 'Enter') { btnThr = 0; b.classList.remove('p-stick-drag'); mix(); } });
     b.addEventListener('blur', function () { if (btnThr === dir) { btnThr = 0; b.classList.remove('p-stick-drag'); mix(); } });

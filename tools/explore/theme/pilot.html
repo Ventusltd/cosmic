@@ -22,12 +22,12 @@
     <details id="p-speedometer" aria-label="Airspeed selector">
       <summary>SPD · Airspeed controls</summary>
       <div class="p-speed-read"><span>AIRSPEED</span><strong id="p-speed-actual">0 km/h</strong></div>
-      <meter id="p-speed-meter" min="0" max="1000" value="0" aria-label="Current speed, kilometres per hour"></meter>
+      <meter id="p-speed-meter" min="0" max="20000" value="0" aria-label="Current speed, kilometres per hour"></meter>
       <div class="p-speed-read"><label for="p-speed-range">Full-stick speed</label><output id="p-speed-selected" for="p-speed-range">1000 km/h</output></div>
-      <input id="p-speed-range" type="range" min="5" max="1000" step="5" value="1000" aria-label="Manual full-stick speed in kilometres per hour">
-      <div class="p-speed-read"><span>5</span><span>1000 km/h</span></div>
-      <div class="p-speed-buttons"><button type="button" class="pbtn" id="p-speed-auto" aria-pressed="true">AUTO</button><button type="button" class="pbtn" id="p-speed-set" aria-pressed="false">MANUAL</button></div>
-      <p id="p-speed-mode">AUTO · height-based</p>
+      <input id="p-speed-range" type="range" min="1000" max="20000" step="5" value="1000" aria-label="Manual full-stick speed in kilometres per hour">
+      <div class="p-speed-read"><span>1000</span><span>20000 km/h</span></div>
+      <div class="p-speed-buttons"><button type="button" class="pbtn" id="p-speed-auto" aria-pressed="false">AUTO</button><button type="button" class="pbtn" id="p-speed-set" aria-pressed="true">MANUAL</button></div>
+      <p id="p-speed-mode">MANUAL · 1000 km/h</p>
     </details>
     <dl class="read">
       <div><dt>NEAREST</dt><dd id="h-near">—</dd></div>

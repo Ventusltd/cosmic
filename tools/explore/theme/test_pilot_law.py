@@ -91,7 +91,7 @@ def _open(browser, url, height, w=390, h=844, reduced=False):
     pg.route('**/*', lambda r: r.continue_() if r.request.url.startswith('http://127.0.0.1') else r.abort())
     pg.goto(url + '?offline=1', wait_until='load')
     pg.wait_for_function('window.PILOT && PILOT.debug && PILOT.debug().ready && PILOT.stick && PILOT.law', timeout=15000)
-    pg.evaluate(f"PILOT.stop(); void PILOT.flyTo({LONDON[0]}, {LONDON[1]}, {{ alt: {height}, instant: true, beacon: false }})")
+    pg.evaluate(f"PILOT.setManualSpeedKmh(null); PILOT.stop(); void PILOT.flyTo({LONDON[0]}, {LONDON[1]}, {{ alt: {height}, instant: true, beacon: false }})")
     pg.wait_for_timeout(300)
     assert abs(pg.evaluate('PILOT.camLL().agl') - height) < 0.5 and pg.evaluate('PILOT.cam.speed') == 0
     pg.evaluate(REC_JS)
