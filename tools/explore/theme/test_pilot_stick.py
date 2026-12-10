@@ -972,6 +972,7 @@ def test_manual_airspeed_selector_and_release(scratch, browser):
     try:
         pg.locator('#b-hudx').click()
         assert pg.locator('#p-speedometer').is_visible()
+        pg.locator('#p-speedometer summary').click()
         assert pg.locator('#p-speed-range').get_attribute('max') == '1000'
         pg.locator('#p-speed-set').click()
         assert pg.evaluate('PILOT.law.manualKmh()') == 1000

@@ -19,7 +19,8 @@
   </div>
   <p id="hud-alert" role="status" hidden></p>
   <div id="hud-x" role="region" aria-label="Flight details" hidden>
-    <section id="p-speedometer" aria-label="Airspeed selector">
+    <details id="p-speedometer" aria-label="Airspeed selector">
+      <summary>SPD · Airspeed controls</summary>
       <div class="p-speed-read"><span>AIRSPEED</span><strong id="p-speed-actual">0 km/h</strong></div>
       <meter id="p-speed-meter" min="0" max="1000" value="0" aria-label="Current speed, kilometres per hour"></meter>
       <div class="p-speed-read"><label for="p-speed-range">Full-stick speed</label><output id="p-speed-selected" for="p-speed-range">1000 km/h</output></div>
@@ -27,7 +28,7 @@
       <div class="p-speed-read"><span>5</span><span>1000 km/h</span></div>
       <div class="p-speed-buttons"><button type="button" class="pbtn" id="p-speed-auto" aria-pressed="true">AUTO</button><button type="button" class="pbtn" id="p-speed-set" aria-pressed="false">MANUAL</button></div>
       <p id="p-speed-mode">AUTO · height-based</p>
-    </section>
+    </details>
     <dl class="read">
       <div><dt>NEAREST</dt><dd id="h-near">—</dd></div>
       <div><dt>GROUND</dt><dd id="h-gnd">unknown (terrain not loaded)</dd></div>
