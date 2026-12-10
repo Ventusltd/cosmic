@@ -580,7 +580,7 @@
   // only raises what PILOT.setSpeed may ask for; it no longer starts a cruise of its own.
   var fb = D.createElement('button'), boost = false;
   fb.type = 'button'; fb.id = 'p-fast'; fb.className = 'pbtn'; fb.textContent = 'FAST'; fb.setAttribute('aria-pressed', 'false');
-  fb.setAttribute('aria-label', 'FAST: select 2000 km/h; select again for 1000 km/h');
+  fb.setAttribute('aria-label', 'FAST: select 20000 km/h; select again for 1000 km/h');
   D.body.appendChild(fb);
   function setFast(l) {
     l = clamp(Math.round(+l || 0), 0, 3); fast = l;
@@ -600,7 +600,8 @@
   ['pointerup', 'pointercancel', 'lostpointercapture', 'blur'].forEach(function (n) { fb.addEventListener(n, function () { if (LAW.manualKmh() === null) setBoost(false); }); });
   fb.addEventListener('keydown', function (e) { if (LAW.manualKmh() === null && e.key === 'Enter' && !e.repeat) setBoost(true); });
   fb.addEventListener('keyup', function (e) { if (LAW.manualKmh() === null && e.key === 'Enter') setBoost(false); });
-  fb.addEventListener('click', function (e) { e.preventDefault(); if (LAW.manualKmh() !== null) PILOT.setManualSpeedKmh(boost ? 1000 : 2000); }); // manual FAST latches; AUTO stays hold-to-boost
+  PILOT.toggleTravelFast = function () { return PILOT.setManualSpeedKmh(boost ? 1000 : 20000); };
+  fb.addEventListener('click', function (e) { e.preventDefault(); if (LAW.manualKmh() !== null) PILOT.toggleTravelFast(); }); // manual FAST latches; AUTO stays hold-to-boost
   fb.addEventListener('contextmenu', function (e) { e.preventDefault(); });   // a long press on a phone opens no menu
   W.addEventListener('blur', function () { if (LAW.manualKmh() === null) setBoost(false); });
   PILOT.setFast = setFast;
@@ -631,7 +632,7 @@
     var actualKmh = Math.round(cam.speed * 3.6);
     $('h-spd').textContent = actualKmh + ' km/h';
     $('p-speed-actual').textContent = actualKmh + ' km/h';
-    $('p-speed-meter').value = Math.min(2000, actualKmh);
+    $('p-speed-meter').value = Math.min(20000, actualKmh);
     $('h-spd').setAttribute('data-fast', fast ? String(fast) : '');   // FAST shows as colour here; the level is on #p-fast
     $('h-pos').textContent = c.lat.toFixed(5) + ', ' + c.lon.toFixed(5);
     $('h-near').textContent = n ? n.n + ' · ' + fmtD(n.d) : '—';
@@ -1351,12 +1352,12 @@
     var L = { WINDOW_M: 10000, K: 0.25, V_MIN: 10, V_MAX: 250, K_FAR: 0.05, BOOST: 2, FLOOR_V: 160, FLOOR_K: 0.38, H_MIN: 15,
               CURVE: 1.5, TURN_LOCK: 0.25, TAU_UP: 0.4, TAU_DOWN: 0.25, STOP_S: 0.8, REDUCED_K: 0.6 };
     // Optional pilot-selected manual airspeed, in km/h. Auto preserves the original survey law.
-    var manual = 1000; // 1000 km/h default, selectable to 2000
+    var manual = 1000; // normal full-stick speed; FAST unlocks long-distance 20000 km/h
     L.manualKmh = function () { return manual; };
     L.setManualKmh = function (v) {
       if (v === null) { manual = null; return manual; }
       if (typeof v !== 'number' || !Number.isFinite(v)) return manual;
-      manual = Math.max(1000, Math.min(2000, Math.round(v / 5) * 5)); return manual;
+      manual = Math.max(1000, Math.min(20000, Math.round(v / 5) * 5)); return manual;
     };
     // top speed in m/s at a height above ground in m
     L.cap = function (agl, boost, reduced) {
@@ -1411,7 +1412,7 @@
       var cap = LAW.cap(camLL().agl, true, REDUCED);
       cruise = Math.min(cruise, cap); cam.speed = Math.min(cam.speed, cap);
     }
-    syncSpeedSelector(); return manual;
+    syncSpeedSelector(); PILOT.emit('airspeed:change', { kmh: manual }); return manual;
   };
   speedRange.addEventListener('input', function () { PILOT.setManualSpeedKmh(Number(speedRange.value)); });
   speedSet.addEventListener('click', function () { PILOT.setManualSpeedKmh(Number(speedRange.value)); });
@@ -1422,6 +1423,16 @@
   // rail at rest, no height change under way, speed 0
   function hovering() { return !flight && !steerFn && !cruise && !input.lift && zoomT == null && !settle && Math.abs(cam.speed) < 0.05 && !LAW.frac(input.thr, input.yaw); }
   PILOT.hovering = hovering;
+  // Immediate local-survey stop, without moving or changing altitude. Reset input and leave normal speed armed.
+  PILOT.hoverHere = function () {
+    if (PILOT.stick && PILOT.stick.release) PILOT.stick.release();
+    Object.keys(kd).forEach(function (k) { kd[k] = false; });
+    stick.x = stick.thr = btnState.thr = btnState.lift = 0; applyKeys();
+    PILOT.stop(); zoomT = null; settle = false;
+    if (fast) { setFast(0); settle = false; }
+    PILOT.setManualSpeedKmh(1000);
+    return true;
+  };
 
   // TRAVEL-LOD: enter at 100 km/h actual speed, keep coarse imagery through braking, and restore
   // survey quality only after three continuous seconds hovering. Scripted flyTo retains its arrival prefetch contract.
@@ -1596,7 +1607,7 @@
   PILOT.keyHint('drag to look'); PILOT.keyHint('wheel speed');
   PILOT.key(['n', ']'], 'next place', function () { D.body.classList.remove('p-card-off'); flyToPlace(idx + 1); }, { caps: 'N or ]', el: '#b-next', owner: 'core' });
   PILOT.key(['p', '['], 'previous place', function () { D.body.classList.remove('p-card-off'); flyToPlace(idx - 1); }, { caps: 'P or [', el: '#b-prev', owner: 'core' });
-  PILOT.key('f', 'fast (select in manual; hold in AUTO)', function (on) { if (LAW.manualKmh() === null) setBoost(on); else if (on) PILOT.setManualSpeedKmh(boost ? 1000 : 2000); }, { hold: true, el: '#p-fast', owner: 'core' });
+  PILOT.key('f', 'fast (select in manual; hold in AUTO)', function (on) { if (LAW.manualKmh() === null) setBoost(on); else if (on) PILOT.setManualSpeedKmh(boost ? 1000 : 20000); }, { hold: true, el: '#p-fast', owner: 'core' });
   PILOT.key('h', 'card', function () { PILOT.tour.card(); }, { el: '#b-card', owner: 'core' });
   PILOT.key('i', 'flight details', function () { flipHudX(); }, { el: '#b-hudx', owner: 'core' });
   // Esc is one binding; steps that belong to a module (the command sheet going back to its home view, say) join it

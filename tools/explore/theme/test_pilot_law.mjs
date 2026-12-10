@@ -289,7 +289,7 @@ if (process.argv.includes('--table')) {
 }
 console.log(`pilot speed law: ${n} checks passed`);
 
-// Owner 10 December: selectable 1000–2000 km/h manual mode, no throttle on selection.
+// Owner 10 December: selectable 1000–20000 km/h manual mode, no throttle on selection.
 {
   assert.equal(LAW.manualKmh(), null);
   const original = LAW.cap(153, false);
@@ -297,16 +297,16 @@ console.log(`pilot speed law: ${n} checks passed`);
   near(kmh(LAW.cap(153, false)), 1000, 1e-9, 'manual at low altitude');
   near(kmh(LAW.cap(50000, true)), 1000, 1e-9, 'manual ceiling even with FAST');
   near(kmh(LAW.cap(153, true, true)), 1000, 1e-9, 'explicit speed independent of reduced visuals');
-  assert.equal(LAW.setManualKmh(2200), 2000);
-  near(kmh(LAW.cap(153,true)),2000,1e-9,'upper ceiling at low altitude');
+  assert.equal(LAW.setManualKmh(22000), 20000);
+  near(kmh(LAW.cap(153,true)),20000,1e-9,'upper ceiling at low altitude');
   assert.equal(LAW.setManualKmh(-20), 1000);
   assert.equal(LAW.setManualKmh(NaN), 1000);
-  assert.equal(LAW.setManualKmh(2000), 2000);
+  assert.equal(LAW.setManualKmh(20000), 20000);
   let q = state(153);
   LAW.step(q, {thr:0,yaw:0,agl:153,boost:false,reduced:false,steer:false,dt:1/60});
   assert.equal(q.speed, 0);
   for(let k=0;k<180;k++) LAW.step(q,{thr:1,yaw:0,agl:153,boost:false,reduced:false,steer:false,dt:1/60});
-  near(kmh(q.speed),2000,1e-9,'full stick reaches selected airspeed');
+  near(kmh(q.speed),20000,1e-9,'full stick reaches selected airspeed');
   for(let k=0;k<60;k++) LAW.step(q,{thr:0,yaw:0,agl:153,boost:false,reduced:false,steer:false,dt:1/60});
   assert.equal(q.speed,0,'release returns to hover');
   assert.equal(LAW.setManualKmh(null),null);

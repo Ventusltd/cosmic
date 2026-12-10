@@ -976,7 +976,7 @@ def test_manual_airspeed_selector_and_release(scratch, browser):
         assert pg.locator('#p-speedometer').is_visible()
         pg.locator('#p-speedometer summary').click()
         assert pg.locator('#p-speed-range').get_attribute('min') == '1000'
-        assert pg.locator('#p-speed-range').get_attribute('max') == '2000'
+        assert pg.locator('#p-speed-range').get_attribute('max') == '20000'
         assert pg.evaluate('PILOT.law.manualKmh()') == 1000
         pg.locator('#p-speed-set').click()
         assert pg.evaluate('PILOT.law.manualKmh()') == 1000
@@ -988,13 +988,15 @@ def test_manual_airspeed_selector_and_release(scratch, browser):
         pg.locator('#p-fast').click()
         assert pg.evaluate('PILOT.law.manualKmh()') == 1000
         pg.locator('#p-fast').click()
-        assert pg.evaluate('PILOT.law.manualKmh()') == 2000
+        assert pg.evaluate('PILOT.law.manualKmh()') == 20000
         assert pg.locator('#p-fast').get_attribute('aria-pressed') == 'true'
         pg.evaluate('PILOT.cam.z += 100; PILOT.stickInput({thr:1,yaw:0,lift:0,take:true})')
-        pg.wait_for_function('PILOT.cam.speed * 3.6 >= 1999', timeout=10000)
-        assert pg.evaluate('PILOT.cam.speed * 3.6') <= 2000.01
-        pg.evaluate('PILOT.stickInput({thr:0,yaw:0,lift:0})')
-        pg.wait_for_function('PILOT.cam.speed < 1', timeout=5000)
+        pg.wait_for_function('PILOT.cam.speed * 3.6 >= 19999', timeout=10000)
+        assert pg.evaluate('PILOT.cam.speed * 3.6') <= 20000.01
+        pg.locator('#p-stick-back').click()
+        pg.wait_for_function('PILOT.cam.speed < 1 && PILOT.law.manualKmh() === 1000', timeout=5000)
+        assert pg.locator('#p-fast').get_attribute('aria-pressed') == 'false'
+        pg.wait_for_function('PILOT.hovering() && PILOT.travelDetailReady()', timeout=8000)
         pg.locator('#b-hudx').click()
         if not pg.locator('#p-speed-auto').is_visible():
             pg.locator('#p-speedometer summary').click()

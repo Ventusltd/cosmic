@@ -97,3 +97,6 @@
   #p-bl *, #p-bl *::before, #p-bl *::after { transition: none !important; animation: none !important; }
   .p-feel-rush { display: none !important; }
 }
+
+/* HOVER replaces the existing brake glyph in manual flight, keeping the same control footprint. */
+#p-bl #p-stick-back[data-hover="true"]::before { content:'HOVER'; width:auto; height:auto; background:none; clip-path:none; opacity:1; }
