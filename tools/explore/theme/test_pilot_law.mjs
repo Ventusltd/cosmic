@@ -285,3 +285,27 @@ if (process.argv.includes('--table')) {
   }
 }
 console.log(`pilot speed law: ${n} checks passed`);
+
+// Owner 10 December: selectable 5–1000 km/h manual mode, no throttle on selection.
+{
+  assert.equal(LAW.manualKmh(), null);
+  const original = LAW.cap(153, false);
+  assert.equal(LAW.setManualKmh(1000), 1000);
+  near(kmh(LAW.cap(153, false)), 1000, 1e-9, 'manual at low altitude');
+  near(kmh(LAW.cap(50000, true)), 1000, 1e-9, 'manual ceiling even with FAST');
+  near(kmh(LAW.cap(153, true, true)), 600, 1e-9, 'reduced motion');
+  assert.equal(LAW.setManualKmh(1200), 1000);
+  assert.equal(LAW.setManualKmh(-20), 5);
+  assert.equal(LAW.setManualKmh(NaN), 5);
+  assert.equal(LAW.setManualKmh(805), 805);
+  let q = state(153);
+  LAW.step(q, {thr:0,yaw:0,agl:153,boost:false,reduced:false,steer:false,dt:1/60});
+  assert.equal(q.speed, 0);
+  for(let k=0;k<180;k++) LAW.step(q,{thr:1,yaw:0,agl:153,boost:false,reduced:false,steer:false,dt:1/60});
+  near(kmh(q.speed),805,1e-9,'full stick reaches selected airspeed');
+  for(let k=0;k<60;k++) LAW.step(q,{thr:0,yaw:0,agl:153,boost:false,reduced:false,steer:false,dt:1/60});
+  assert.equal(q.speed,0,'release returns to hover');
+  assert.equal(LAW.setManualKmh(null),null);
+  assert.equal(LAW.cap(153,false),original);
+  console.log('Manual airspeed: ceiling, reduced motion, full stick, hover and AUTO restore PASS');
+}

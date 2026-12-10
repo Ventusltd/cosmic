@@ -567,7 +567,7 @@
   PILOT.flyToPlace = function (i, opts) { return flyToPlace(+i || 0, opts && opts.instant); };
   PILOT.places = function () { return DATA ? DATA.places : []; };
   PILOT.stop = function () { cancelFlight('cancelled'); if (steerFn) { steerFn = null; PILOT.emit('steer:cancel', { reason: 'stop' }); } cam.speed = 0; cruise = 0; };
-  PILOT.setSpeed = function (mps) { cancelFlight('cancelled'); cruise = clamp(+mps || 0, 0, FASTV[fast]); };
+  PILOT.setSpeed = function (mps) { cancelFlight('cancelled'); cruise = clamp(+mps || 0, 0, LAW.manualKmh() === null ? FASTV[fast] : LAW.cap(camLL().agl, false, REDUCED)); };
   Object.defineProperty(PILOT, '_timeScale', { get: function () { return timeScale; }, set: function (v) { timeScale = clamp(+v || 1, 0.1, 50); } });
 
   // ---- FAST (W01-S07..S10). Owner addendum 19: FAST is hold to boost. It never latches, and nothing flies or climbs by
@@ -624,7 +624,10 @@
     $('h-alt').textContent = gk ? fmtH(c.agl) : '~' + fmtH(cam.z);
     $('h-alt').title = gk ? 'Height above ground' : 'Terrain not loaded: height above sea level, ground unknown';
     $('h-gnd').textContent = gk ? Math.round(cam.z - c.agl) + ' m AMSL · you ' + Math.round(cam.z) + ' m AMSL' : 'unknown (terrain not loaded)';
-    $('h-spd').textContent = Math.round(cam.speed * 3.6) + ' km/h';
+    var actualKmh = Math.round(cam.speed * 3.6);
+    $('h-spd').textContent = actualKmh + ' km/h';
+    $('p-speed-actual').textContent = actualKmh + ' km/h';
+    $('p-speed-meter').value = Math.min(1000, actualKmh);
     $('h-spd').setAttribute('data-fast', fast ? String(fast) : '');   // FAST shows as colour here; the level is on #p-fast
     $('h-pos').textContent = c.lat.toFixed(5) + ', ' + c.lon.toFixed(5);
     $('h-near').textContent = n ? n.n + ' · ' + fmtD(n.d) : '—';
@@ -1343,8 +1346,17 @@
   var LAW = (function () {
     var L = { WINDOW_M: 10000, K: 0.25, V_MIN: 10, V_MAX: 250, K_FAR: 0.05, BOOST: 2, FLOOR_V: 160, FLOOR_K: 0.38, H_MIN: 15,
               CURVE: 1.5, TURN_LOCK: 0.25, TAU_UP: 0.4, TAU_DOWN: 0.25, STOP_S: 0.8, REDUCED_K: 0.6 };
+    // Optional pilot-selected manual airspeed, in km/h. Auto preserves the original survey law.
+    var manual = null;
+    L.manualKmh = function () { return manual; };
+    L.setManualKmh = function (v) {
+      if (v === null) { manual = null; return manual; }
+      if (typeof v !== 'number' || !Number.isFinite(v)) return manual;
+      manual = Math.max(5, Math.min(1000, Math.round(v / 5) * 5)); return manual;
+    };
     // top speed in m/s at a height above ground in m
     L.cap = function (agl, boost, reduced) {
+      if (manual !== null) return manual / 3.6 * (reduced ? L.REDUCED_K : 1);
       var h = Math.max(L.H_MIN, +agl || 0), v = Math.max(Math.min(L.K * h, L.V_MAX), L.K_FAR * h);
       if (reduced) return Math.max(L.V_MIN, v) * L.REDUCED_K;
       if (boost) v = Math.min(L.BOOST * v, Math.max(L.FLOOR_V, L.FLOOR_K * h));
@@ -1377,6 +1389,29 @@
   })();
   /*LAW:END*/
   PILOT.law = LAW;
+  // SPD selector: manual full-stick airspeed or original automatic survey speed. Changing the
+  // selection is not a throttle command; release still returns to hover. Programmed flights keep their own profile.
+  var speedRange = $('p-speed-range'), speedSet = $('p-speed-set'), speedAuto = $('p-speed-auto');
+  function syncSpeedSelector() {
+    var manual = LAW.manualKmh();
+    speedAuto.setAttribute('aria-pressed', manual === null ? 'true' : 'false');
+    speedSet.setAttribute('aria-pressed', manual === null ? 'false' : 'true');
+    $('p-speed-selected').textContent = speedRange.value + ' km/h';
+    $('p-speed-mode').textContent = manual === null ? 'AUTO · height-based' : 'MANUAL · ' + manual + ' km/h' + (REDUCED ? ' · reduced motion' : '');
+  }
+  PILOT.setManualSpeedKmh = function (v) {
+    var manual = LAW.setManualKmh(v);
+    if (manual !== null) speedRange.value = String(manual);
+    if (!flight && !steerFn) {
+      var cap = LAW.cap(camLL().agl, true, REDUCED);
+      cruise = Math.min(cruise, cap); cam.speed = Math.min(cam.speed, cap);
+    }
+    syncSpeedSelector(); return manual;
+  };
+  speedRange.addEventListener('input', function () { PILOT.setManualSpeedKmh(Number(speedRange.value)); });
+  speedSet.addEventListener('click', function () { PILOT.setManualSpeedKmh(Number(speedRange.value)); });
+  speedAuto.addEventListener('click', function () { PILOT.setManualSpeedKmh(null); });
+  syncSpeedSelector();
   var flyS = { speed: 0, cruise: 0 }, flyI = { thr: 0, yaw: 0, agl: 0, boost: false, reduced: REDUCED, steer: false, dt: 0 };   // reused every frame: no garbage
   // a hover: no flight, no steer, no cruise, the stick asking for no speed (a thumb turning on the spot may wobble), the
   // rail at rest, no height change under way, speed 0
@@ -1412,7 +1447,7 @@
         cam.z += zn - za; settle = false; if (Math.abs(Math.log(zoomT / zn)) < 0.004) zoomT = null;
       }
       var g = ground(cam.x, cam.y), agl = cam.z - g;
-      if (cam.speed > 160 && !steerFn) { var floor = cam.speed * 2.5; if (agl < floor) cam.z += (g + floor - cam.z) * Math.min(1, dt * 0.8); settle = false; }   // FAST climbs so the ground stays readable
+      if (cam.speed > 160 && !steerFn && LAW.manualKmh() === null) { var floor = cam.speed * 2.5; if (agl < floor) cam.z += (g + floor - cam.z) * Math.min(1, dt * 0.8); settle = false; }   // FAST climbs so the ground stays readable
       else if (settle) { var tz = g + 400; if (cam.z > tz + 5) cam.z += (tz - cam.z) * Math.min(1, dt * 0.5); else settle = false; }
       cam.z = clamp(cam.z, g + 15, g + MAXALT);
       if (agl > 30000 && !(down && down.moved)) {   // ZOOMOUT: high up the camera tips toward the ground (still slightly 3D)
@@ -1599,7 +1634,7 @@
   cv.addEventListener('pointercancel', function () { down = null; });
   cv.addEventListener('wheel', function (e) {
     if (e.ctrlKey || e.metaKey) { zoomBy(Math.exp(clamp(e.deltaY, -120, 120) * 0.012)); e.preventDefault(); return; }   // ZOOMOUT: pinch / Ctrl+wheel = height
-    var vm = fast ? FASTV[fast] : LAW.cap(cam.z - ground(cam.x, cam.y), false, REDUCED);   // the same top speed as the stick
+    var vm = fast && LAW.manualKmh() === null ? FASTV[fast] : LAW.cap(cam.z - ground(cam.x, cam.y), false, REDUCED);   // the same top speed as the stick
     cam.speed = cruise = clamp(cam.speed - e.deltaY * 0.05 * Math.max(1, vm / 140), 0, vm); userTook(); e.preventDefault(); }, { passive: false });
   // ---- ZOOMOUT (APOGEE-71): height zoom. zoomBy(f) multiplies the target height above ground (f > 1 climbs);
   // pushing past ~400 km asks for the whole network (PILOT.overview, from pilot-zoomout.js) once per gesture.

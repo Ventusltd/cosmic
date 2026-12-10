@@ -190,3 +190,17 @@ body.p-card-off #card { display: none; }
 #credit { font-size: 10px; line-height: 16px; height: 16px; overflow: hidden; }
 /* UI v2 (QA V1): no key-help box over the map at rest; MORE > Keyboard help lists every key (#keys keeps the generated text) */
 #keys { display: none !important; }
+
+/* Aircraft-style speed selector inside existing flight details; no additional map overlay. */
+#p-speedometer { border-bottom: 1px solid rgba(255,255,255,.2); padding: 4px 0 8px; margin-bottom: 6px; font-variant-numeric: tabular-nums; }
+#p-speedometer .p-speed-read { display:flex; align-items:center; justify-content:space-between; gap:8px; font-size:12px; }
+#p-speed-actual { font-size:16px; }
+#p-speed-meter, #p-speed-range { display:block; width:100%; box-sizing:border-box; accent-color:#fff; }
+#p-speed-meter { height:14px; margin:4px 0 10px; }
+#p-speed-range { height:44px; margin:0; touch-action:pan-y; }
+#p-speedometer .p-speed-buttons { display:flex; gap:8px; margin-top:6px; }
+#p-speedometer .p-speed-buttons button { flex:1; min-height:44px; }
+#p-speedometer button[aria-pressed="true"] { border-color:#fff; font-weight:700; }
+#p-speed-mode { font-size:12px; margin:4px 0 0; }
+#p-speedometer summary { min-height:44px; line-height:44px; cursor:pointer; font-size:13px; }
+#p-speedometer:not([open]) { padding:0; margin:0 0 4px; }
