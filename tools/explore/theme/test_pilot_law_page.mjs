@@ -106,7 +106,7 @@ async function page(alt, o) {
   await new Promise(r => setTimeout(r, 30));
   const P = pg.win.PILOT;
   pg.run(0.2);
-  P.stop(); P.flyTo(51.5074, -0.1278, { alt, instant: true, beacon: false });
+  P.setManualSpeedKmh(null); P.stop(); P.flyTo(51.5074, -0.1278, { alt, instant: true, beacon: false });
   pg.run(0.3);
   const joy = pg.el('joy'), disc = joy.children[0], rail = pg.el('joy-rail'), fast = pg.el('p-fast'), fwd = pg.el('p-stick-fwd');
   rail._r = { x: 300, y: 0, w: 44, h: 120 };

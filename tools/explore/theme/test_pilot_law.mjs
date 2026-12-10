@@ -21,6 +21,9 @@ const stickSrc = readFileSync(path.join(here, 'pilot-stick.js'), 'utf8');
 const block = core.split('/*LAW:BEGIN*/')[1].split('/*LAW:END*/')[0];
 assert.ok(block && core.split('/*LAW:BEGIN*/').length === 2, 'one law block in pilot.js');
 const LAW = new Function(block + '\nreturn LAW;')();
+assert.equal(LAW.manualKmh(), 1000, 'fresh flight defaults to 1000 km/h');
+assert.ok(Math.abs(LAW.cap(153,false)*3.6-1000)<1e-8);
+LAW.setManualKmh(null); // inherited scenarios explicitly exercise original AUTO law
 // the stick's dead zone and soft square, as shipped
 const DEAD = +/var DEAD = ([0-9.]+)/.exec(stickSrc)[1];
 const curve = new Function('DEAD', /function curve\(v\) \{[\s\S]*?\n {2}\}/.exec(stickSrc)[0] + '\nreturn curve;')(DEAD);
@@ -286,23 +289,24 @@ if (process.argv.includes('--table')) {
 }
 console.log(`pilot speed law: ${n} checks passed`);
 
-// Owner 10 December: selectable 5–1000 km/h manual mode, no throttle on selection.
+// Owner 10 December: selectable 1000–2000 km/h manual mode, no throttle on selection.
 {
   assert.equal(LAW.manualKmh(), null);
   const original = LAW.cap(153, false);
   assert.equal(LAW.setManualKmh(1000), 1000);
   near(kmh(LAW.cap(153, false)), 1000, 1e-9, 'manual at low altitude');
   near(kmh(LAW.cap(50000, true)), 1000, 1e-9, 'manual ceiling even with FAST');
-  near(kmh(LAW.cap(153, true, true)), 600, 1e-9, 'reduced motion');
-  assert.equal(LAW.setManualKmh(1200), 1000);
-  assert.equal(LAW.setManualKmh(-20), 5);
-  assert.equal(LAW.setManualKmh(NaN), 5);
-  assert.equal(LAW.setManualKmh(805), 805);
+  near(kmh(LAW.cap(153, true, true)), 1000, 1e-9, 'explicit speed independent of reduced visuals');
+  assert.equal(LAW.setManualKmh(2200), 2000);
+  near(kmh(LAW.cap(153,true)),2000,1e-9,'upper ceiling at low altitude');
+  assert.equal(LAW.setManualKmh(-20), 1000);
+  assert.equal(LAW.setManualKmh(NaN), 1000);
+  assert.equal(LAW.setManualKmh(2000), 2000);
   let q = state(153);
   LAW.step(q, {thr:0,yaw:0,agl:153,boost:false,reduced:false,steer:false,dt:1/60});
   assert.equal(q.speed, 0);
   for(let k=0;k<180;k++) LAW.step(q,{thr:1,yaw:0,agl:153,boost:false,reduced:false,steer:false,dt:1/60});
-  near(kmh(q.speed),805,1e-9,'full stick reaches selected airspeed');
+  near(kmh(q.speed),2000,1e-9,'full stick reaches selected airspeed');
   for(let k=0;k<60;k++) LAW.step(q,{thr:0,yaw:0,agl:153,boost:false,reduced:false,steer:false,dt:1/60});
   assert.equal(q.speed,0,'release returns to hover');
   assert.equal(LAW.setManualKmh(null),null);

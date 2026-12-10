@@ -152,7 +152,7 @@ def browser():
         b.close()
 
 
-def _open(browser, url, w=390, h=844, reduced=False, hint_seen=True, ctx=None, init=None, q='', feel=False, stop=True):
+def _open(browser, url, w=390, h=844, reduced=False, hint_seen=True, ctx=None, init=None, q='', feel=False, stop=True, auto=True):
     if ctx is None:
         ctx = browser.new_context(viewport={'width': w, 'height': h}, has_touch=w < 900, is_mobile=w < 900,
                                   reduced_motion='reduce' if reduced else 'no-preference')
@@ -168,6 +168,8 @@ def _open(browser, url, w=390, h=844, reduced=False, hint_seen=True, ctx=None, i
     pg.route('**/*', lambda r: r.continue_() if r.request.url.startswith('http://127.0.0.1') else r.abort())
     pg.goto(url + '?offline=1' + q, wait_until='load')
     pg.wait_for_function('window.PILOT && PILOT.debug && PILOT.debug().ready && PILOT.stick', timeout=15000)
+    if auto:
+        pg.evaluate('PILOT.setManualSpeedKmh(null)')  # inherited stick tests exercise AUTO explicitly
     if stop:
         pg.evaluate('PILOT.stop()')
     pg.wait_for_timeout(400)
@@ -968,25 +970,34 @@ def test_touch_to_fly_hand_over_hovers_with_a_cue(scratch, browser):
 
 
 def test_manual_airspeed_selector_and_release(scratch, browser):
-    ctx, pg, errs = _open(browser, scratch['integrated']['url'])
+    ctx, pg, errs = _open(browser, scratch['integrated']['url'], auto=False)
     try:
         pg.locator('#b-hudx').click()
         assert pg.locator('#p-speedometer').is_visible()
         pg.locator('#p-speedometer summary').click()
-        assert pg.locator('#p-speed-range').get_attribute('max') == '1000'
+        assert pg.locator('#p-speed-range').get_attribute('min') == '1000'
+        assert pg.locator('#p-speed-range').get_attribute('max') == '2000'
+        assert pg.evaluate('PILOT.law.manualKmh()') == 1000
         pg.locator('#p-speed-set').click()
         assert pg.evaluate('PILOT.law.manualKmh()') == 1000
         assert pg.evaluate('PILOT.cam.speed') < 1, 'selection does not fly the aircraft'
-        pg.locator('#p-speed-range').fill('805')
-        assert pg.evaluate('PILOT.law.manualKmh()') == 805
-        assert pg.locator('#p-speed-selected').inner_text() == '805 km/h'
+        pg.locator('#p-speed-range').fill('1500')
+        assert pg.evaluate('PILOT.law.manualKmh()') == 1500
+        assert pg.locator('#p-speed-selected').inner_text() == '1500 km/h'
         pg.locator('#b-hudx').click()
+        pg.locator('#p-fast').click()
+        assert pg.evaluate('PILOT.law.manualKmh()') == 1000
+        pg.locator('#p-fast').click()
+        assert pg.evaluate('PILOT.law.manualKmh()') == 2000
+        assert pg.locator('#p-fast').get_attribute('aria-pressed') == 'true'
         pg.evaluate('PILOT.cam.z += 100; PILOT.stickInput({thr:1,yaw:0,lift:0,take:true})')
-        pg.wait_for_function('PILOT.cam.speed * 3.6 >= 804', timeout=10000)
-        assert pg.evaluate('PILOT.cam.speed * 3.6') <= 805.01
+        pg.wait_for_function('PILOT.cam.speed * 3.6 >= 1999', timeout=10000)
+        assert pg.evaluate('PILOT.cam.speed * 3.6') <= 2000.01
         pg.evaluate('PILOT.stickInput({thr:0,yaw:0,lift:0})')
         pg.wait_for_function('PILOT.cam.speed < 1', timeout=5000)
         pg.locator('#b-hudx').click()
+        if not pg.locator('#p-speed-auto').is_visible():
+            pg.locator('#p-speedometer summary').click()
         pg.locator('#p-speed-auto').click()
         assert pg.evaluate('PILOT.law.manualKmh()') is None
         assert not errs, errs
