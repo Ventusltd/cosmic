@@ -324,6 +324,10 @@
   // the levels drawn under a fine window: a camera-centred cover (z13) below 3 km whenever the fine zoom is 15 or more, and
   // a middle ring (z15 ahead) when the fine zoom is 17 or more; drawn coarse first, so the near ground is the sharpest
   function tileLevels(lat, lon, agl, yaw, pitch) {
+    if (travelQuality.active) {
+      var z = Math.min(zFine(agl), 13);
+      return [tileWindow(lat, lon, agl, yaw, pitch, z, true)]; // camera-centred broad cover, no fine requests in transit
+    }
     var f = tileWindow(lat, lon, agl, yaw, pitch), out = [f];
     if (f.z >= 17) out.push(tileWindow(lat, lon, agl, yaw, pitch, 15));
     if (f.z >= 15 && agl < 3000) out.push(tileWindow(lat, lon, agl, yaw, pitch, ZCOVER, true));
@@ -424,7 +428,7 @@
     var c = camLL(), R = Math.min(80000, 2500 + Math.max(0, c.agl) * 6), ah = R * 0.4;
     var ctr = toLL(cam.x + Math.sin(cam.yaw) * ah, cam.y + Math.cos(cam.yaw) * ah), dLat = R / 111320, dLon = R / (111320 * Math.cos(ctr[0] * RAD));
     return { w: Wd, h: Ht, f: F, cam: c, bbox: { s: ctr[0] - dLat, n: ctr[0] + dLat, w: ctr[1] - dLon, e: ctr[1] + dLon }, radius: R,
-             lod: lodOf(c.agl, cam.speed), reduced: REDUCED, mode: mode, project: vProject, projectXYZ: vProjectXYZ, line: vLine,
+             lod: Math.max(lodOf(c.agl, cam.speed), travelQuality.active ? 2 : 0), reduced: REDUCED, mode: mode, project: vProject, projectXYZ: vProjectXYZ, line: vLine,
              alt: c.agl, wide: wideBox(c.agl) };
   }
   // ZOOMOUT: lat/lon box of the ground the screen can see (8 edge rays; rays above the horizon stop at a far ring)
@@ -1418,6 +1422,20 @@
   function hovering() { return !flight && !steerFn && !cruise && !input.lift && zoomT == null && !settle && Math.abs(cam.speed) < 0.05 && !LAW.frac(input.thr, input.yaw); }
   PILOT.hovering = hovering;
 
+  // TRAVEL-LOD: enter at 100 km/h actual speed, keep coarse imagery through braking, and restore
+  // survey quality only after three continuous seconds hovering. Scripted flyTo retains its arrival prefetch contract.
+  var travelQuality = { active: false, still: null };
+  function travelQualityStep(s, now, speed, hover, scripted) {
+    if (scripted) { s.active = false; s.still = null; return; }
+    if (Math.abs(speed) >= 100 / 3.6) { s.active = true; s.still = null; return; }
+    if (!s.active) return;
+    if (!hover) { s.still = null; return; }
+    if (s.still === null) s.still = now;
+    else if (now - s.still >= 3000) { s.active = false; s.still = null; }
+  }
+  PILOT.travelDetailReady = function () { return !travelQuality.active; };
+  D.addEventListener('visibilitychange', function () { travelQuality.still = null; });
+
   // ---- frame loop
   function frame(now) {
     var raw = Math.min(0.1, Math.max(0, (now - last) / 1000)); last = now; frameNo++;
@@ -1458,6 +1476,11 @@
     if (Math.hypot(cam.x, cam.y) > Math.max(20000, agl0 * 0.05)) { var ll = toLL(cam.x, cam.y); setOrigin(ll[0], ll[1]); }   // floating origin follows the camera
     var fk = REDUCED ? 1 : 1 - 0.16 * Math.min(1, Math.sqrt(cam.speed / 2500)); fovK += (fk - fovK) * Math.min(1, raw * 2);
     hiK = 1 - 0.28 * clamp((cam.z - ground(cam.x, cam.y) - 100000) / 600000, 0, 1); F = Fbase * fovK * hiK;   // ZOOMOUT: wider near the top
+    var wasTravel = travelQuality.active;
+    travelQualityStep(travelQuality, now, cam.speed, hovering(), !!flight);
+    if (travelQuality.active && !wasTravel) { // release fine requests, retain decoded tiles and coarse ancestors
+      for (var ti = pend.length - 1; ti >= 0; ti--) if (pend[ti].z > 13) tileAbandon(pend[ti]);
+    }
     setBasis(); view = makeView();
     PILOT.emit('frame', { dt: dt, now: now });
     cx.clearRect(0, 0, Wd, Ht);
@@ -1710,7 +1733,7 @@
     return { tiles: gstat.tiles, drawn: gstat.drawn, ancestor: gstat.anc, culled: gstat.culled, quads: gstat.quads, drawImage: gstat.tris, missing: gstat.missing, z: gstat.z, levels: gstat.levels || 1,
              cache: { n: nTiles, ok: ok, loading: loading, failed: failed, cap: Wd < 600 ? 140 : 360 }, inflight: inflight,
              sat: { ok: satOK, fails: satFails, paused: !satOK && satFails >= 8 }, dem: { ok: demOK, fails: demFails, paused: !demOK && demFails >= 3 },
-             arrival: prefetchStats() };
+             travel: { active: travelQuality.active, hoverSince: travelQuality.still, thresholdKmh: 100, settleMs: 3000 }, arrival: prefetchStats() };
   }
   PILOT.tiles = {   // read-only helpers (tests, budget): the window a pose draws, the state of one tile, heal now
     window: function (lat, lon, agl, yaw, pitch) { var w = tileWindow(+lat, +lon, +agl, +yaw || 0, pitch == null ? cam.pitch : +pitch); return { z: w.z, R: w.R, list: w.list.map(function (q) { return [q[0], q[1]]; }) }; },

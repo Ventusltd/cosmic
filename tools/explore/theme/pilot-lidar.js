@@ -193,6 +193,7 @@
     swCache.keys().then(function (ks) { for (var i = 0; i < ks.length - 600; i++) swCache.delete(ks[i]); }).catch(function () {});
   }
   function pump() {
+    if (P.travelDetailReady && !P.travelDetailReady()) return; // let existing requests finish; no new fine terrain while travelling
     while (active < CONCURRENCY && queue.length) {
       var k = queue.shift(), sq = sqHas(k);
       if (!sq || cache.has(k)) continue;
@@ -216,6 +217,7 @@
 
   function update() {
     if (!enabled || !index) return;
+    if (P.travelDetailReady && !P.travelDetailReady()) { want = []; queue = []; lastZ = 0; return; }
     var c = P.camLL(); if (!c || !isFinite(c.lat)) return;
     var sq = null;
     for (var i = 0; i < squares.length && !sq; i++) {
@@ -349,6 +351,7 @@
   }
   function drawRelief(g, v) {
     reliefStat.tiles = reliefStat.tris = 0;
+    if (P.travelDetailReady && !P.travelDetailReady()) return;
     if (!(gain > 0) || !enabled || !index || v.mode !== 'sat' || !(v.cam.agl < MAX_AGL)) return;
     var z = lastZ; if (!z) return;
     var dpr = g.canvas && v.w ? g.canvas.width / v.w : 1, N = RELIEF.mesh, keys = want.filter(function (k) { return +k.split('/')[0] === z; });

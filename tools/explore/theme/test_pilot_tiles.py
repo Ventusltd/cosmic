@@ -520,3 +520,55 @@ def test_browser_ground_matches_base():
         s1.shutdown(); s2.shutdown()
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
+
+
+# TRAVEL-LOD: exercise the actual shipped state machine, including interrupted hover.
+@pytest.mark.skipif(not NODE, reason='node unavailable')
+def test_travel_quality_gate(tmp_path):
+    js = _fn(CORE.read_text(), 'travelQualityStep') + """
+const assert = require('node:assert/strict');
+const s = {active:false,still:null};
+const step = (t,v,h,f=false) => travelQualityStep(s,t,v,h,f);
+step(0,0,true); assert.equal(s.active,false);
+step(100,100/3.6,false); assert.equal(s.active,true);
+step(200,277.777,false); assert.equal(s.active,true);
+step(300,1,false); assert.equal(s.still,null);
+step(400,0,true); step(3399,0,true); assert.equal(s.active,true);
+step(3400,0,true); assert.equal(s.active,false);
+step(3500,30,false); step(3600,0,true); step(5000,1,false);
+step(5100,0,true); step(8099,0,true); assert.equal(s.active,true);
+step(8100,0,true); assert.equal(s.active,false);
+step(8200,30,false); step(8300,30,false,true); assert.equal(s.active,false);
+"""
+    f = tmp_path / 'travel.js'; f.write_text(js)
+    subprocess.run([NODE, str(f)], check=True)
+
+
+@pytest.mark.skipif(CH is None, reason='Playwright unavailable')
+def test_browser_travel_quality_hover():
+    from playwright.sync_api import sync_playwright
+    tmp = Path(tempfile.mkdtemp(prefix='pilot-travel-'))
+    try:
+        url, srv = _site(tmp, 'site')
+        errs = []
+        with sync_playwright() as p:
+            b, ctx = _ctx(p)
+            pg = _open(ctx, url + '?tiledelay=300#mode=sat', errs)
+            pg.evaluate("PILOT.flyTo(51.5072,-0.1276,{instant:true,alt:230,hdg:0,beacon:false})")
+            _settle(pg)
+            pg.wait_for_function("PILOT.debug().ground.z > 13")
+            pg.evaluate("PILOT.setManualSpeedKmh(1000); PILOT.setSpeed(1000/3.6)")
+            pg.wait_for_function("PILOT.debug().ground.travel.active && PILOT.debug().ground.z <= 13")
+            pg.evaluate("__tiles.log=[]")
+            pg.wait_for_function("PILOT.camLL().speed > 270")
+            pg.evaluate("PILOT.stop()")
+            pg.wait_for_function("PILOT.debug().ground.travel.hoverSince !== null")
+            pg.wait_for_timeout(1800)
+            assert pg.evaluate("PILOT.debug().ground.travel.active && PILOT.debug().ground.z <= 13")
+            assert pg.evaluate("__tiles.log.filter(e=>e.id.startsWith('sat:')).every(e=>Number(e.id.split(':')[1].split('/')[0])<=13)")
+            pg.wait_for_function("!PILOT.debug().ground.travel.active && PILOT.debug().ground.z > 13", timeout=6000)
+            assert not errs, errs
+            ctx.close(); b.close()
+    finally:
+        if 'srv' in locals(): srv.shutdown(); srv.server_close()
+        shutil.rmtree(tmp, ignore_errors=True)
