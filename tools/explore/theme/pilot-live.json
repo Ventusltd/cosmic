@@ -1,20 +1,31 @@
 {
  "schema": "drone-view.current.v1",
  "architecture": "IMMUTABLE_SHELL_PLUS_HASHED_CARTRIDGES",
- "generation": "202612070246-a6ce9a7",
- "previous_generation": "202612070045-05bac4e",
+ "generation": "202612102316-d462c3f",
+ "previous_generation": "202612070246-a6ce9a7",
+ "previous_shell": "863dadc67001c95d",
+ "shell_change": {
+  "from": "863dadc67001c95d",
+  "to": "7fab0d273cee3e08",
+  "kind": "change",
+  "reason": "Owner-requested configurable 5–1000 km/h manual airspeed and collapsible flight instrument",
+  "ruling": {
+   "by": "owner",
+   "note": "10 December 2026: Please make it live"
+  }
+ },
  "live_route": "/explore-code/pilot/",
- "generation_route": "/explore-code/pilot-202612070246-a6ce9a7/",
- "commit": "a6ce9a739a184d70d378fa8ceec50c76c4462a72",
- "manifest_sha256": "830407ed90646400bdbce620c7513b3a55b4f0c69dcc470c5753a2f3c2de0695",
+ "generation_route": "/explore-code/pilot-202612102316-d462c3f/",
+ "commit": "d462c3f6234389e21a9ac7cc430283e88135f42a",
+ "manifest_sha256": "4462f1b4345721ed81b7ae97f0b40b2e8dd6ed1b1968e271cbcbf125216cf6de",
  "about": "Drone View's live composition (GV1, PROTECT-1; GridAtlas atlas/current.json). explore-code/pilot/ serves the generation named here, and every file must match these SHA-256s or the deploy stops. Go live: drone_seal.py live. Roll back: drone_seal.py rollback (or the drone-view-rollback workflow).",
  "shell": {
-  "id": "863dadc67001c95d",
-  "index_sha256": "ad41cfcf3d80d598250f8595e2033972b52931997377ce367a3c10e8fc8545d3",
+  "id": "7fab0d273cee3e08",
+  "index_sha256": "8c88f5b5e6c3e991981004734fbee4149110aa9e8ef457ec504aedabf8e76416",
   "core": {
    "gridnav-core.js": "7d9e1862ec8e914c77dd72813dcb8e7d72ed1509be27b482ef3f84912f68f5d5",
-   "pilot.css": "d5d38a2d6754b083d8ac4231efdc7c94203a1ec30c0cda02846d1958deedc436",
-   "pilot.js": "a4e714ff105bd33e8395cd9eb6d5c08e909cf70c007780f7ded1b2b24071bf8d"
+   "pilot.css": "afa118e1b87392f700e163bd9e2b93bc559dbddfe709afa8dedbacf1955c5b86",
+   "pilot.js": "367fcd8c6cbcc18e3293d804cbca7590a246a869c7a7ad626ed7f8a81f6209db"
   }
  },
  "cartridge_order": [
@@ -75,7 +86,8 @@
   "pilot-stamp.js",
   "pilot-pylons.js",
   "pilot-ground.js",
-  "pilot-walkhere.js"
+  "pilot-walkhere.js",
+  "pilot-layers.js"
  ],
  "cartridges": {
   "pilot-sheet.css": {
@@ -167,7 +179,7 @@
    "load": "eager"
   },
   "pilot-budget.js": {
-   "sha256": "c74e759cd9f510223708b9537630fc762aad3cf32431cb954d13ef8bad52d8b9",
+   "sha256": "300f77628cbb7dfe775d2b4aca2be92e69b099e5c77618bbf0d6409188544ae3",
    "load": "eager"
   },
   "pilot-need.js": {
@@ -307,7 +319,11 @@
    "load": "on-demand"
   },
   "pilot-walkhere.js": {
-   "sha256": "94baa96c8c3fcedf1e87e5377702f5ce5e120ef95b28692d6da2a32e3f5828cb",
+   "sha256": "76d553f325b42de8c39f340f5b0273cdec7645a29060e560d0f8fa4f03b1dc69",
+   "load": "on-demand"
+  },
+  "pilot-layers.js": {
+   "sha256": "454f35b17a6941cafdeabc04c21ec0902e9310fdfa54c4a43b18b8450a566f41",
    "load": "on-demand"
   }
  },
@@ -352,6 +368,29 @@
     "shell": "863dadc67001c95d",
     "url": "https://code.globalgrid2050.com/explore-code/pilot-202612070246-a6ce9a7/index.html",
     "utc": "2026-12-07T03:01:07Z",
+    "viewport": "390x844 touch"
+   }
+  },
+  "202612102316-d462c3f": {
+   "chromium_mobile": {
+    "engine": "chromium",
+    "errors": [],
+    "result": "pass",
+    "seal": "ok",
+    "shell": "7fab0d273cee3e08",
+    "url": "https://code.globalgrid2050.com/explore-code/pilot-202612102316-d462c3f/index.html",
+    "utc": "2026-12-10T23:24:29Z",
+    "viewport": "390x844 touch"
+   },
+   "manifest_sha256": "4462f1b4345721ed81b7ae97f0b40b2e8dd6ed1b1968e271cbcbf125216cf6de",
+   "webkit": {
+    "engine": "webkit",
+    "errors": [],
+    "result": "pass",
+    "seal": "ok",
+    "shell": "7fab0d273cee3e08",
+    "url": "https://code.globalgrid2050.com/explore-code/pilot-202612102316-d462c3f/index.html",
+    "utc": "2026-12-10T23:24:33Z",
     "viewport": "390x844 touch"
    }
   }
