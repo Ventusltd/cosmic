@@ -31,7 +31,6 @@ ALLOWED_HOSTS = {
     'ventusltd.github.io': 'GridAtlas published data (photon rule: stream, never copy)',
     'gridatlas.globalgrid2050.com': 'GridAtlas on its own domain (same published data)',
     'raw.githubusercontent.com': 'estate published data files',
-    'basemaps.cartocdn.com': 'CARTO basemap: Map Dark = dark_all as GridAtlas uses it (map-view.mjs), Map Light = light_all for comparison (owner addenda 6 and 8)',
     'router.project-osrm.org': 'OSRM public router (SatNav road routing, as the simulator uses)',
     'opendata.arcgis.com': 'ArcGIS open-data hosting (credit links)',
     'ukpowernetworks.opendatasoft.com': 'UKPN Open Data (credit link)',
@@ -41,7 +40,6 @@ ALLOWED_HOSTS = {
     'github.com': 'source links',
     'globalgrid2050.com': 'Pipeline News site link (estate homepage domain)',
     'code.globalgrid2050.com': 'Explore Code itself (section links), cosmic custom domain',
-    'carto.com': 'CARTO attributions link',
     'www.arcgis.com': 'Esri World Imagery item page (credit link)',
     'registry.opendata.aws': 'AWS Terrain Tiles registry page (credit link)',
 }
@@ -179,7 +177,7 @@ def test_external_hosts_are_allow_listed():
         for h in re.findall(r'https://([a-z0-9.-]+\.[a-z]{2,})', p.read_text()):
             h = re.sub(r'^\{?[a-z]\}?\.', '', h) if h.startswith(('a.', 'b.', 'c.', 'd.')) else h
             seen.setdefault(h, set()).add(p.name)
-    bad = {h: sorted(f) for h, f in seen.items() if h not in ALLOWED_HOSTS and not h.endswith('.basemaps.cartocdn.com')}
+    bad = {h: sorted(f) for h, f in seen.items() if h not in ALLOWED_HOSTS}
     assert not bad, f'review and allow-list these hosts: {bad}'
 
 
@@ -189,8 +187,7 @@ def test_imagery_and_data_hosts_carry_attribution():
         assert 'Esri' in blob
     if 'tile.openstreetmap.org' in blob or 'nominatim.openstreetmap.org' in blob:
         assert 'OpenStreetMap' in blob
-    if 'basemaps.cartocdn.com' in blob:
-        assert 'CARTO' in blob
+    assert 'basemaps.cartocdn.com' not in blob, 'Drone View must not request CARTO tiles'
     if 'api.postcodes.io' in blob:
         assert re.search(r'postcodes\.io|Ordnance Survey|ONS', blob.replace('https://api.postcodes.io', ''))
     for p in MOD_JS:
