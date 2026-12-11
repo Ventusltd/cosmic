@@ -77,17 +77,18 @@ def test_views_styles_and_sources():
     s = src()
     assert "VIEWS = ['sat', 'highway', 'map', 'nav', 'slate'], STYLES = ['dark', 'light']" in s
     assert "LABEL = { sat: 'Satellite', highway: 'Grid Highway', map: 'Map', nav: 'Dark navigator', slate: 'Slate ground' }" in s
-    assert "SUB = { sat: 'default', highway: 'dark wireframe', map: 'CARTO', nav: 'stylised grid, no imagery', slate: 'procedural, horizon haze' }" in s, 'the dark wireframe is named plainly'
+    assert "SUB = { sat: 'default', highway: 'dark wireframe', map: 'Monochrome', nav: 'stylised grid, no imagery', slate: 'procedural, horizon haze' }" in s, 'the dark wireframe is named plainly'
     # TF1 (owner 00:51 and 00:53, 7 December 2026): the Dark navigator and the Slate ground draw no imagery; the words are TF20's
     assert "NO_IMAGERY = { nav: 1, slate: 1 }" in s and 'Dark navigator: stylised grid on procedural ground, no imagery; the offline default.' in s
     assert 'Slate ground: procedural surface with horizon haze, on the terrain model (not LiDAR).' in s
-    assert "STYLE_MODE = { dark: 'map', light: 'light' }" in s, 'Map styles are CARTO only: no street style'
+    assert "STYLE_MODE = { dark: 'map', light: 'light' }" in s, 'Map styles use local imagery tones, no street tile service'
     modes = (HERE / 'pilot-modes.js').read_text()
-    assert "url: 'https://basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png'" in modes, 'the URL GridAtlas uses (map-view.mjs)'
-    assert "url: 'https://basemaps.cartocdn.com/light_all/{z}/{x}/{y}.png'" in modes
+    assert 'basemaps.cartocdn.com' not in modes
+    assert 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}' in modes
+    assert 'toneImage(t.im, name)' in modes
     assert 'tile.openstreetmap.org' not in modes, 'OpenStreetMap standard tiles removed (addendum 8)'
-    assert modes.count("credit: '© OpenStreetMap contributors · © CARTO'") == 2
-    assert 'gridatlas@9d855697c18b00d1f5314476dc6e4814467992c8' in modes, 'repo@sha recorded'
+    assert 'Imagery: Esri, Maxar, Earthstar Geographics' in modes
+    assert modes.count('credit: CREDIT') == 2
     assert not re.search(r"bg: '#f", modes), 'bare ground beyond the tiles stays dark'
     css = (HERE / 'pilot-highway.css').read_text()
     assert 'gridatlas@9d855697c18b00d1f5314476dc6e4814467992c8' in css and '1d4be1b676666192183e772562f8cb7ee91e0c6e2ee8919f5f9d6d257f59a8b4' in css
@@ -96,7 +97,7 @@ def test_views_styles_and_sources():
 def test_wording():
     s = src()
     help_ = re.search(r"var HELP = ((?:'[^']*'\s*\+?\s*)+);", s).group(1)
-    assert 'Satellite (default)' in help_ and 'no imagery downloads' in help_ and 'CARTO' in help_ and 'never in flight' in help_
+    assert 'Satellite (default)' in help_ and 'no imagery downloads' in help_ and 'monochrome satellite' in help_ and 'never in flight' in help_
     vis = ' '.join(re.findall(r"'([^']*)'", re.sub(r'/\*.*?\*/', '', s, flags=re.S)))
     assert not re.search(r'(?<!Grid )\bHighway\b', vis), 'visible strings say "Grid Highway"'
     assert not re.search(r'\b(god|holy|divine|sacred|temple|heaven|prayer)\b', s, re.I)
@@ -163,8 +164,7 @@ def _ctx(browser, w=390, h=844, seed=None, white_tiles=False):
     if white_tiles:   # CARTO answered locally (registered last, so these win): light_all as pure white tiles, the worst
         # case for the Light comparison; dark_all as a tile in CARTO dark's own ground colour
         hd = {'Content-Type': 'image/png', 'Access-Control-Allow-Origin': '*'}
-        ctx.route(re.compile(r'^https://basemaps\.cartocdn\.com/light_all/.*'), lambda r: r.fulfill(status=200, body=WHITE_PNG, headers=hd))
-        ctx.route(re.compile(r'^https://basemaps\.cartocdn\.com/dark_all/.*'), lambda r: r.fulfill(status=200, body=DARK_PNG, headers=hd))
+        ctx.route(re.compile(r'^https://server\.arcgisonline\.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/.*'), lambda r: r.fulfill(status=200, body=WHITE_PNG, headers=hd))
     if seed:   # once per context (sessionStorage survives reloads): the profile as it was before
         js = ';'.join(f'localStorage.setItem({k!r},{v!r})' for k, v in seed.items())
         ctx.add_init_script("try{if(!sessionStorage.getItem('v-seeded')){sessionStorage.setItem('v-seeded','1');" + js + "}}catch(e){}")
@@ -232,7 +232,7 @@ def test_fresh_profile_satellite_one_control_and_choice_sticks(served, browser):
                labels: [...document.querySelectorAll('[data-p-view-row] [data-p-view]')].map(b => b.textContent.trim()),
                checked: [...document.querySelectorAll('[data-p-view][aria-checked="true"]')].map(b => b.dataset.pView) }; }""")
     assert one == {'groups': 1, 'radios': 5, 'modeBtns': 0, 'old': 0,
-                   'labels': ['Satellitedefault', 'Grid Highwaydark wireframe', 'MapCARTO', 'Dark navigatorstylised grid, no imagery',
+                   'labels': ['Satellitedefault', 'Grid Highwaydark wireframe', 'MapMonochrome', 'Dark navigatorstylised grid, no imagery',
                               'Slate groundprocedural, horizon haze'], 'checked': ['sat']}, one
     for b in pg.locator('[data-p-view]').all():
         assert b.bounding_box()['height'] >= 44
@@ -288,19 +288,20 @@ def test_map_styles_credits_url_and_no_light_restore(served, browser):
     st = _vs(pg)
     assert st['view'] == 'map' and st['style'] == 'dark' and st['mode'] == 'map' and st['imagery'] == 'full', st
     assert st['stored'] == 'map' and 'view=map' in st['hash'] and '&map=' not in st['hash'] and '#map=' not in st['hash'], st
-    assert '© CARTO' in st['credit'] and 'OpenStreetMap' in st['credit'], st['credit']
+    assert 'Imagery: Esri' in st['credit'] and 'CARTO' not in st['credit'], st['credit']
     one = pg.evaluate("""() => [...document.querySelectorAll('[data-p-view-styles] [role=radio]')].map(b => [b.textContent.trim(), b.getAttribute('aria-checked')])""")
     assert one == [['Dark', 'true'], ['Light', 'false']], one
     for b in pg.locator('[data-p-view-style]').all():
         assert b.bounding_box()['height'] >= 44
     pg.wait_for_timeout(800)
-    assert any('basemaps.cartocdn.com/dark_all/' in u for u in reqs), 'CARTO dark tiles asked for'
+    assert any('server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/' in u for u in reqs)
+    assert not any('cartocdn.com' in u for u in reqs), 'no CARTO requests'
     assert not any('tile.openstreetmap.org' in u for u in reqs), 'no OpenStreetMap standard tiles'
     pg.locator('[data-p-view-style="light"]').click(); pg.wait_for_timeout(800)
     st = _vs(pg)
     assert st['view'] == 'map' and st['style'] == 'light' and st['mode'] == 'light' and st['stored'] == 'map;map=light', st
-    assert 'map=light' in st['hash'] and '© CARTO' in st['credit'], st
-    assert any('basemaps.cartocdn.com/light_all/' in u for u in reqs), 'CARTO light tiles asked for'
+    assert 'map=light' in st['hash'] and 'Imagery: Esri' in st['credit'] and 'CARTO' not in st['credit'], st
+    assert not any('cartocdn.com' in u for u in reqs), 'no CARTO requests in either style'
     # the app never opens on a remembered light style (addendum 7 rule 3): a plain start opens Satellite
     _go(pg, served)
     st = _vs(pg)

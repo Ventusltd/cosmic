@@ -5,9 +5,9 @@
    - 'highway' Grid Highway, the dark wireframe view, one tap away (addendum 7 rule 5): pilot-dark's opaque wire ground
      over the core's stylised ground (core mode 'grid', no imagery downloaded), every grid layer on, glow by voltage,
      node beacons and SCADA-style readouts (pilot-highway.js engages the look).
-   - 'map' Map: the CARTO basemap only, as GridAtlas draws it (addendum 8). One row of Map styles under it: Dark (CARTO
-     dark_all, the GridAtlas basemap, default) and Light (CARTO light_all, a comparison only, drawn dimmed by this
-     module's 'view-dim' layer; GridAtlas itself uses no lighter CARTO style, see pilot-modes.js). The OpenStreetMap
+   - 'map' Map: the locally toned satellite basemap (addendum 8). One row of Map styles under it: Dark (satellite
+     dark_all, the GridAtlas basemap, default) and Light (light monochrome imagery, a comparison only, drawn dimmed by this
+     module's 'view-dim' layer; GridAtlas itself uses no lighter satellite style, see pilot-modes.js). The OpenStreetMap
      standard tiles are gone; the credit line follows the source in use (pilot-modes.js).
    - 'nav' Dark navigator (TF1; owner 00:51 and 00:53, 7 December 2026: "Especially I love the dark view navigator mode";
      "add them as additional layers and additional views"): the Satellite view with its imagery switched off, so the
@@ -43,13 +43,13 @@
   var KEY = 'pilot.view', OLD_KEY = 'p-highway', DEFAULT = 'sat';
   var VIEWS = ['sat', 'highway', 'map', 'nav', 'slate'], STYLES = ['dark', 'light'];
   var LABEL = { sat: 'Satellite', highway: 'Grid Highway', map: 'Map', nav: 'Dark navigator', slate: 'Slate ground' };
-  var SUB = { sat: 'default', highway: 'dark wireframe', map: 'CARTO', nav: 'stylised grid, no imagery', slate: 'procedural, horizon haze' };
+  var SUB = { sat: 'default', highway: 'dark wireframe', map: 'Monochrome', nav: 'stylised grid, no imagery', slate: 'procedural, horizon haze' };
   var NO_IMAGERY = { nav: 1, slate: 1 };   // TF1: views drawn over the Satellite mode with its imagery switched off
   var STYLE_LABEL = { dark: 'Dark', light: 'Light' };
   var STYLE_MODE = { dark: 'map', light: 'light' };   // pilot-modes.js source names
   var HELP = 'Satellite (default): imagery near the camera, dark wireframe out to the horizon. ' +
     'Grid Highway: dark wireframe with every grid layer, no imagery downloads. ' +
-    'Map: the CARTO basemap as GridAtlas uses it (Dark); Light is a dimmed comparison. ' +
+    'Map: dark monochrome satellite imagery; Light is a dimmed comparison. ' +
     'Dark navigator: stylised grid on procedural ground, no imagery; the offline default. ' +
     'Slate ground: procedural surface with horizon haze, on the terrain model (not LiDAR). LiDAR loads only after you arrive, never in flight.';
   var S = { view: null, style: 'dark', applying: false, started: false, pending: null };
