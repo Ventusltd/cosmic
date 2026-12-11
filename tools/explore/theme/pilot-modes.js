@@ -87,7 +87,7 @@
     var down = Math.max(0.35, Math.sin(-(pitch == null ? -1.45 : pitch)));
     var eff = Math.max(100, (agl || 0) / down);
     var z = Math.round(16 - Math.log(eff / 100) / Math.LN2);
-    if (fastLevel >= 2 || (flying && agl > 3000) || (PILOT.travelDetailReady && !PILOT.travelDetailReady())) z -= 1;
+    if (fastLevel >= 2 || (flying && agl > 3000)) z -= 1;
     return Math.max(agl > 20000 ? 4 : 9, Math.min(zmax || 18, z));   // ZOOMOUT: z4 at the top
   }
 

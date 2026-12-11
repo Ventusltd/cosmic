@@ -5,8 +5,8 @@
    - 'highway' Grid Highway, the dark wireframe view, one tap away (addendum 7 rule 5): pilot-dark's opaque wire ground
      over the core's stylised ground (core mode 'grid', no imagery downloaded), every grid layer on, glow by voltage,
      node beacons and SCADA-style readouts (pilot-highway.js engages the look).
-   - 'map' Map: the locally toned satellite basemap (addendum 8). One row of Map styles under it: Dark (satellite
-     dark_all, the GridAtlas basemap, default) and Light (light monochrome imagery, a comparison only, drawn dimmed by this
+   - 'map' Map: the locally toned satellite basemap (addendum 8). One row of Map styles under it: Dark (monochrome
+     satellite imagery, default) and Light (light monochrome imagery, a comparison only, drawn dimmed by this
      module's 'view-dim' layer; GridAtlas itself uses no lighter satellite style, see pilot-modes.js). The OpenStreetMap
      standard tiles are gone; the credit line follows the source in use (pilot-modes.js).
    - 'nav' Dark navigator (TF1; owner 00:51 and 00:53, 7 December 2026: "Especially I love the dark view navigator mode";

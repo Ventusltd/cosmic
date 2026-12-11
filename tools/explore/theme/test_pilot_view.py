@@ -1,13 +1,13 @@
 """Tests for the one view state of Drone View (theme/pilot-view.js; WP13 / STARVIEW SV-1, owner addenda 6, 7 and 8).
 
 Static: contract shell, one storage key written by one module, the row Satellite | Grid Highway | Map, Map styles
-CARTO only (Dark as GridAtlas, Light for comparison; no OpenStreetMap standard tiles), GridAtlas repo@sha recorded,
+Locally toned Esri imagery (Dark default, Light comparison; no CARTO or OpenStreetMap standard tiles),
 the help line says what downloads what, no LiDAR and no fetch.
 Browser (Playwright, skipped without Chromium; every non-local host blocked): a fresh profile opens on Satellite
-(core mode 'sat'); exactly one view control in VIEW; the dark wireframe Grid Highway is one tap away; Map is CARTO dark
+(core mode 'sat'); exactly one view control in VIEW; the dark wireframe Grid Highway is one tap away; Map is monochrome dark
 with Light to compare, remembered and carried in the URL, credits following; a stored light or street choice does not
 restore at start; PILOT.view.set('map', {persist: false}) leaves localStorage 'pilot.view' alone; key Y; URL rules;
-ALWAYS DARK: in every view and Map style (CARTO tiles answered with pure white tiles) the HUD strip, the category
+ALWAYS DARK: in every view and Map style (Esri tiles answered with pure white tiles) the HUD strip, the category
 row, the sky and the ground beyond the tiles sample dark, and the light tiles themselves are dimmed; zero LiDAR
 requests in 10 s of flight. Screenshots: $HWY_SHOTS (default /tmp/vk/build/WP13/shots).
 Run: python3 -m pytest -q tools/explore/theme/test_pilot_view.py
@@ -26,7 +26,7 @@ GA = Path(os.environ.get('GRIDATLAS_DIR', '/home/claude/gridatlas'))
 GA_REL = GA / 'atlas/releases/202608300453-atlas-v9'
 ORIGIN = (51.5072, -0.1276)
 DARK_MAX = 0.30      # relative luminance ceiling for chrome, sky and bare ground (GridAtlas #0b0e14 is 0.004)
-DIM_MAX = 0.45       # ceiling for a pure white CARTO tile under the Light comparison dim
+DIM_MAX = 0.45       # ceiling for a pure white imagery tile under the Light comparison dim
 
 
 def _png(rgb):
@@ -161,8 +161,7 @@ def _ctx(browser, w=390, h=844, seed=None, white_tiles=False):
     reqs = []
     ctx.on('request', lambda r: reqs.append(r.url))
     ctx.route(re.compile(r'^https?://(?!127\.0\.0\.1).*'), lambda r: r.abort())
-    if white_tiles:   # CARTO answered locally (registered last, so these win): light_all as pure white tiles, the worst
-        # case for the Light comparison; dark_all as a tile in CARTO dark's own ground colour
+    if white_tiles:   # Both SAT and locally toned Map use the same imagery host: pure white tests the worst case.
         hd = {'Content-Type': 'image/png', 'Access-Control-Allow-Origin': '*'}
         ctx.route(re.compile(r'^https://server\.arcgisonline\.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/.*'), lambda r: r.fulfill(status=200, body=WHITE_PNG, headers=hd))
     if seed:   # once per context (sessionStorage survives reloads): the profile as it was before
@@ -344,7 +343,7 @@ def test_migration_and_url_rules(served, browser):
     assert _vs(pg)['view'] == 'highway' and 'mode=highway' not in pg.evaluate('location.search')
     assert _vs(pg)['stored'] == 'map', 'a link never overwrites the remembered choice'
     _go(pg, served)
-    assert _vs(pg)['view'] == 'map' and _vs(pg)['mode'] == 'map', 'CARTO dark is remembered and restored'
+    assert _vs(pg)['view'] == 'map' and _vs(pg)['mode'] == 'map', 'Monochrome dark is remembered and restored'
     assert not errs and not errs2, errs + errs2
     ctx.close()
 

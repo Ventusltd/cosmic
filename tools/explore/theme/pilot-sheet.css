@@ -15,7 +15,7 @@
   display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; margin: 0; max-width: none; }
 .p-sheet-cat { min-height: var(--p-row-h); min-width: 44px; padding: 0 4px; border-radius: 8px; cursor: pointer; touch-action: manipulation;
   font: 600 12px/1 var(--ga-mono); letter-spacing: .08em; white-space: nowrap; color: #e8fbff;
-  background: rgba(4, 10, 13, .28); border: 1px solid rgba(127, 227, 208, .38); text-shadow: var(--ga-halo);
+  background: rgba(4, 10, 13, .85); border: 1px solid rgba(127, 227, 208, .38); text-shadow: var(--ga-halo);
   -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
 .p-sheet-cat:hover { border-color: var(--ga-layers-text); }
 .p-sheet-cat:focus-visible { outline: 2px solid var(--ga-ring-in); outline-offset: 2px; box-shadow: 0 0 0 2px var(--ga-ring-out), 0 0 0 6px var(--ga-ring-out); }

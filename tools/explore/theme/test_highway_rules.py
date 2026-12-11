@@ -27,7 +27,7 @@ rules in /tmp/vk/ui2/BRIEF.md, HWY-LEAD decisions (/tmp/vk/hwy/LEAD-DECISIONS.md
 
   H0  (addendum 4; addenda 6 to 8) default view on a fresh profile: Highway grid lines and beacons over SATELLITE
       ground near the camera, fading into the dark wireframe out to the horizon; VIEW holds Satellite (default),
-      Grid Highway (the dark wireframe) and Map (CARTO); there is no Street choice (the OpenStreetMap light tiles
+      Grid Highway (the dark wireframe) and Map (monochrome satellite); there is no Street choice (the OpenStreetMap light tiles
       were removed by the owner's order).
   H1  the pure-dark Highway choice in VIEW: canvas dark (mean / median luminance), grid lines, substations, UKPN
       secondaries and REPD layers on, a voltage-glow layer; lines, substations and UKPN draw at street level.
@@ -1205,7 +1205,8 @@ VIEW_LOOK = r"""
   out.body_bg = getComputedStyle(document.body).backgroundColor; out.mode = window.PILOT && PILOT.mode ? PILOT.mode() : null; return out; }
 """
 OSM_TILES = re.compile(r'tile\.openstreetmap\.org', re.I)
-CARTO = re.compile(r'basemaps\.cartocdn\.com', re.I)
+CARTO = re.compile(r'cartocdn\.com|(?:^|[./])carto\.com', re.I)
+ESRI_IMAGERY = re.compile(r'server\.arcgisonline\.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/', re.I)
 FIFTY_MILES_KM = 80.467                             # owner addendum 10: one named constant
 MACH1_MS = 1235 / 3.6                               # 343 m/s
 SHORT_LEG_SPEED_CAP_MS = None                       # RELAY-1841: no speed cap at or under 50 miles (coordinator's working rule; the
@@ -1222,7 +1223,7 @@ def band_lum(png, y0f, y1f):
 
 def views_dark_probe(v, desk):
     """addenda 7, 8: every VIEW choice keeps the chrome, the sky and the bare ground beyond the tiles dark; no OSM street
-    tiles are offered; Map is CARTO with its credit line (addendum 6)"""
+    tiles are offered; Map uses locally toned Esri imagery with its credit line (11 December owner order)"""
     pg, out = v.pg, {'views': {}}
     place(v, A, alt=230)
     new = view_controls(v, desk)
@@ -1235,6 +1236,7 @@ def views_dark_probe(v, desk):
         new = view_controls(v, desk)
         x = next((c for c in new if V2.label(c) == nm), None)
         if not x: close_sheets(v); continue
+        view_req0 = len(v.reqs)
         v.click(x['qa'], 1500); close_sheets(v); pg.wait_for_timeout(2500)
         hz = pg.evaluate(HORIZON) if pg.evaluate("() => !!window.__qa") else None
         png = canvas_png(pg); full = pg.screenshot()
@@ -1244,6 +1246,7 @@ def views_dark_probe(v, desk):
              'beyond_tiles': band_lum(png, hy + 0.005, hy + 0.05) if hy and 0 < hy < 0.9 else None,
              'bottom_row': band_lum(full, 0.92, 1.0), 'light_surfaces': look['light_surfaces'], 'light_text': look['light_text'],
              'credit': pg.evaluate(VTEXT, r'carto|openstreetmap|esri|imagery|©')[:4]}
+        r['esri_requests'] = sum(bool(ESRI_IMAGERY.search(u)) for _, u in v.reqs[view_req0:])
         r['dark'] = (r['sky'] is None or r['sky'] <= 70) and (r['beyond_tiles'] is None or r['beyond_tiles'] <= 90) and r['bottom_row'] <= 120 and not r['light_surfaces'] and not r['light_text']
         out['views'][nm[:30]] = r
         shot(v, 'view-' + re.sub(r'\W+', '-', nm[:20]).strip('-').lower())
@@ -1923,23 +1926,23 @@ def test_h19_dark_in_every_view_no_osm(sc):
                                   'per_view': {k: {kk: r[kk] for kk in ('mode', 'sky', 'beyond_tiles', 'bottom_row')} for k, r in (vd.get('views') or {}).items()}}})
 
 
-# ---------------------------------------------------------------- H20 Map is CARTO with its credit line (addendum 6)
+# ---------------------------------------------------------------- H20 Map is independently toned satellite imagery (11 December owner order)
 def test_h20_map_is_carto_with_credit(sc):
+    # Preserve the established test identity in the rule catalogue and historical receipts.
     vd = sc.get('views_dark') or {}
-    views = vd.get('views') or {}
-    maps = {k: r for k, r in views.items() if re.search(r'\bmap\b|carto|voyager|positron', k, re.I) and not re.search(r'sat|highway|wire', k, re.I)}
-    src = (THEME / 'pilot-modes.js').read_text(errors='ignore') if (THEME / 'pilot-modes.js').exists() else ''
-    configured = bool(re.search(r"map\s*:\s*\{.{0,400}?cartocdn.{0,300}?credit\s*:\s*'[^']*CARTO", src, re.S))
-    # in the sandbox CARTO tiles are blocked, so the page shows "Map tiles unavailable"; then the configured credit counts
-    credited = {k: r['credit'] for k, r in maps.items() if any(re.search(r'carto', t, re.I) for t in r['credit'])
+    maps = {k: r for k, r in (vd.get('views') or {}).items() if re.search(r'\bmap\b', k, re.I) and r.get('mode') == 'map'}
+    src = (THEME / 'pilot-modes.js').read_text(errors='ignore')
+    configured = bool(ESRI_IMAGERY.search(src)) and "credit: CREDIT" in src and "Imagery: Esri" in src
+    credited = {k: r['credit'] for k, r in maps.items() if any(re.search(r'esri', t, re.I) for t in r['credit'])
                 or (configured and any(re.search(r'tiles unavailable', t, re.I) for t in r['credit']))}
     checks = [chk('VIEW has a choice named "Map"', any(re.search(r'\bmap\b', n, re.I) for n in vd.get('choices') or []), 'WP13', choices=vd.get('choices')),
-              chk('Map draws CARTO tiles, dark style by default', vd.get('carto_requests', 0) > 0 and 'dark_all' in (vd.get('carto_styles') or []), 'WP13',
-                  carto_requests=vd.get('carto_requests'), styles=vd.get('carto_styles')),
-              chk('the credit line names CARTO while Map is shown', bool(maps) and len(credited) == len(maps), 'WP13', map_views=list(maps), credits={k: r['credit'] for k, r in maps.items()}, configured_carto_credit=configured,
-                  note='CARTO tiles are blocked in the sandbox: "tiles unavailable" plus a configured CARTO credit is accepted locally'),
-              chk('Map style choices are CARTO only (no OSM standard tiles)', not vd.get('osm_tile_requests'), 'WP13', osm_tile_requests=vd.get('osm_tile_requests'))]
-    verdict('H20 Map is CARTO (dark by default) with its credit line', sc['_size'], checks)
+              chk('Map defaults to dark mode and requests Esri imagery', bool(maps) and all(r['esri_requests'] > 0 for r in maps.values()), 'WP13',
+                  map_requests={k: r['esri_requests'] for k, r in maps.items()}),
+              chk('Map credit names Esri, including configured credit when imagery is blocked', configured and bool(maps) and len(credited) == len(maps), 'WP13',
+                  map_views=list(maps), credits={k: r['credit'] for k, r in maps.items()}),
+              chk('No CARTO or OSM standard tile requests in VIEW', not vd.get('carto_requests') and not vd.get('osm_tile_requests') and not CARTO.search(src), 'WP13',
+                  carto_requests=vd.get('carto_requests'), osm_tile_requests=vd.get('osm_tile_requests'))]
+    verdict('H20 locally toned Esri Map, dark by default, with attribution', sc['_size'], checks)
 
 
 # ---------------------------------------------------------------- H21 over 50 miles: climb and supersonic; under: low (addendum 10)
@@ -2454,7 +2457,7 @@ RULES = [
     ('H17', 'test_h17_grid_off_no_lines_towers_only_mapped', 'browser', 'With every GRID row off no line and no tower is left on screen.', 'addendum 5', 'WP15'),
     ('H18', 'test_h18_no_tower_where_none_mapped', 'browser', 'No tower is drawn or claimed in words where none is mapped; silence reads "overhead or underground: not recorded".', 'addendum 5', 'WP15, WP15B'),
     ('H19', 'test_h19_dark_in_every_view_no_osm', 'browser', 'Chrome, sky and bare ground are dark in every view (measured by the guard test G9 and G10).', 'addenda 7, 8', 'WP17, WP13'),
-    ('H20', 'test_h20_map_is_carto_with_credit', 'browser', 'Map is CARTO, dark by default, with its credit; no OpenStreetMap standard tiles.', 'addenda 6, 8', 'WP13'),
+    ('H20', 'test_h20_map_is_carto_with_credit', 'browser', 'Map uses locally toned Esri imagery, dark by default, with its credit; no CARTO or OpenStreetMap standard tiles.', 'addenda 6, 8', 'WP13'),
     ('H21', 'test_h21_long_leg_supersonic_short_leg_low', 'browser', 'Over 50 miles a flight climbs and passes Mach 1; at or under 50 miles it stays low.', 'addendum 10; RELAY-1841', 'WP12'),
     ('H22', 'test_h22_release_means_hover', 'no browser', 'Let go and it stops: within about a second, at any height, with FAST on or off, and it holds position and height.', 'addenda 9, 19 ("Can\'t stop")', 'WP28'),
     ('H23', 'test_h23_fast_never_flies_by_itself_and_he_can_inch', 'no browser', 'Nothing flies or climbs by itself, and a small push is a small, steady speed.', 'addenda 19, 20', 'N1, N2'),
