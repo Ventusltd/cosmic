@@ -1,35 +1,30 @@
-/* Pilot MAP (CARTO dark, light) / SATELLITE ground modes, terrain relief and attribution (Pilot-200 W03, BASEMAP-46).
-   Plain script, no libraries, no CDN. Builds only on the window.PILOT contract v1 (registerMode, setMode, hud,
-   panel, credit, hash, ground, on/emit). Nothing is stored on disk; the tile cache is memory-bounded.
-
-   Ground sources (exactly as the estate's GridAtlas gives them; no other hosts):
-   - MAP (dark, the Map default): CARTO dark_all raster, credit "© OpenStreetMap contributors · © CARTO", exactly as
-     GridAtlas draws it (Ventusltd/gridatlas@9d855697c18b00d1f5314476dc6e4814467992c8
-     atlas/labs/lightning-grid/map-view.mjs lines 28-31, source 'carto-dark'; file sha256
-     dbfa03f92f15db02496f25c57ebb3bd2a2f3db568ccc980f4522880608393d5e).
-   - LIGHT (Map, light, a comparison only; owner addenda 6 to 8): CARTO light_all raster on the same host, path
-     pattern and credit as the dark style, drawn dimmed by pilot-view.js under the always-dark chrome; the bare ground
-     beyond the tiles stays dark. GridAtlas itself uses no lighter CARTO style (checked at gridatlas@98b5004c: only
-     dark_all and the dark-matter GL style): this URL follows CARTO's own naming beside dark_all, not GridAtlas.
-   - The OpenStreetMap standard tiles (STREET) were removed (owner addendum 8: CARTO colours, as GridAtlas).
-   - SAT: the core's built-in 'sat' ground (Esri World Imagery + AWS Terrain Tiles) with the core's credits.
-   Terrain: the map mesh sits on PILOT.ground() (core's AWS Terrain Tiles); relief shading is computed from it. */
+/* Independent Map ground: existing Canvas mesh, Esri imagery and per-tile monochrome tone. */
 (function () {
   'use strict';
   if (!window.PILOT) return;
   var PILOT = window.PILOT, D = document;
 
   // ---- S01: sources
+  var IMAGE = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}';
+  var CREDIT = 'Imagery: Esri, Maxar, Earthstar Geographics';
+  var LINKS = [['Esri World Imagery', 'https://www.arcgis.com/home/item.html?id=10df2279f9684e4a9f6a7f08febac2a9']];
   var SRC = {
-    map: { title: 'Map, dark', label: 'MAP', url: 'https://basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png',
-           credit: '© OpenStreetMap contributors · © CARTO', maxIn: 4, zmax: 18, bg: '#0e0e10',
-           ref: 'gridatlas atlas/labs/lightning-grid/map-view.mjs (carto-dark)',
-           links: [['OpenStreetMap copyright', 'https://www.openstreetmap.org/copyright'], ['CARTO attributions', 'https://carto.com/attributions']] },
-    light: { title: 'Map, light', label: 'LIGHT', url: 'https://basemaps.cartocdn.com/light_all/{z}/{x}/{y}.png',
-           credit: '© OpenStreetMap contributors · © CARTO', maxIn: 4, zmax: 18, bg: '#0b0e14',   // bare ground stays dark: GridAtlas map background (ventusv8.css .map-container)
-           ref: 'CARTO light_all beside gridatlas carto-dark (atlas/labs/lightning-grid/map-view.mjs); not in GridAtlas',
-           links: [['OpenStreetMap copyright', 'https://www.openstreetmap.org/copyright'], ['CARTO attributions', 'https://carto.com/attributions']] }
+    map: { title: 'Map, dark', label: 'MAP', url: IMAGE, credit: CREDIT, maxIn: 4, zmax: 18, bg: '#0e0e10', ref: 'pilot.js satellite imagery, locally toned', links: LINKS },
+    light: { title: 'Map, light', label: 'LIGHT', url: IMAGE, credit: CREDIT, maxIn: 4, zmax: 18, bg: '#0b0e14', ref: 'pilot.js satellite imagery, locally toned', links: LINKS }
   };
+  // Transform once per decoded tile, never the grid or the HUD. Pixel path works without Canvas.filter.
+  function toneImage(im, name) {
+    var c = D.createElement('canvas'); c.width = c.height = 256;
+    var g = c.getContext('2d'); g.drawImage(im, 0, 0, 256, 256);
+    var pixels = g.getImageData(0, 0, 256, 256), d = pixels.data;
+    var contrast = name === 'map' ? 1.18 : 1.06, brightness = name === 'map' ? 0.42 : 0.92;
+    for (var i = 0; i < d.length; i += 4) {
+      var l = 0.2126*d[i] + 0.7152*d[i+1] + 0.0722*d[i+2];
+      var n = Math.max(0, Math.min(255, ((l-128)*contrast+128)*brightness));
+      d[i] = n; d[i+1] = n; d[i+2] = n;
+    }
+    g.putImageData(pixels, 0, 0); return c;
+  }
   var SAT_INFO = { label: 'SAT', title: 'Satellite', credit: 'Imagery: Esri, Maxar, Earthstar Geographics',
                    ref: 'core pilot.js built-in (globalgrid2050 energy-transition-simulator overlay.html)',
                    links: [['Esri World Imagery', 'https://www.arcgis.com/home/item.html?id=10df2279f9684e4a9f6a7f08febac2a9']] };
@@ -56,7 +51,7 @@
       var oldK = null, oldU = Infinity;
       for (var k in cache) { var t = cache[k]; if (!t.loading && t.used < oldU) { oldU = t.used; oldK = k; } }
       if (oldK === null) return;
-      var o = cache[oldK]; if (o.im) { o.im.onload = o.im.onerror = null; o.im.src = ''; }
+      var o = cache[oldK]; if (o.im && o.im instanceof Image) { o.im.onload = o.im.onerror = null; o.im.src = ''; }
       delete cache[oldK]; size--; stats.evicted++;
     }
   }
@@ -71,7 +66,11 @@
     t = cache[k] = { ok: false, loading: true, used: ++tick, im: new Image() };
     size++; S.inflight++; stats.requested++;
     t.im.crossOrigin = 'anonymous';
-    t.im.onload = function () { t.loading = false; t.ok = true; S.inflight--; S.ok++; stats.loaded++; changed(); };
+    t.im.onload = function () {
+      try { t.im = toneImage(t.im, name); } catch (e) { t.im.onerror(); return; }
+      t.loading = false; t.ok = true; S.inflight--; S.ok++; stats.loaded++; changed();
+      if (PILOT.pace && PILOT.pace.wake) PILOT.pace.wake();
+    };
     t.im.onerror = function () {
       t.loading = false; t.err = true; S.inflight--; S.fails++; stats.failed++;
       if (!S.ok && S.fails >= 8) { S.dead = true; changed(); }   // S09
@@ -88,7 +87,7 @@
     var down = Math.max(0.35, Math.sin(-(pitch == null ? -1.45 : pitch)));
     var eff = Math.max(100, (agl || 0) / down);
     var z = Math.round(16 - Math.log(eff / 100) / Math.LN2);
-    if (fastLevel >= 2 || (flying && agl > 3000)) z -= 1;
+    if (fastLevel >= 2 || (flying && agl > 3000) || (PILOT.travelDetailReady && !PILOT.travelDetailReady())) z -= 1;
     return Math.max(agl > 20000 ? 4 : 9, Math.min(zmax || 18, z));   // ZOOMOUT: z4 at the top
   }
 
@@ -358,7 +357,7 @@
   function emitStatus() { var n = Date.now(); if (n - emitT < 200) return; emitT = n; PILOT.emit('modes:status', status()); }
   PILOT.on('modes:query', function (fn) { if (typeof fn === 'function') fn(status(), TEST); });
   var TEST = { tileXY: tileXY, tileLL: tileLL, zoomFor: zoomFor, hillshade: hillshade, getTile: getTile, cache: function () { return size; },
-               setFast: function (l, fl) { fastLevel = l; flying = !!fl; }, stats: stats, SRC: SRC, creditText: creditText };
+               setFast: function (l, fl) { fastLevel = l; flying = !!fl; }, stats: stats, SRC: SRC, creditText: creditText, toneImage: toneImage };
   PILOT.module('modes', { version: '1', owner: 'W03', status: status, _test: TEST });
 
   // ---- S13: restore the chosen view (hash wins over the last choice; default SAT)
