@@ -1,0 +1,73 @@
+<!doctype html><html lang="en-GB"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>GridAtlas Build Kuiper · Explore Code</title>
+<style>
+:root{color-scheme:dark;--bg:#080c13;--card:#111c29;--line:#2c4358;--ink:#e7f1ff;--dim:#a9bfd2;--cyan:#73e7eb;--gold:#f9c77a}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}main{max-width:1080px;margin:auto;padding:clamp(14px,4vw,42px)}h1{font-size:clamp(2rem,6vw,4rem);line-height:1.04;margin:.25em 0}h2{margin:0 0 10px}a{color:var(--cyan)}nav,.actions,.lanes{display:flex;flex-wrap:wrap;gap:10px}nav{margin-bottom:22px}.muted,small{color:var(--dim)}.panel{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;margin:15px 0}.layout{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:16px}.layout>.panel{margin:0}svg{width:100%;display:block;background:#090f19;border-radius:8px}.rim{cursor:pointer;outline:none}.rim circle{stroke:#0a1118;stroke-width:2}.rim:focus circle,.rim[aria-pressed=true] circle{stroke:white;stroke-width:4}.ring{fill:none;stroke:#304559}.spoke{stroke:#253644}text{fill:var(--ink);pointer-events:none}button,input{font:inherit;padding:8px 11px;min-height:44px;color:inherit;background:#0d1520;border:1px solid #57728a;border-radius:6px}button{cursor:pointer}button[aria-pressed=true]{border-color:var(--cyan);color:var(--cyan)}input{width:100%}code{overflow-wrap:anywhere}ul{padding-left:1.3em}#files{max-height:19rem;overflow:auto}label{display:block;margin-top:10px}[hidden]{display:none!important}.tag{color:var(--gold)}@media(max-width:720px){.layout{grid-template-columns:1fr}}
+</style></head><body><main>
+<nav aria-label="Explore Code"><a href="../index.html">Explore Code</a><a href="gridatlas.html">Original GridAtlas Kuiper</a><a href="gridatlas-build.json">Build record JSON</a></nav>
+<h1>GridAtlas Build Kuiper</h1><p id="goal"></p><p class="muted" id="stamp"></p>
+<div class="layout"><section class="panel"><h2>GridAtlas at the centre</h2><svg id="orbit" viewBox="0 0 440 400" aria-label="GridAtlas with directly related repositories on the outer ring"></svg><p class="muted">Cyan: outbound. Gold: inbound only. Select a node or use the list.</p><div class="actions" id="peers"></div></section>
+<section class="panel"><h2 id="peerTitle">Repository boundary</h2><p id="peerInfo"></p><ol id="edges"></ol><p id="coverage" class="muted"></p></section></div>
+<section class="panel"><h2>Build single-line</h2><p>Goal → lane → evidence → release review. This diagram does not authorise a release.</p><div class="lanes" id="lanes"></div><div id="lane" aria-live="polite"></div></section>
+<section class="panel"><h2>Find a GridAtlas file</h2><label for="query">Path, role or Kuiper ordinal</label><input id="query" type="search"><p id="found" class="muted"></p><ul id="files"></ul></section>
+<noscript><p>Enable JavaScript for the diagram, or open the original GridAtlas Kuiper or build record JSON above.</p></noscript>
+<script id="build-data" type="application/json">__BUILD_DATA__</script>
+<script>
+'use strict';
+const d=JSON.parse(document.getElementById('build-data').textContent), $=id=>document.getElementById(id);
+const el=(name,txt)=>{const n=document.createElement(name); if(txt!=null)n.textContent=txt; return n};
+const link=(label,url)=>{const n=el('a',label);n.href=url;return n};
+const escPath=p=>p.split('/').map(encodeURIComponent).join('/');
+const source=(repo,sha,path)=>'https://github.com/Ventusltd/'+encodeURIComponent(repo)+'/blob/'+sha+'/'+escPath(path);
+const svg=(tag,attrs)=>{const n=document.createElementNS('http://www.w3.org/2000/svg',tag); for(const [k,v] of Object.entries(attrs))n.setAttribute(k,v);return n};
+$('goal').textContent=d.contract.goal;
+$('stamp').textContent='Indexed '+d.index_cut+' · commit '+d.index_commit.slice(0,12)+' · '+d.core.length+' files · '+d.internal.length+' internal links. This is a snapshot, not live release status.';
+$('coverage').textContent=d.coverage;
+$('peerInfo').textContent=(d.cross_counts.outbound||0)+' outbound and '+(d.cross_counts.inbound||0)+' inbound indexed references. Select a repository to see endpoints and types.';
+const orbit=$('orbit'), picks=[];
+orbit.append(svg('circle',{cx:220,cy:200,r:153,class:'ring'}));
+function show(p){
+  for(const [g,b,r] of picks){g.setAttribute('aria-pressed',String(r===p));b.setAttribute('aria-pressed',String(r===p))}
+  $('peerTitle').textContent=p.repo;$('peerInfo').textContent=p.edges.length+' direct references · '+p.edges.filter(e=>d.import_kinds.includes(e[1])).length+' import or asset links';
+  $('edges').replaceChildren();
+  for(const [dir,kind,a,b] of p.edges){
+    const inward=dir==='inbound', item=el('li');
+    item.append(el('strong',dir+' · '+kind+' '),link(a,source(inward?p.repo:'gridatlas',inward?p.commit:d.index_commit,a)),document.createTextNode(' → '),link(b,source(inward?'gridatlas':p.repo,inward?d.index_commit:p.commit,b)));
+    $('edges').append(item);
+  }
+}
+d.rim.forEach((p,i)=>{
+  const a=-Math.PI/2+2*Math.PI*i/d.rim.length,x=220+153*Math.cos(a),y=200+153*Math.sin(a);
+  orbit.append(svg('line',{x1:220,y1:200,x2:x,y2:y,class:'spoke'}));
+  const g=svg('g',{class:'rim',role:'button',tabindex:0,'aria-label':p.repo,'aria-pressed':'false'}), c=svg('circle',{cx:x,cy:y,r:12,fill:p.edges.some(e=>e[0]==='outbound')?'#73e7eb':'#f9c77a'}),title=svg('title',{});
+  title.textContent=p.repo;g.append(c,title);orbit.append(g);
+  const b=el('button',p.repo);b.type='button';b.setAttribute('aria-pressed','false');$('peers').append(b);picks.push([g,b,p]);
+  g.addEventListener('click',()=>show(p));b.addEventListener('click',()=>show(p));g.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();show(p)}});
+});
+orbit.append(svg('circle',{cx:220,cy:200,r:63,fill:'#123145',stroke:'#73e7eb','stroke-width':2}));
+for(const file of d.core){
+  const u=file.key/4294967296, theta=(file.key*.6180339887498949)%1*2*Math.PI, rho=18+43*Math.sqrt(u);
+  orbit.append(svg('circle',{cx:220+rho*Math.cos(theta),cy:200+rho*Math.sin(theta),r:.85,fill:'#73e7eb','fill-opacity':.55,'aria-hidden':'true'}));
+}
+orbit.append(svg('rect',{x:172,y:187,width:96,height:26,rx:5,fill:'#0b202b'}));
+const label=svg('text',{x:220,y:206,'text-anchor':'middle','font-size':20});label.textContent='GridAtlas';orbit.append(label);
+const lanes=[];
+function showLane(l){
+  for(const [b,row] of lanes)b.setAttribute('aria-pressed',String(row===l));
+  $('lane').replaceChildren(el('h3',l.title));
+  for(const [key,value] of [['Scope',l.scope],['Reuse',l.reuse],['Change boundary',l.boundary],['Required proof',l.proof],['Next',l.next],['Preserve',d.contract.preserve]]){
+    const p=el('p');p.append(el('strong',key+': '),document.createTextNode(value));$('lane').append(p);
+  }
+  const r=el('p');r.append(link('Agent lane text','gridatlas-build-'+l.id+'.txt'),document.createTextNode(' · '),link('Neural Link checkpoint',d.contract.handover));$('lane').append(r);
+}
+for(const l of d.contract.lanes){const b=el('button',l.title);b.type='button';b.addEventListener('click',()=>showLane(l));$('lanes').append(b);lanes.push([b,l])}
+showLane(d.contract.lanes[0]);
+function showFiles(){
+  const q=$('query').value.trim().toLowerCase(), hits=d.core.filter(f=>(f.path+' '+f.key+' '+f.role).toLowerCase().includes(q));
+  $('found').textContent=hits.length+' matches; showing up to 100.';$('files').replaceChildren();
+  for(const f of hits.slice(0,100)){
+    const li=el('li');li.append(link(f.path,'gridatlas.html#file='+escPath(f.path)),document.createTextNode(' · '+f.key+' · '),link('Source',source('gridatlas',d.index_commit,f.path)));$('files').append(li);
+  }
+}
+$('query').addEventListener('input',showFiles);showFiles();
+</script></main></body></html>
