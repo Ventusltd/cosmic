@@ -387,6 +387,8 @@ def write_page(out, name, d, is_index=False):
         title = f"{d['repo']} Kuiper"
         h1 = f"{d['repo']} @ {d['commit'][:7]}"
         up = '<a id="up" href="index.html">all repos</a>'
+        if d["repo"] == "gridatlas":
+            up += ' <a href="gridatlas-build.html">GridAtlas build</a>'
         desc = f"Kuiper universe of {d['repo']}: {d['counts']['files']} files placed by permanent ordinal."
     mod_css, mod_js = module_tags()
     page = PAGE.format(mod_css=mod_css, mod_js=mod_js, title=html.escape(title), desc=html.escape(desc), json=name + ".json",
@@ -428,6 +430,9 @@ def build(graph_path=DEFAULT_GRAPH, src=DEFAULT_SRC, out=DEFAULT_OUT, repos=None
         d["roles"], d["kinds"] = roles, kinds
         per_repo[repo] = d
         write_page(out, slug(repo), d)
+    if "gridatlas" in per_repo:
+        from gridatlas_build import write as write_gridatlas_build
+        write_gridatlas_build(out, g, per_repo["gridatlas"])
     idx = index_data(g, per_repo, role_ix)
     idx["roles"], idx["kinds"] = roles, kinds
     run_hooks(g, per_repo, idx, out, src)

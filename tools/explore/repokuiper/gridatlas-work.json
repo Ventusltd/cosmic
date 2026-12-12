@@ -1,0 +1,12 @@
+{
+  "build_id":"gridatlas.cc001.walking",
+  "revision":1,
+  "goal":"A walker on the existing GridAtlas map gets a mapped pedestrian route from the current position and the correct next turn.",
+  "preserve":"One native map and GPS watcher, prior cartridges and generations, road layer controls, compass and speedometer. Do not reacquire national data or change production from this view.",
+  "handover":"https://github.com/Ventusltd/neural-link-between-agents/issues/135#issuecomment-7650103487",
+  "lanes":[
+    {"id":"routing","title":"Routing and position","scope":"Use the current fix and resolve both endpoints on eligible paths.","reuse":"Existing graph, access rules, road partitions and recovery controller.","boundary":"Controller, provider and seam only; do not replace graph or UI.","proof":"Public off-node walk and stop/move/restart with origin and destination errors separately.","next":"Review the exact candidate and its receipts before taking ownership.","files":["tools/satnav/line/orient16-recovery-safe.mjs","atlas/modules/202611281340-satnav-start-walk.js"]},
+    {"id":"browser","title":"Browser evidence","scope":"Check the actual composed map and guidance in both engines.","reuse":"Existing composed test harness and public fixture.","boundary":"Proof scripts only unless the runtime owner agrees.","proof":"Chromium and WebKit at the same candidate SHA; turn cue, mapped line, off-node endpoints and unavailable cases.","next":"Read the current PR and its exact-head checks; never infer that isolated tests passed the browser gate.","files":["tools/proofs/202612040110-satnav-start-walk.proof.mjs"]},
+    {"id":"release","title":"Release and field check","scope":"Verify a candidate before promotion and distinguish device proof from CI.","reuse":"Existing versioned release flow and rollback procedure.","boundary":"No automatic promotion or application edits.","proof":"Mandatory gates, authorised generation, verified live bytes and separately recorded handset result.","next":"Leave the release gate open until current evidence and approval exist.","files":["tools/release/release-status.mjs"]}
+  ]
+}
